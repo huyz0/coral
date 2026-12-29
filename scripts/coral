@@ -72,8 +72,8 @@ def tools(native):
     blood = output(BLOOD, "--version")
     if not blood.startswith(f"blood {BLOOD_VERSION} "):
         raise ValueError(f"need Blood {BLOOD_VERSION}, found {blood}")
-    if Path("src/oracle_generated_tests.blood").exists():
-        raise ValueError("stale generated oracle fixture in src, inspect before removing")
+    if any(Path("src").glob("*_generated_tests.blood")):
+        raise ValueError("stale generated test fixture in src, inspect before removing")
     info = {"python": platform.python_version(), "blood": blood}
     if native:
         clang = output(os.environ.get("BLOOD_CC", "clang"), "--version")
@@ -171,6 +171,17 @@ def frontend_reference():
     return report
 
 
+def source_maps(native):
+    args = [] if native else ["--vm"]
+    report = json.loads(output(sys.executable, "-I", "tests/source.py", *args, timeout=300))
+    expected = dict(total=46, maps=28, rejections=13, matched=41,
+                    unsupported=5, different=0, skipped=0)
+    engines = ("vm", "native") if native else ("vm",)
+    if report != {engine: expected for engine in engines}:
+        raise ValueError(f"unexpected source map inventory: {report}")
+    return report
+
+
 def steps(command):
     if command != "docs":
         yield "toolchain", lambda: tools(command != "check")
@@ -182,6 +193,7 @@ def steps(command):
         yield "frontend-reference-v1", frontend_reference
         yield "blood-check", lambda: output(BLOOD, "check")
         yield "authored-vm", lambda: authored("vm")
+        yield "source-maps-v1", lambda: source_maps(command == "verify")
     if command == "verify":
         yield "authored-native", lambda: authored("native")
     if command in ("verify", "bench"):

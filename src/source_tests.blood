@@ -1,0 +1,105 @@
+namespace coral
+
+test "source character and AST columns diverge" {
+    let s = source_text("é = 1")?
+    let p = s.at_column(1, 1)?
+    assert p.original == 2 && p.utf8_column == 2
+    assert (try s.at_normalized(1)).is_err()
+}
+
+test "source byte signature and CRLF span" {
+    let s = source_bytes(std.bytes.of_str("﻿é\r\n#🌊\rx"))?
+    assert s.encoding is .Utf8
+    assert s.normalized == "é\n#🌊\nx"
+    assert s.physical_line(1)? == "é\r\n"
+    assert s.physical_line(2)? == "#🌊\r"
+    assert s.physical_line(3)? == "x"
+    assert s.at_normalized(0)?.original == 3
+    let nl = s.span(2, 3)?
+    assert nl.start.original == 5 && nl.end.original == 7
+    assert nl.start.decoded == 2 && nl.end.decoded == 4
+    assert nl.start.line == 1 && nl.end.line == 2
+    assert nl.start.column == 1 && nl.end.column == 0
+    assert (try s.at_original(0)).is_err()
+    assert (try s.at_original(4)).is_err()
+    assert (try s.at_original(6)).is_err()
+    assert (try s.at_decoded(3)).is_err()
+    assert (try s.at_utf8_column(2, 4)).is_err()
+    assert (try s.span(2, 1)).is_err()
+    assert (try s.span(4, 5)).is_err()
+    assert (try s.at_column(1, 2)).is_err()
+    assert (try s.at_utf8_column(1, 3)).is_err()
+    assert (try s.at_column(0, 0)).is_err()
+    assert (try s.at_column(2, std.u64.MAX)).is_err()
+    assert (try s.at_utf8_column(2, std.u64.MAX)).is_err()
+    assert (try s.at_normalized(std.u64.MAX)).is_err()
+}
+
+test "source decoded CLI ignores declarations and retains signature character" {
+    let s = source_text("﻿# coding: latin-1\né")?
+    assert s.encoding is .Text
+    assert s.at_column(1, 0)?.original == 0
+    assert s.at_column(1, 1)?.original == 3
+    assert s.physical_line(2)? == "é"
+    assert source_text("# coding: unknown\né")?.physical_line(2)? == "é"
+}
+
+test "source Latin-1 second-line declaration" {
+    let b = std.bytes.Bytes.new()
+    b.push_str("#!/bin/python\r\n# coding=latin-1\r")
+    let start = b.len()
+    b.push_byte(233)
+    b.push_str(" = 1\n")
+    let s = source_bytes(b)?
+    assert s.encoding is .Latin1
+    assert s.original[start] == 233
+    assert s.physical_line(3)? == "é = 1\n"
+    let p = s.at_original(start + 1)?
+    assert p.column == 1 && p.utf8_column == 2
+    assert p.decoded == start + 2 && p.normalized == start + 1
+    assert s.at_decoded(p.decoded)?.original == start + 1
+    assert (try s.at_decoded(start + 1)).is_err()
+    assert s.physical_line(4)? == ""
+    assert (try s.physical_line(5)).is_err()
+}
+
+test "source malformed input classification" {
+    let bad: Vec<u8> = [240, 159, 140]
+    assert (try source_bytes(bad)) is .Err(.InvalidUtf8)
+    assert (try source_text("a\0b")) is .Err(.NullByte)
+    assert (try source_bytes(std.bytes.of_str("# coding: cp1252"))) is .Err(.UnsupportedEncoding)
+    assert (try source_bytes(std.bytes.of_str("# coding: bogus"))) is .Err(.UnknownEncoding)
+    assert (try source_bytes(std.bytes.of_str("﻿# coding: ascii"))) is .Err(.BomConflict)
+    assert (try source_bytes(std.bytes.of_str("# coding: ascii\né"))) is .Err(.InvalidAscii)
+}
+
+test "source combining and astral characters round-trip across checkpoints" {
+    let text = ""
+    for _ in 0..70 { text.push("é🌊") }
+    text.push("\r\n")
+    let s = source_text(text)?
+    for i in 0..70 {
+        let p = s.at_column(1, 3*i + 2)?
+        assert p.normalized == 7*i + 3
+        assert s.at_original(p.original)?.column == p.column
+        assert s.at_decoded(p.decoded)?.column == p.column
+        assert s.at_normalized(p.normalized)?.column == p.column
+        assert s.at_utf8_column(1, p.utf8_column)?.column == p.column
+    }
+    let eof = s.span(491, 491)?
+    assert eof.start.line == 2 && eof.end.original == 492
+    assert s.physical_line(2)? == ""
+    let empty = source_text("")?
+    assert empty.span(0, 0)?.end.line == 1
+    assert (try empty.span(0, 1)).is_err()
+}
+
+test "source single byte inputs are bounded" {
+    for i in 0..256 {
+        let b: Vec<u8> = [i.to_u8()]
+        let result = try source_bytes(b)
+        if i == 0 { assert result is .Err(.NullByte) }
+        else if i < 128 { assert result.is_ok() }
+        else { assert result is .Err(.InvalidUtf8) }
+    }
+}

@@ -8,6 +8,8 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native CLI `-c` | same inputs, stdout, stderr, exit | 115 / 115 | 0 | 0 | 0 | 0 |
 | Native file | two-print smoke program | 1 / 1 | 0 | 0 | 0 | 0 |
 | Native CLI [exploratory probes](findings/bootstrap.md) | overlapping control, four valid gaps and one invalid diagnostic | 1 / 6 | 1 | 4 | 0 | 0 |
+| VM [source maps](findings/m1-02.md) | 28 maps, 13 rejection categories, 5 gaps | 41 / 46 | 0 | 5 | 0 | 0 |
+| Native [source maps](findings/m1-02.md) | same inputs via Blood tests | 41 / 46 | 0 | 5 | 0 | 0 |
 | General syntax and diagnostics | partial, ad hoc parser | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |

@@ -1,0 +1,297 @@
+namespace coral
+
+@derive(Copy)
+pub enum SourceError {
+    UnknownEncoding, UnsupportedEncoding, BomConflict, InvalidUtf8, InvalidAscii, NullByte,
+    InvalidPosition,
+}
+
+@derive(Copy)
+pub enum SourceEncoding { Text, Utf8, Latin1, Ascii }
+
+// All offsets are zero-based. decoded counts UTF-8 bytes before universal
+// newline translation. original includes any skipped signature. Lines start
+// at 1. column counts Unicode scalars, including tabs as a single character.
+@derive(Copy)
+pub struct Position {
+    pub original: u64,
+    pub decoded: u64,
+    pub normalized: u64,
+    pub line: u64,
+    pub column: u64,
+    pub utf8_column: u64,
+}
+
+pub struct SourceSpan { pub start: Position, pub end: Position }
+
+pub struct Source {
+    pub encoding: SourceEncoding,
+    pub original: Vec<u8>,
+    pub decoded: str,
+    pub normalized: str,
+    checkpoints: Vec<Position>,
+    lines: Vec<u64>,
+}
+
+fn horizontal(c: u8) -> bool { c == 32 || c == 9 || c == 12 }
+
+fn codec_char(c: u8) -> bool {
+    std.text.is_ascii_alpha(c) || std.text.is_ascii_digit(c) || c == 45 || c == 95 || c == 46
+}
+
+// Scan only the ASCII declaration prefix of the first two physical lines.
+// A statement on line one closes the window even if a comment follows.
+fn declaration(raw: [u8], start: u64) -> str {
+    let i = start
+    for _ in 0..2 {
+        while i < raw.len() && horizontal(raw[i]) { i += 1 }
+        if i >= raw.len() { break }
+        if raw[i] == 35 {
+            while i < raw.len() && raw[i] != 10 && raw[i] != 13 {
+                if raw[i] == 99 && i + 7 <= raw.len() &&
+                    raw[i+1] == 111 && raw[i+2] == 100 && raw[i+3] == 105 &&
+                    raw[i+4] == 110 && raw[i+5] == 103 && (raw[i+6] == 58 || raw[i+6] == 61) {
+                    i += 7
+                    while i < raw.len() && (raw[i] == 32 || raw[i] == 9) { i += 1 }
+                    let first = i
+                    while i < raw.len() && codec_char(raw[i]) { i += 1 }
+                    if first == i { continue }
+                    return std.text.from_utf8_slice(raw[first..i]) ?? ""
+                }
+                i += 1
+            }
+        }
+        if i >= raw.len() { break }
+        if raw[i] == 13 {
+            i += 1
+            if i < raw.len() && raw[i] == 10 { i += 1 }
+        } else if raw[i] == 10 { i += 1 }
+        else { break }
+    }
+    ""
+}
+
+// Text codec names and aliases from the pinned Linux 3.12.16 registry.
+// Recognition alone never authorizes a fallback decode. M5 owns codec support.
+fn is_utf8_name(key: str) -> bool {
+    " cp65001 u8 utf utf8 utf8_ucs2 utf8_ucs4 utf_8 ".contains(key)
+}
+
+fn is_latin1_name(key: str) -> bool {
+    " 8859 cp819 csisolatin1 ibm819 iso8859 iso8859_1 iso_8859_1 iso_8859_1_1987 iso_ir_100 ".contains(key) ||
+    " l1 latin latin1 latin_1 ".contains(key)
+}
+
+fn is_ascii_name(key: str) -> bool {
+    " 646 ansi_x3.4_1968 ansi_x3.4_1986 ansi_x3_4_1968 ascii cp367 csascii ibm367 iso646_us ".contains(key) ||
+    " iso_646.irv_1991 iso_ir_6 us us_ascii ".contains(key)
+}
+
+fn is_deferred_name(key: str) -> bool {
+    " 037 1026 1125 1140 1250 1251 1252 1253 1254 1255 1256 1257 1258 273 424 437 500 775 ".contains(key) ||
+    " 850 852 855 857 858 860 861 862 863 864 865 866 869 932 936 949 950 arabic asmo_708 ".contains(key) ||
+    " big5 big5_hkscs big5_tw big5hkscs charmap chinese cp037 cp1006 cp1026 cp1051 cp1125 ".contains(key) ||
+    " cp1140 cp1250 cp1251 cp1252 cp1253 cp1254 cp1255 cp1256 cp1257 cp1258 cp1361 cp154 ".contains(key) ||
+    " cp273 cp424 cp437 cp500 cp720 cp737 cp775 cp850 cp852 cp855 cp856 cp857 cp858 cp860 ".contains(key) ||
+    " cp861 cp862 cp863 cp864 cp865 cp866 cp866u cp869 cp874 cp875 cp932 cp936 cp949 cp950 ".contains(key) ||
+    " cp_gr cp_is csbig5 csibm037 csibm1026 csibm273 csibm424 csibm500 csibm855 csibm857 ".contains(key) ||
+    " csibm858 csibm860 csibm861 csibm863 csibm864 csibm865 csibm866 csibm869 csiso2022jp ".contains(key) ||
+    " csiso2022kr csiso58gb231280 csisolatin2 csisolatin3 csisolatin4 csisolatin5 ".contains(key) ||
+    " csisolatin6 csisolatinarabic csisolatincyrillic csisolatingreek csisolatinhebrew ".contains(key) ||
+    " cskoi8r cspc775baltic cspc850multilingual cspc862latinhebrew cspc8codepage437 cspcp852 ".contains(key) ||
+    " csptcp154 csshiftjis cyrillic cyrillic_asian ebcdic_cp_be ebcdic_cp_ca ebcdic_cp_ch ".contains(key) ||
+    " ebcdic_cp_he ebcdic_cp_nl ebcdic_cp_us ebcdic_cp_wt ecma_114 ecma_118 elot_928 euc_cn ".contains(key) ||
+    " euc_jis2004 euc_jis_2004 euc_jisx0213 euc_jp euc_kr euccn eucgb2312_cn eucjis2004 ".contains(key) ||
+    " eucjisx0213 eucjp euckr gb18030 gb18030_2000 gb2312 gb2312_1980 gb2312_80 gbk greek ".contains(key) ||
+    " greek8 hebrew hkscs hp_roman8 hz hz_gb hz_gb_2312 hzgb ibm037 ibm039 ibm1026 ibm1051 ".contains(key) ||
+    " ibm1125 ibm1140 ibm273 ibm424 ibm437 ibm500 ibm775 ibm850 ibm852 ibm855 ibm857 ibm858 ".contains(key) ||
+    " ibm860 ibm861 ibm862 ibm863 ibm864 ibm865 ibm866 ibm869 idna iso2022_jp iso2022_jp_1 ".contains(key) ||
+    " iso2022_jp_2 iso2022_jp_2004 iso2022_jp_3 iso2022_jp_ext iso2022_kr iso2022jp ".contains(key) ||
+    " iso2022jp_1 iso2022jp_2 iso2022jp_2004 iso2022jp_3 iso2022jp_ext iso2022kr iso8859_10 ".contains(key) ||
+    " iso8859_11 iso8859_13 iso8859_14 iso8859_15 iso8859_16 iso8859_2 iso8859_3 iso8859_4 ".contains(key) ||
+    " iso8859_5 iso8859_6 iso8859_7 iso8859_8 iso8859_9 iso_2022_jp iso_2022_jp_1 ".contains(key) ||
+    " iso_2022_jp_2 iso_2022_jp_2004 iso_2022_jp_3 iso_2022_jp_ext iso_2022_kr iso_8859_10 ".contains(key) ||
+    " iso_8859_10_1992 iso_8859_11 iso_8859_11_2001 iso_8859_13 iso_8859_14 iso_8859_14_1998 ".contains(key) ||
+    " iso_8859_15 iso_8859_16 iso_8859_16_2001 iso_8859_2 iso_8859_2_1987 iso_8859_3 ".contains(key) ||
+    " iso_8859_3_1988 iso_8859_4 iso_8859_4_1988 iso_8859_5 iso_8859_5_1988 iso_8859_6 ".contains(key) ||
+    " iso_8859_6_1987 iso_8859_7 iso_8859_7_1987 iso_8859_8 iso_8859_8_1988 iso_8859_9 ".contains(key) ||
+    " iso_8859_9_1989 iso_celtic iso_ir_101 iso_ir_109 iso_ir_110 iso_ir_126 iso_ir_127 ".contains(key) ||
+    " iso_ir_138 iso_ir_144 iso_ir_148 iso_ir_157 iso_ir_166 iso_ir_199 iso_ir_226 iso_ir_58 ".contains(key) ||
+    " jisx0213 johab koi8_r koi8_t koi8_u korean ks_c_5601 ks_c_5601_1987 ks_x_1001 ksc5601 ".contains(key) ||
+    " ksx1001 kz1048 kz_1048 l10 l2 l3 l4 l5 l6 l7 l8 l9 latin10 latin2 latin3 latin4 latin5 ".contains(key) ||
+    " latin6 latin7 latin8 latin9 mac_arabic mac_centeuro mac_croatian mac_cyrillic ".contains(key) ||
+    " mac_farsi mac_greek mac_iceland mac_latin2 mac_roman mac_romanian mac_turkish ".contains(key) ||
+    " maccentraleurope maccyrillic macgreek maciceland macintosh maclatin2 macroman ".contains(key) ||
+    " macturkish ms1361 ms932 ms936 ms949 ms950 ms_kanji mskanji palmos pt154 ptcp154 ".contains(key) ||
+    " punycode r8 raw_unicode_escape rk1048 roman8 ruscii s_jis s_jis_2004 s_jisx0213 ".contains(key) ||
+    " shift_jis shift_jis_2004 shift_jisx0213 shiftjis shiftjis2004 shiftjisx0213 sjis ".contains(key) ||
+    " sjis_2004 sjisx0213 strk1048_2002 thai tis620 tis_620 tis_620_0 tis_620_2529_0 ".contains(key) ||
+    " tis_620_2529_1 u16 u32 u7 u_jis uhc ujis undefined unicode_1_1_utf_7 unicode_escape ".contains(key) ||
+    " unicodebigunmarked unicodelittleunmarked utf16 utf32 utf7 utf_16 utf_16_be utf_16_le ".contains(key) ||
+    " utf_16be utf_16le utf_32 utf_32_be utf_32_le utf_32be utf_32le utf_7 utf_8_sig ".contains(key) ||
+    " windows_1250 windows_1251 windows_1252 windows_1253 windows_1254 windows_1255 ".contains(key) ||
+    " windows_1256 windows_1257 windows_1258 x_mac_japanese x_mac_korean x_mac_simp_chinese ".contains(key) ||
+    " x_mac_trad_chinese ".contains(key)
+}
+
+fn encoding_of(cookie: str, bom: bool) -> SourceEncoding fails { SourceError } {
+    let name = std.text.ascii_lower_str(cookie).replace("-", "_")
+    if name.is_empty() || name == "utf_8" || name.starts_with("utf_8_") { return .Utf8 }
+    if bom { fail .BomConflict }
+    if name.starts_with("latin_1_") || name.starts_with("iso_8859_1_") ||
+        name == "iso_latin_1" || name.starts_with("iso_latin_1_") { return .Latin1 }
+    let key = " "
+    let separator = false
+    for i in 0..name.len() {
+        if name.byte(i) == 95 {
+            separator = key.len() > 1
+        } else {
+            if separator { key.push("_") }
+            separator = false
+            key.push(name[i..i+1])
+        }
+    }
+    key.push(" ")
+    if is_utf8_name(key) { return .Utf8 }
+    if is_latin1_name(key) { return .Latin1 }
+    if is_ascii_name(key) { return .Ascii }
+    if is_deferred_name(key) { fail .UnsupportedEncoding }
+    fail .UnknownEncoding
+}
+
+pub fn source_bytes(raw: [u8]) -> Source fails { SourceError } {
+    if std.bytes.find_byte(raw, 0, raw.len(), 0) < raw.len() { fail .NullByte }
+    let bom = raw.len() >= 3 && raw[0] == 239 && raw[1] == 187 && raw[2] == 191
+    let start: u64 = if bom { 3 } else { 0 }
+    let encoding = encoding_of(declaration(raw, start), bom)?
+    let decoded = ""
+    if encoding is .Latin1 {
+        for c in raw { decoded.push_char(std.text.Char(c.to_u32())) }
+    } else {
+        if encoding is .Ascii {
+            for c in raw { if c > 127 { fail .InvalidAscii } }
+        }
+        decoded = std.text.from_utf8_slice(raw[start..raw.len()]) catch { _ => fail .InvalidUtf8 }
+    }
+    let original: Vec<u8> = Vec.with_capacity(raw.len())
+    for c in raw { original.push(c) }
+    index_source(move original, move decoded, encoding, start)
+}
+
+// A CLI string already has a character identity. Never consume a BOM or
+// reinterpret its bytes through a coding declaration.
+pub fn source_text(text: str) -> Source fails { SourceError } {
+    if text.contains("\0") { fail .NullByte }
+    index_source(std.bytes.of_str(text), text.clone(), .Text, 0)
+}
+
+fn advance(text: str, latin: bool, mut p: Position) {
+    let width = std.text.decode_char(text, p.decoded).len
+    let c = text.byte(p.decoded)
+    p.decoded += width
+    p.original += if latin { 1 } else { width }
+    p.normalized += width
+    if c == 13 || c == 10 {
+        if c == 13 && p.decoded < text.len() && text.byte(p.decoded) == 10 {
+            p.decoded += 1
+            p.original += 1
+        }
+        p.line += 1
+        p.column = 0
+        p.utf8_column = 0
+    } else {
+        p.column += 1
+        p.utf8_column += width
+    }
+}
+
+fn index_source(move original: Vec<u8>, move decoded: str, encoding: SourceEncoding,
+                start: u64) -> Source {
+    let normalized = decoded.replace("\r\n", "\n").replace("\r", "\n")
+    let checkpoints: Vec<Position> = []
+    let lines: Vec<u64> = []
+    let p = Position { original: start, decoded: 0, normalized: 0, line: 1, column: 0, utf8_column: 0 }
+    loop {
+        if p.column == 0 { lines.push(checkpoints.len()) }
+        if p.column % 64 == 0 { checkpoints.push(p) }
+        if p.decoded == decoded.len() { break }
+        advance(decoded, encoding is .Latin1, mut p)
+    }
+    Source { original: move original, encoding: encoding, decoded: move decoded,
+        normalized: move normalized, checkpoints: move checkpoints, lines: move lines }
+}
+
+@derive(Copy)
+enum Coordinate { Original, Decoded, Normalized }
+
+fn offset(p: Position, unit: Coordinate) -> u64 {
+    match unit {
+        .Original => p.original,
+        .Decoded => p.decoded,
+        .Normalized => p.normalized,
+    }
+}
+
+// Search for the preceding checkpoint, then walk at most 64 scalars.
+// An offset inside a BOM, multibyte scalar or CRLF has no logical position.
+fn Source.lookup(s: Source, target: u64, unit: Coordinate) -> Position fails { SourceError } {
+    let lo: u64 = 0
+    let hi = s.checkpoints.len()
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2
+        if offset(s.checkpoints[mid], unit) <= target { lo = mid } else { hi = mid }
+    }
+    let p = s.checkpoints[lo]
+    while offset(p, unit) < target && p.decoded < s.decoded.len() {
+        advance(s.decoded, s.encoding is .Latin1, mut p)
+    }
+    if offset(p, unit) != target { fail .InvalidPosition }
+    p
+}
+
+pub fn Source.at_original(s: Source, i: u64) -> Position fails { SourceError } {
+    s.lookup(i, .Original)?
+}
+
+pub fn Source.at_decoded(s: Source, i: u64) -> Position fails { SourceError } {
+    s.lookup(i, .Decoded)?
+}
+
+pub fn Source.at_normalized(s: Source, i: u64) -> Position fails { SourceError } {
+    s.lookup(i, .Normalized)?
+}
+
+pub fn Source.at_column(s: Source, line: u64, column: u64) -> Position fails { SourceError } {
+    if line == 0 || line > s.lines.len() { fail .InvalidPosition }
+    let i = s.lines[line - 1] + column / 64
+    if i >= s.checkpoints.len() { fail .InvalidPosition }
+    let p = s.checkpoints[i]
+    while p.line == line && p.column < column && p.decoded < s.decoded.len() {
+        advance(s.decoded, s.encoding is .Latin1, mut p)
+    }
+    if p.line != line || p.column != column { fail .InvalidPosition }
+    p
+}
+
+pub fn Source.at_utf8_column(s: Source, line: u64, column: u64) -> Position fails { SourceError } {
+    let first = s.at_column(line, 0)?
+    if column > s.normalized.len() - first.normalized { fail .InvalidPosition }
+    let p = s.at_normalized(first.normalized + column)?
+    if p.line != line { fail .InvalidPosition }
+    p
+}
+
+// Preserve the actual terminator, including a bare CR or CRLF. A trailing
+// newline creates an empty EOF line. No artificial newline is inserted.
+pub fn Source.physical_line(s: Source, line: u64) -> str fails { SourceError } {
+    let first = s.at_column(line, 0)?
+    let stop = if line < s.lines.len() { s.checkpoints[s.lines[line]].decoded }
+        else { s.decoded.len() }
+    s.decoded[first.decoded..stop].clone()
+}
+
+// Half-open [start, end) in normalized UTF-8 bytes, including empty spans.
+pub fn Source.span(s: Source, start: u64, end: u64) -> SourceSpan fails { SourceError } {
+    if start > end { fail .InvalidPosition }
+    SourceSpan { start: s.at_normalized(start)?, end: s.at_normalized(end)? }
+}

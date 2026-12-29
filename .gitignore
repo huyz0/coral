@@ -4,3 +4,4 @@ build/
 __pycache__/
 *.pyc
 src/oracle_generated_tests.blood
+src/source_generated_tests.blood
