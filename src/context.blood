@@ -355,6 +355,7 @@ fn Arena.check_compound(a: Arena, index: u64, mut names: Symbols, flow: Flow) ->
     match node {
         .TypeAlias { .. } | .FunctionDef { .. } | .AsyncFunctionDef { .. } | .ClassDef { .. } =>
             a.check_definition(node, mut names),
+        .Match { subject, cases } => a.check_match(subject, cases, mut names, flow),
         .If { .. } => a.check_branches(index, mut names, flow),
         .While { r#test: condition, body, orelse } => {
             a.check_value(condition, mut names) &&

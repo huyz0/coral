@@ -24,14 +24,16 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native parser file | includes two byte-only cases | 129 / 143 | 8 | 6 | 0 | 0 |
 | Native [eval AST](findings/m1-09.md) | expressions through strings, 176 invalid skipped | 1287 / 1466 | 0 | 3 | 176 | 0 |
 | VM [eval classification](findings/m1-09.md) | parse acceptance and context checks, 176 generic refusals excluded | 1287 / 1466 | 0 | 3 | 176 | 0 |
-| Native [simple statements](findings/m1-10.md) | full AST and context, 104 generic refusals excluded | 291 / 396 | 0 | 1 | 104 | 0 |
-| VM [simple statements](findings/m1-10.md) | same inputs, parse and context classification only | 291 / 396 | 0 | 1 | 104 | 0 |
+| Native [simple statements](findings/m1-10.md) | full AST and context, 104 generic refusals excluded | 292 / 396 | 0 | 0 | 104 | 0 |
+| VM [simple statements](findings/m1-10.md) | same inputs, parse and context classification only | 292 / 396 | 0 | 0 | 104 | 0 |
 | Native [compound statements](findings/m1-10.md) | AST and context, 111 generic refusals excluded | 202 / 313 | 0 | 0 | 111 | 0 |
 | VM [compound statements](findings/m1-10.md) | same inputs, parse and context classification only | 202 / 313 | 0 | 0 | 111 | 0 |
-| Native [definitions](findings/m1-10.md) | full AST and context, 83 generic refusals excluded | 339 / 425 | 0 | 3 | 83 | 0 |
-| VM [definitions](findings/m1-10.md) | same inputs, parse and context classification only | 339 / 425 | 0 | 3 | 83 | 0 |
+| Native [definitions](findings/m1-10.md) | full AST and context, 83 generic refusals excluded | 342 / 425 | 0 | 0 | 83 | 0 |
+| VM [definitions](findings/m1-10.md) | same inputs, parse and context classification only | 342 / 425 | 0 | 0 | 83 | 0 |
 | Native [imports and future directives](findings/m1-10.md) | AST, context and effective future flags, 92 generic refusals excluded | 254 / 346 | 0 | 0 | 92 | 0 |
 | VM [imports and future directives](findings/m1-10.md) | same inputs, parse and context classification only | 254 / 346 | 0 | 0 | 92 | 0 |
+| Native [structural patterns](findings/m1-10.md) | AST and context, 106 generic refusals excluded | 595 / 701 | 0 | 0 | 106 | 0 |
+| VM [structural patterns](findings/m1-10.md) | same inputs, parse and context classification only | 595 / 701 | 0 | 0 | 106 | 0 |
 | General syntax and diagnostics | partial, bounded expressions and statements | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |

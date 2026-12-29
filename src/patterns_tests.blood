@@ -1,0 +1,25 @@
+namespace coral
+
+test "patterns have distinct parse and compile failures" {
+    for pattern in ["*x", "A(x=1,y)", "{**_}", "a as _", "1+2", "1j-2j", "_.x"] {
+        let text = "match v:\n case $pattern: pass\n"
+        assert (try parse_input(source_text(text)?, .Exec)) is .Err(.Unsupported)
+    }
+    for pattern in ["[x,x]", "[x]|[y]", "_ | 1", "{1:x,True:y}", "A(a=x,a=y)", "[*a,*b]"] {
+        let text = "match v:\n case $pattern: pass\n"
+        let tree = parse_input(source_text(text)?, .Exec)?
+        assert !tree.valid_context()
+    }
+}
+
+test "patterns retain grouping and guarded capture semantics" {
+    let text = "match é:\n case (A(a) | [a]) as obj if ok := a: pass\n case _: pass\n"
+    let tree = parse_input(source_text(text)?, .Single)?
+    assert tree.valid_context()
+    let .Interactive(body) = tree.root else { assert false; return }
+    let .Some(stmt) = tree.arena.statement(body[0]) else { assert false; return }
+    assert stmt.span.end_lineno is .Some(3) && stmt.span.end_col_offset is .Some(13)
+    let soft = parse_input(source_text("match[case]: T = 1")?, .Exec)?
+    assert soft.valid_context()
+    assert (try execute("print(1)\nmatch v:\n case _: pass")) is .Err(.Unsupported)
+}

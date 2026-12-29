@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from statements.sources import PAIRED
 from compound_cases import inventory as compounds
 from import_cases import inventory as imports, BARRY, ANNOTATIONS
+from pattern_cases import inventory as patterns
 from definition_cases import inventory as definitions
 from test_parser import ROOT, FAILURE, build_adapter, run, expand, compare, oracle
 from test_eval_vm import run_vm
@@ -57,7 +58,7 @@ def inventory():
     yield "exec", "def f(): pass", False
     yield "exec", "import x", False
     yield "exec", "type A = int", False
-    yield "exec", "match x:\n case _: pass", True
+    yield "exec", "match x:\n case _: pass", False
     # Preserve previous IDs. Vary the grouped primary independently of its
     # trailers and contrast a group enclosing the complete target.
     for mode in ("exec", "single"):
@@ -158,6 +159,25 @@ def check(stage, adapter, cases, groups):
                 (node["fields"], "finalbody", []),
             ))
             counts["controls"] += 4
+        if key == "pattern-pattern-or-single":
+            case = actual["fields"]["body"][0]["fields"]["cases"][0]["fields"]
+            pattern = case["pattern"]
+            seq, mapping = pattern["fields"]["patterns"]
+            reject_changes(key, ref["ast"]["tree"], actual, (
+                (case, "guard", None), (pattern, "node", "MatchSequence"),
+                (seq["fields"]["patterns"][0]["fields"], "name", None),
+                (mapping["fields"], "rest", "extra"),
+                (pattern["attributes"], "end_col_offset", 1),
+                (case["body"][0]["attributes"], "end_lineno", 1),
+            ))
+            counts["controls"] += 6
+        if key == "pattern-class-pattern-exec":
+            fields = actual["fields"]["body"][0]["fields"]["cases"][-1]["fields"]["pattern"]["fields"]
+            reject_changes(key, ref["ast"]["tree"], actual, (
+                (fields, "kwd_attrs", []), (fields, "kwd_patterns", []),
+                (fields["cls"]["fields"], "attr", "Wrong"),
+            ))
+            counts["controls"] += 3
         if key == "import-relative-single":
             node = actual["fields"]["body"][0]
             fields = node["fields"]
@@ -200,7 +220,9 @@ def cli_check(stage):
                    "def f(): pass", "class C[T]: pass", "type A = int", "@d\ndef g(): pass",
                    "async def g(): await f()", "def f(x=1,y): pass", "def g(x,x): pass",
                    "import x", "from . import *", "from p import (x as y,)", "import a,",
-                   "from __future__ import annotations", "from __future__ import barry_as_FLUFL; a<>b"):
+                   "from __future__ import annotations", "from __future__ import barry_as_FLUFL; a<>b",
+                   "match s:\n case _: pass", "match s:\n case [x,x]: pass",
+                   "match s:\n case A(x=1,y): pass", "match s:\n case x if x: pass"):
         raw = "print(1)\n" + suffix
         path.write_text(raw)
         for args in (("-c", raw), (path,)):
@@ -245,6 +267,7 @@ if __name__ == "__main__":
                       compound=check(stage, adapter, compounds(), groups),
                       definitions=check(stage, adapter, definitions(), groups),
                       imports=check(stage, adapter, imports(), groups),
+                      patterns=check(stage, adapter, patterns(), groups),
                       cli_refused=cli_check(stage))
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         vm(Path(folder), groups)

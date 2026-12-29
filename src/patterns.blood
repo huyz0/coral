@@ -1,0 +1,262 @@
+namespace coral.ast
+
+pub fn Arena.pattern(mut a: Arena, move node: Pattern, span: Span) -> PatternId {
+    let index = a.patterns.len()
+    a.patterns.push(LocatedPattern { node: move node, span })
+    PatternId { index }
+}
+
+namespace coral
+
+// A match header must end the logical line with a colon. Look ahead
+// without consuming possible subscriptions, calls or annotated targets.
+fn match_header(mut p: Parser) -> bool fails { EvalError } {
+    let cursor = TokenCursor { index: p.cursor.index }
+    let colon = false
+    loop {
+        if cursor.index+1 == p.stream.tokens.len() {
+            let target = p.stream.tokens.len()+256
+            p.scanner.fill(p.stream.source.normalized, mut p.stream.tokens, target) catch { _ => fail .Unsupported }
+        }
+        cursor.bump(p.stream)
+        let kind = p.stream.tokens[cursor.index].exact
+        if kind == "NEWLINE" || kind == "ENDMARKER" { return colon }
+        if kind == "SEMI" { return false }
+        colon = kind == "COLON"
+    }
+}
+
+fn match_subject(mut p: Parser) -> coral.ast.ExprId fails { EvalError } {
+    let start = p.start()
+    let star = p.at("STAR")
+    let first = if star { starred(mut p, 0, true)? } else { named_expression(mut p, 0)? }
+    if !p.at("COMMA") {
+        if star { fail .Unsupported }
+        return first
+    }
+    let elts: Vec<coral.ast.ExprId> = [first]
+    while p.at("COMMA") {
+        p.advance()?
+        if p.at("COLON") { break }
+        let item = if p.at("STAR") { starred(mut p, 0, true)? } else { named_expression(mut p, 0)? }
+        elts.push(item)
+    }
+    let span = p.location(start)
+    p.arena.expr(.Tuple { elts: move elts, ctx: .Load }, span)
+}
+
+fn match_statement(mut p: Parser, nesting: Nesting) -> coral.ast.StmtId fails { EvalError } {
+    if nesting.depth >= 100 { fail .Limit }
+    let start = p.start()
+    p.advance()?
+    let subject = match_subject(mut p)?
+    p.expect("COLON")?
+    p.expect("NEWLINE")?
+    p.expect("INDENT")?
+    let cases: Vec<coral.ast.MatchCase> = []
+    while p.at_word("case") {
+        p.advance()?
+        let mark = p.start()
+        let pattern = pattern_list(mut p, 0, mark, "")?
+        let guard: Option<coral.ast.ExprId> = .None
+        if p.at_word("if") {
+            p.advance()?
+            guard = .Some(named_expression(mut p, 0)?)
+        }
+        let body = suite(mut p, Nesting { depth: nesting.depth+1, single: false })?
+        cases.push(coral.ast.MatchCase { pattern, guard, body: move body })
+    }
+    if cases.is_empty() { fail .Unsupported }
+    finish_suite(mut p, nesting.single)?
+    let span = p.location(start)
+    p.arena.compound(.Match { subject, cases: move cases }, span)
+}
+
+fn capture_name(mut p: Parser) -> str fails { EvalError } {
+    if p.at_word("_") { fail .Unsupported }
+    p.identifier()?
+}
+
+// Open and parenthesized sequences require a comma for one element.
+// A group alone returns its inner pattern with unchanged coordinates.
+fn pattern_list(mut p: Parser, depth: u64, start: Mark, close: str)
+    -> coral.ast.PatternId fails { EvalError } {
+    let items: Vec<coral.ast.PatternId> = []
+    while !p.at(close) {
+        let star = p.at("STAR")
+        if star {
+            let mark = p.start()
+            p.advance()?
+            let name: Option<str> = .None
+            if p.at_word("_") { p.advance()? } else { name = .Some(p.identifier()?) }
+            let span = p.location(mark)
+            items.push(p.arena.pattern(.MatchStar(move name), span))
+        } else {
+            items.push(case_pattern(mut p, depth)?)
+        }
+        if !p.at("COMMA") {
+            if items.len() == 1 && close != "RSQB" {
+                if star { fail .Unsupported }
+                if close == "RPAR" { p.expect(close)? }
+                return items[0]
+            }
+            break
+        }
+        p.advance()?
+        if close == "" && (p.at_word("if") || p.at("COLON")) { break }
+    }
+    if close != "" { p.expect(close)? }
+    let span = p.location(start)
+    p.arena.pattern(.MatchSequence(move items), span)
+}
+
+fn case_pattern(mut p: Parser, depth: u64) -> coral.ast.PatternId fails { EvalError } {
+    if depth > 100 { fail .Limit }
+    let start = p.start()
+    let item = closed_pattern(mut p, depth+1)?
+    if p.at("VBAR") {
+        let patterns: Vec<coral.ast.PatternId> = [item]
+        while p.at("VBAR") {
+            p.advance()?
+            patterns.push(closed_pattern(mut p, depth+1)?)
+        }
+        let span = p.location(start)
+        item = p.arena.pattern(.MatchOr(move patterns), span)
+    }
+    if p.at_word("as") {
+        p.advance()?
+        let name = capture_name(mut p)?
+        let span = p.location(start)
+        item = p.arena.pattern(.MatchAs { pattern: .Some(item), name: .Some(move name) }, span)
+    }
+    item
+}
+
+fn closed_pattern(mut p: Parser, depth: u64) -> coral.ast.PatternId fails { EvalError } {
+    let start = p.start()
+    if p.at("LPAR") || p.at("LSQB") {
+        let close = if p.at("LPAR") { "RPAR" } else { "RSQB" }
+        p.advance()?
+        return pattern_list(mut p, depth, start, close)?
+    }
+    if p.at("LBRACE") { return mapping_pattern(mut p, depth, start)? }
+    if p.at_word("True") || p.at_word("False") || p.at_word("None") {
+        let value: Option<bool> = if p.at_word("None") { .None } else { .Some(p.at_word("True")) }
+        p.advance()?
+        let span = p.location(start)
+        return p.arena.pattern(.MatchSingleton(value), span)
+    }
+    if p.at("NAME") {
+        if p.at_word("_") {
+            p.advance()?
+            let span = p.location(start)
+            return p.arena.pattern(.MatchAs { pattern: .None, name: .None }, span)
+        }
+        if !p.name_followed("DOT")? && !p.name_followed("LPAR")? {
+            let name = capture_name(mut p)?
+            let span = p.location(start)
+            return p.arena.pattern(.MatchAs { pattern: .None, name: .Some(move name) }, span)
+        }
+        let cls = pattern_path(mut p, start)?
+        if p.at("LPAR") { return class_pattern(mut p, depth, start, cls)? }
+        let span = p.location(start)
+        return p.arena.pattern(.MatchValue(cls), span)
+    }
+    let value = pattern_literal(mut p, start)?
+    let span = p.location(start)
+    p.arena.pattern(.MatchValue(value), span)
+}
+
+fn pattern_path(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalError } {
+    let value = atom_literal(mut p, start)?
+    while p.at("DOT") {
+        p.advance()?
+        let attr = p.identifier()?
+        let span = p.location(start)
+        value = p.arena.expr(.Attribute { value, attr: move attr, ctx: .Load }, span)
+    }
+    value
+}
+
+fn pattern_literal(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalError } {
+    if p.at("STRING") || p.at("FSTRING_START") { return string_group(mut p, start, 0)? }
+    if p.at_word("True") || p.at_word("False") || p.at_word("None") { return atom_literal(mut p, start)? }
+    let negative = p.at("MINUS")
+    if negative { p.advance()? }
+    if !p.at("NUMBER") { fail .Unsupported }
+    let mark = p.start()
+    let imag = imaginary_token(p)
+    let left = atom_literal(mut p, mark)?
+    if negative {
+        let span = p.location(start)
+        left = p.arena.expr(.UnaryOp { op: .USub, operand: left }, span)
+    }
+    if !p.at("PLUS") && !p.at("MINUS") { return left }
+    if imag { fail .Unsupported }
+    let op: coral.ast.Binary = if p.at("PLUS") { .Add } else { .Sub }
+    p.advance()?
+    if !p.at("NUMBER") || !imaginary_token(p) { fail .Unsupported }
+    let right_start = p.start()
+    let right = atom_literal(mut p, right_start)?
+    let span = p.location(start)
+    p.arena.expr(.BinOp { left, op, right }, span)
+}
+
+fn mapping_pattern(mut p: Parser, depth: u64, start: Mark) -> coral.ast.PatternId fails { EvalError } {
+    p.advance()?
+    let keys: Vec<coral.ast.ExprId> = []
+    let patterns: Vec<coral.ast.PatternId> = []
+    let rest: Option<str> = .None
+    while !p.at("RBRACE") {
+        if p.at("DOUBLESTAR") {
+            p.advance()?
+            rest = .Some(capture_name(mut p)?)
+            if p.at("COMMA") { p.advance()? }
+            break
+        }
+        let mark = p.start()
+        if p.at("NAME") && !p.at_word("True") && !p.at_word("False") && !p.at_word("None") {
+            if !p.name_followed("DOT")? { fail .Unsupported }
+            keys.push(pattern_path(mut p, mark)?)
+        } else { keys.push(pattern_literal(mut p, mark)?) }
+        p.expect("COLON")?
+        patterns.push(case_pattern(mut p, depth)?)
+        if !p.at("COMMA") { break }
+        p.advance()?
+    }
+    p.expect("RBRACE")?
+    let span = p.location(start)
+    p.arena.pattern(.MatchMapping { keys: move keys, patterns: move patterns, rest: move rest }, span)
+}
+
+fn class_pattern(mut p: Parser, depth: u64, start: Mark, cls: coral.ast.ExprId)
+    -> coral.ast.PatternId fails { EvalError } {
+    p.advance()?
+    let positional: Vec<coral.ast.PatternId> = []
+    let attrs: Vec<str> = []
+    let keywords: Vec<coral.ast.PatternId> = []
+    while !p.at("RPAR") {
+        if p.name_followed("EQUAL")? {
+            // In the mixed production the positional wildcard consumes
+            // an initial underscore before the keyword list can start.
+            if !positional.is_empty() && attrs.is_empty() && p.at_word("_") { fail .Unsupported }
+            attrs.push(p.identifier()?)
+            p.advance()?
+            keywords.push(case_pattern(mut p, depth)?)
+        } else {
+            if !attrs.is_empty() { fail .Unsupported }
+            positional.push(case_pattern(mut p, depth)?)
+        }
+        if !p.at("COMMA") { break }
+        p.advance()?
+    }
+    p.expect("RPAR")?
+    let span = p.location(start)
+    p.arena.pattern(.MatchClass { cls, patterns: move positional,
+        kwd_attrs: move attrs, kwd_patterns: move keywords }, span)
+}
+
+fn imaginary_token(p: Parser) -> bool {
+    let text = p.word()
+    text.ends_with("j") || text.ends_with("J")
+}

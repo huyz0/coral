@@ -143,8 +143,30 @@ pub enum TypeParameter {
 @derive(std.Json)
 pub struct LocatedParameter { node: TypeParameter, span: Span }
 
+@derive(Copy, std.Json)
+pub struct PatternId { index: u64 }
+
+@derive(std.Json)
+pub struct MatchCase { pattern: PatternId, guard: Option<ExprId>, body: Vec<StmtId> }
+
+@derive(std.Json)
+pub enum Pattern {
+    MatchValue { value: ExprId },
+    MatchSingleton { value: Option<bool> },
+    MatchSequence { patterns: Vec<PatternId> },
+    MatchMapping { keys: Vec<ExprId>, patterns: Vec<PatternId>, rest: Option<str> },
+    MatchClass { cls: ExprId, patterns: Vec<PatternId>, kwd_attrs: Vec<str>, kwd_patterns: Vec<PatternId> },
+    MatchStar { name: Option<str> },
+    MatchAs { pattern: Option<PatternId>, name: Option<str> },
+    MatchOr { patterns: Vec<PatternId> }
+}
+
+@derive(std.Json)
+struct LocatedPattern { node: Pattern, span: Span }
+
 @derive(std.Json)
 pub enum Compound {
+    Match { subject: ExprId, cases: Vec<MatchCase> },
     FunctionDef { name: str, args: ArgumentsId, body: Vec<StmtId>, decorator_list: Vec<ExprId>,
         returns: Option<ExprId>, type_comment: Option<str>, type_params: Vec<LocatedParameter> },
     AsyncFunctionDef { name: str, args: ArgumentsId, body: Vec<StmtId>, decorator_list: Vec<ExprId>,
@@ -184,6 +206,7 @@ pub struct Arena {
     priv arguments: Vec<Arguments> = [],
     priv compounds: Vec<Compound> = [],
     priv simple: Vec<SimpleStmt> = [],
+    priv patterns: Vec<LocatedPattern> = [],
     priv statements: Vec<LocatedStmt> = []
 }
 

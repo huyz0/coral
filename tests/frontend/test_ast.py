@@ -104,9 +104,19 @@ def expand(sample):
         result = {}
         for key, value in fields.items():
             if key in ("body", "orelse", "finalbody") and tag in (
-                    "Module", "Interactive", "If", "For", "AsyncFor", "While", "Try", "TryStar",
+                    "Module", "Interactive", "match_case", "If", "For", "AsyncFor", "While", "Try", "TryStar",
                     "ExceptHandler", "With", "AsyncWith", "ClassDef", "FunctionDef", "AsyncFunctionDef"):
                 value = [lookup(i, "statements") for i in value]
+            elif key == "cases":
+                value = [product("match_case", i) for i in value]
+            elif key in ("subject", "cls", "guard"):
+                if value is not None:
+                    value = lookup(value)
+            elif key == "pattern":
+                if value is not None:
+                    value = lookup(value, "patterns")
+            elif key in ("patterns", "kwd_patterns"):
+                value = [lookup(i, "patterns") for i in value]
             elif key == "type_params":
                 value = [unpack(i["node"], i["span"]) for i in value]
             elif tag == "TypeAlias" and key == "name":
@@ -146,6 +156,9 @@ def expand(sample):
                     value = lookup(value)
             elif key in ("ctx", "op"):
                 value = unpack({value: {}}, {})
+            elif tag == "MatchSingleton" and key == "value":
+                if value is not None and type(value) is not bool:
+                    raise ValueError("invalid singleton")
             elif tag == "Constant" and key == "value":
                 value = literal(value)
             elif key in ("body", "value", "func", "left", "right", "operand", "test", "orelse",

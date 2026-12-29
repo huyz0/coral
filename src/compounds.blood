@@ -46,7 +46,9 @@ fn simple_line(mut p: Parser, mut body: Vec<coral.ast.StmtId>, interactive: bool
 }
 
 fn statement(mut p: Parser, mut body: Vec<coral.ast.StmtId>, nesting: Nesting) fails { EvalError } {
-    if p.at("AT") || p.at_word("def") || p.at_word("class") ||
+    if p.at_word("match") && match_header(mut p)? {
+        body.push(match_statement(mut p, nesting)?)
+    } else if p.at("AT") || p.at_word("def") || p.at_word("class") ||
         p.at_word("if") || p.at_word("for") || p.at_word("while") ||
         p.at_word("try") || p.at_word("with") || p.at_word("async") {
         body.push(compound_statement(mut p, nesting)?)
@@ -68,15 +70,19 @@ fn suite(mut p: Parser, nesting: Nesting) -> Vec<coral.ast.StmtId> fails { EvalE
         statement(mut p, mut body, Nesting { depth: nesting.depth+1, single: false })?
     }
     if body.is_empty() { fail .Unsupported }
+    finish_suite(mut p, nesting.single)?
+    body
+}
+
+fn finish_suite(mut p: Parser, single: bool) fails { EvalError } {
     let last = p.end
-    p.advance()?
+    p.expect("DEDENT")?
     p.end = last
-    if nesting.single && p.at("ENDMARKER") {
+    if single && p.at("ENDMARKER") {
         let source = p.stream.source
         if source.normalized.byte(source.normalized.len()-1) != 10 &&
             p.mark(last).line < source.lines.len() { fail .Unsupported }
     }
-    body
 }
 
 fn else_suite(mut p: Parser, nesting: Nesting) -> Vec<coral.ast.StmtId> fails { EvalError } {
