@@ -15,6 +15,7 @@
 | Which frontend workloads qualify for timing? | [SCALE inputs and exclusions](findings/frontend-workloads.md) |
 | How do I hand work off? | [Brief and review templates](templates.md) |
 | Where are the statement references? | [STMT reproduction and review](findings/statement-oracle.md) |
+| How do exception handler forms compile? | [Handler references](findings/handler-oracle.md) |
 | Which statement grammar cases remain uncovered? | [Statement grammar map](findings/statement-grammar-map.md) |
 | How does file decoding differ from compiling bytes? | [Source codec research](research/source-codecs.md) |
 | How do entry modes and compiler flags differ? | [MODES references and limits](findings/frontend-modes.md) |
