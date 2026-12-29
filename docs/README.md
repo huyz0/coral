@@ -20,6 +20,7 @@
 | Which statement grammar cases remain uncovered? | [Statement grammar map](findings/statement-grammar-map.md) |
 | How does file decoding differ from compiling bytes? | [Source codec research](research/source-codecs.md) |
 | How do entry modes and compiler flags differ? | [MODES references and limits](findings/frontend-modes.md) |
+| What blocks frontend qualification? | [M1-12 audit and M2 fixtures](findings/m1-12.md) |
 | How do we reproduce syntax errors? | [DIAG references and review](findings/diagnostic-oracle.md) |
 | What does each worker need? | [Project rules](../AGENTS.md), [semantic work](../.agents/skills/coral-semantics/SKILL.md), [performance](../.agents/skills/coral-performance/SKILL.md), [review](../.agents/skills/coral-review/SKILL.md) |
 

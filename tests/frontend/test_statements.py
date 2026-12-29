@@ -6,6 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from field_inventory import Witnesses
 from statements.sources import PAIRED
 from compound_cases import inventory as compounds
 from import_cases import inventory as imports, BARRY, ANNOTATIONS
@@ -213,6 +214,10 @@ def check(stage, adapter, cases, groups, names):
     return counts
 
 
+def field_case():
+    yield "field-combinations", "exec", "x = ({}, f'', f'{z[::-1]:>8}')", False
+
+
 def cli_check(stage):
     path = stage / "statement.py"
     checked = 0
@@ -272,7 +277,7 @@ if __name__ == "__main__":
         stage = Path(folder)
         adapter = build_adapter(stage)
         groups = defaultdict(list)
-        names = {}
+        names = Witnesses()
         counts = dict(simple=check(stage, adapter, simple_cases(), groups, names),
                       compound=check(stage, adapter, compounds(), groups, names),
                       definitions=check(stage, adapter, definitions(), groups, names),
@@ -281,6 +286,9 @@ if __name__ == "__main__":
                       cli_refused=cli_check(stage))
         counts["modes"], rows = check_modes(stage, adapter, names, reject_changes)
         counts["asdl"] = check_nodes(names)
+        # Extra native field combination, outside the existing VM groups.
+        counts["field_case"] = check(stage, adapter, field_case(), defaultdict(list), names)
+        counts["members"] = names.check()
         if sys.argv[1:] == ["--witnesses"]:
             print(json.dumps(names, sort_keys=True), file=sys.stderr)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:

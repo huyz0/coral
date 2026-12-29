@@ -121,6 +121,8 @@ def collect_nodes(value, names, key):
             collect_nodes(item, names, key)
     elif isinstance(value, dict) and "node" in value:
         names.setdefault(value["node"], key)
+        if hasattr(names, "record"):
+            names.record(value, key)
         for item in value["fields"].values():
             collect_nodes(item, names, key)
 

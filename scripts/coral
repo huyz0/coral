@@ -26,6 +26,7 @@ COMMANDS = {
     "docs": "check documentation and work queue",
     "check": "docs, runner tests, Blood check and authored VM tests",
     "verify": "check plus native tests, release build, VM/CLI oracle and file smoke",
+    "qualify": "replay pinned stdlib and depth observations, including unresolved gaps",
     "bench": "build release and compare two M0 CLI workloads with CPython",
 }
 
@@ -221,13 +222,41 @@ def statements():
         definitions=dict(matched=342, refused=83, compile_only=157, controls=7),
         imports=dict(matched=254, refused=92, compile_only=97, flags=157, controls=6),
         patterns=dict(matched=595, refused=106, compile_only=207, controls=9),
-        cli_refused=56, vm=2181, asdl=111,
+        cli_refused=56, vm=2181, asdl=111, field_case=dict(matched=1),
+        members={"class": 111, "fields": 188, "attributes": 280,
+                 "observed_states": 655, "unobserved_states": 152},
         modes=dict(inputs=648, unsupported=2, parse=452, ast=432, code=402,
                    refused=652, compile_only=26, controls=12, vm=1938),
     )
     if report != expected:
         raise ValueError(f"incomplete statement verification: {report}")
     return report
+
+
+QUALIFICATION = Path("tests/frontend/qualification")
+
+
+def qualification(full):
+    group, rows, vm, spans, fingerprint = (
+        ("stdlib", 1372, 96, 0, "6ea9f4d8586d45e68848a3938a5d20b78e24d868e4b216a97a38336f7f8c89df")
+        if full else
+        ("authored", 371, 802, 5, "f06eae1c36ffe50190ea5f2dce0738637476ef44ee8e7268969066b649a8f2fd"))
+    args = ["--stdlib"] if full else []
+    report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"run.py",
+                               *args, timeout=600))
+    expected = json.loads((QUALIFICATION/(group+".json")).read_text())
+    if report != dict(corpus=group, digest=fingerprint, rows=rows, vm=vm,
+                      spans=spans, groups=expected["groups"], accounting=expected["accounting"]):
+        raise ValueError(f"incomplete {group} qualification")
+    return report
+
+
+def stack_limits():
+    report = json.loads(output(sys.executable, "-ISB", QUALIFICATION/"limits.py", timeout=180))
+    if (report != json.loads((QUALIFICATION/"limits.json").read_text())
+            or len(report["depth"]) != 84 or len(report["prints"]) != 8):
+        raise ValueError("incomplete resource probes")
+    return dict(depth=84, output=8)
 
 
 def diagnostics():
@@ -349,7 +378,7 @@ def steps(command):
     if command == "verify":
         yield "authored-native", lambda: authored("native")
         yield "native-ast-model", native_ast
-    if command in ("verify", "bench"):
+    if command in ("verify", "bench", "qualify"):
         yield "release", release
     if command == "verify":
         yield "native-parser", native_parser
@@ -359,6 +388,10 @@ def steps(command):
         yield "diagnostics", diagnostics
         yield "oracle", oracle
         yield "file-smoke", smoke
+        yield "qualification-authored", lambda: qualification(False)
+    if command == "qualify":
+        yield "qualification-stdlib", lambda: qualification(True)
+        yield "stack-limits", stack_limits
     if command == "bench":
         yield "bench", bench
 

@@ -87,10 +87,27 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native [entry options](findings/m1-10.md) | requests with full trees, context and applicable flags | 1286 / 1938 | 0 | 0 | 652 | 0 |
 | VM [entry options](findings/m1-10.md) | request classification and applicable flags | 1286 / 1938 | 0 | 0 | 652 | 0 |
 | [Feature version wrapper](findings/m1-10.md) | invalid major and argument type, reference only | 0 / 2 | 0 | 2 | 0 | 0 |
+| Native [installed modules](findings/m1-12.md) | trees, public token records and compile flags, exec | 682 / 682 | 0 | 0 | 0 | 0 |
+| Native installed mutations | valid trees, token records and flags | 208 / 208 | 0 | 0 | 0 | 0 |
+| Native invalid mutations | compile exception fields | 373 / 475 | 80 | 22 | 0 | 0 |
+| Native authored qualification | AST-only trees on parsed inputs | 85 / 87 | 0 | 2 | 0 | 0 |
+| Native qualification tokens | public records for accepted inputs | 39 / 51 | 0 | 11 | 1 | 0 |
+| Native qualification syntax | AST-only exceptions | 228 / 283 | 54 | 1 | 0 | 0 |
+| Native qualification compile | ordinary exceptions | 240 / 295 | 54 | 1 | 0 | 0 |
+| File qualification | selected authored diagnostics and eight runtime gaps | 205 / 259 | 46 | 8 | 0 | 0 |
+| Command qualification | eligible authored diagnostics | 83 / 120 | 37 | 0 | 0 | 0 |
+| Native qualification depth | acceptance only, two stack sizes and two flags | 40 / 84 | 4 | 40 | 0 | 0 |
 | General syntax and diagnostics | partial, bounded expressions and statements | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |
 | Native [flat addition chains](findings/m1-profile-9d7c1fb.md) | three lengths in command and file modes | 4 / 6 | 2 | 0 | 0 | 0 |
+
+The [qualification rows](findings/m1-12.md) count distinct inputs to each
+interface. Use bytes for public tokens, mode and bytes within each fixed
+compiler lane, and include stack and flag settings for depth. Path counts,
+repeat runs, independent review and cross-suite overlaps are separate.
+The 22 unsupported invalid mutations and single unsupported authored error
+per API lack a diagnostic. None earns matching credit.
 
 The 115 cases are shared across two execution paths. Count them once per path. The original two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python with a statement AST, still unsupported by the evaluator. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
 

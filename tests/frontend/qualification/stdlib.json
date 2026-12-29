@@ -1,0 +1,381 @@
+{
+  "accounting": {
+    "mutation": {
+      "distinct": {
+        "ast": {
+          "match": 208,
+          "rejected": 475
+        },
+        "byte_strings": 683,
+        "bytes": 11413585,
+        "code": {
+          "match": 208,
+          "rejected": 475
+        },
+        "command": {},
+        "diagnostic": {
+          "error.args[0]": 76,
+          "error.args[1][2]": 1,
+          "error.args[1][3]": 2,
+          "error.category": 1,
+          "match": 373,
+          "missing": 22
+        },
+        "file": {},
+        "inputs": 683,
+        "modes": {
+          "exec": 683
+        },
+        "records": 528862,
+        "syntax": {
+          "error.args[0]": 76,
+          "error.args[1][2]": 1,
+          "error.args[1][3]": 2,
+          "error.category": 1,
+          "match": 373,
+          "missing": 22
+        },
+        "tokens": {
+          "match": 208
+        }
+      },
+      "executions": {
+        "ast": {
+          "match": 208,
+          "rejected": 478
+        },
+        "byte_strings": 683,
+        "bytes": 11413626,
+        "code": {
+          "match": 208,
+          "rejected": 478
+        },
+        "command": {},
+        "diagnostic": {
+          "error.args[0]": 76,
+          "error.args[1][2]": 1,
+          "error.args[1][3]": 2,
+          "error.category": 1,
+          "match": 376,
+          "missing": 22
+        },
+        "file": {},
+        "inputs": 686,
+        "modes": {
+          "exec": 686
+        },
+        "records": 528862,
+        "syntax": {
+          "error.args[0]": 76,
+          "error.args[1][2]": 1,
+          "error.args[1][3]": 2,
+          "error.category": 1,
+          "match": 376,
+          "missing": 22
+        },
+        "tokens": {
+          "match": 208
+        }
+      },
+      "token_sources": {
+        "inputs": 208,
+        "records": 528862,
+        "results": {
+          "match": 208
+        }
+      }
+    },
+    "overlaps": [
+      [
+        [
+          "stdlib",
+          "__phello__/__init__.py"
+        ],
+        [
+          "stdlib",
+          "__phello__/spam.py"
+        ]
+      ],
+      [
+        [
+          "stdlib",
+          "concurrent/__init__.py"
+        ],
+        [
+          "stdlib",
+          "xmlrpc/__init__.py"
+        ]
+      ],
+      [
+        [
+          "mutation",
+          "concurrent/__init__.py"
+        ],
+        [
+          "mutation",
+          "xmlrpc/__init__.py"
+        ]
+      ],
+      [
+        [
+          "stdlib",
+          "email/mime/__init__.py"
+        ],
+        [
+          "stdlib",
+          "pydoc_data/__init__.py"
+        ],
+        [
+          "stdlib",
+          "urllib/__init__.py"
+        ]
+      ],
+      [
+        [
+          "mutation",
+          "email/mime/__init__.py"
+        ],
+        [
+          "mutation",
+          "pydoc_data/__init__.py"
+        ],
+        [
+          "mutation",
+          "urllib/__init__.py"
+        ]
+      ]
+    ],
+    "stdlib": {
+      "distinct": {
+        "ast": {
+          "match": 682
+        },
+        "byte_strings": 682,
+        "bytes": 11414161,
+        "code": {
+          "match": 682
+        },
+        "command": {},
+        "diagnostic": {},
+        "file": {},
+        "inputs": 682,
+        "modes": {
+          "exec": 682
+        },
+        "records": 1577318,
+        "syntax": {},
+        "tokens": {
+          "match": 682
+        }
+      },
+      "executions": {
+        "ast": {
+          "match": 686
+        },
+        "byte_strings": 682,
+        "bytes": 11414296,
+        "code": {
+          "match": 686
+        },
+        "command": {},
+        "diagnostic": {},
+        "file": {},
+        "inputs": 686,
+        "modes": {
+          "exec": 686
+        },
+        "records": 1577359,
+        "syntax": {},
+        "tokens": {
+          "match": 686
+        }
+      },
+      "token_sources": {
+        "inputs": 682,
+        "records": 1577318,
+        "results": {
+          "match": 682
+        }
+      }
+    },
+    "vm_distinct_requests": 96
+  },
+  "cases": 1372,
+  "digest": "6ea9f4d8586d45e68848a3938a5d20b78e24d868e4b216a97a38336f7f8c89df",
+  "groups": {
+    "mutation": {
+      "ast": {
+        "match": 208,
+        "rejected": 478
+      },
+      "code": {
+        "match": 208,
+        "rejected": 478
+      },
+      "compiled": 208,
+      "diagnostic": {
+        "different": 80,
+        "match": 584,
+        "missing": 22
+      },
+      "parsed": 208,
+      "syntax": {
+        "different": 80,
+        "match": 584,
+        "missing": 22
+      },
+      "tokens": {
+        "match": 208
+      },
+      "total": 686,
+      "warnings": 1
+    },
+    "stdlib": {
+      "ast": {
+        "match": 686
+      },
+      "code": {
+        "match": 686
+      },
+      "compiled": 686,
+      "diagnostic": {
+        "match": 686
+      },
+      "parsed": 686,
+      "syntax": {
+        "match": 686
+      },
+      "tokens": {
+        "match": 686
+      },
+      "total": 686,
+      "warnings": 0
+    }
+  },
+  "kinds": [
+    "AMPER",
+    "AMPEREQUAL",
+    "AT",
+    "ATEQUAL",
+    "CIRCUMFLEX",
+    "CIRCUMFLEXEQUAL",
+    "COLON",
+    "COLONEQUAL",
+    "COMMA",
+    "COMMENT",
+    "DEDENT",
+    "DOT",
+    "DOUBLESLASH",
+    "DOUBLESLASHEQUAL",
+    "DOUBLESTAR",
+    "DOUBLESTAREQUAL",
+    "ELLIPSIS",
+    "ENCODING",
+    "ENDMARKER",
+    "EQEQUAL",
+    "EQUAL",
+    "EXCLAMATION",
+    "FSTRING_END",
+    "FSTRING_MIDDLE",
+    "FSTRING_START",
+    "GREATER",
+    "GREATEREQUAL",
+    "INDENT",
+    "LBRACE",
+    "LEFTSHIFT",
+    "LEFTSHIFTEQUAL",
+    "LESS",
+    "LESSEQUAL",
+    "LPAR",
+    "LSQB",
+    "MINEQUAL",
+    "MINUS",
+    "NAME",
+    "NEWLINE",
+    "NL",
+    "NOTEQUAL",
+    "NUMBER",
+    "OP",
+    "PERCENT",
+    "PERCENTEQUAL",
+    "PLUS",
+    "PLUSEQUAL",
+    "RARROW",
+    "RBRACE",
+    "RIGHTSHIFT",
+    "RIGHTSHIFTEQUAL",
+    "RPAR",
+    "RSQB",
+    "SEMI",
+    "SLASH",
+    "SLASHEQUAL",
+    "STAR",
+    "STAREQUAL",
+    "STRING",
+    "TILDE",
+    "VBAR",
+    "VBAREQUAL"
+  ],
+  "records": 2106221,
+  "unobserved": [
+    "ASYNC",
+    "AWAIT",
+    "ERRORTOKEN",
+    "NT_OFFSET",
+    "N_TOKENS",
+    "SOFT_KEYWORD",
+    "TYPE_COMMENT",
+    "TYPE_IGNORE"
+  ],
+  "vm_groups": {
+    "mutation": {
+      "ast": {
+        "match": 7,
+        "rejected": 17
+      },
+      "code": {
+        "match": 7,
+        "rejected": 17
+      },
+      "compiled": 7,
+      "diagnostic": {
+        "different": 4,
+        "match": 18,
+        "missing": 2
+      },
+      "parsed": 7,
+      "syntax": {
+        "different": 4,
+        "match": 18,
+        "missing": 2
+      },
+      "tokens": {
+        "match": 7
+      },
+      "total": 24,
+      "warnings": 0
+    },
+    "stdlib": {
+      "ast": {
+        "match": 24
+      },
+      "code": {
+        "match": 24
+      },
+      "compiled": 24,
+      "diagnostic": {
+        "match": 24
+      },
+      "parsed": 24,
+      "syntax": {
+        "match": 24
+      },
+      "tokens": {
+        "match": 24
+      },
+      "total": 24,
+      "warnings": 0
+    }
+  },
+  "vm_sources": 48
+}

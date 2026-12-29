@@ -1,0 +1,596 @@
+{
+  "accounting": {
+    "authored": {
+      "distinct": {
+        "ast": {
+          "match": 85,
+          "refused": 2,
+          "rejected": 283
+        },
+        "byte_strings": 304,
+        "bytes": 9635,
+        "code": {
+          "match": 83,
+          "refused": 2,
+          "rejected": 281
+        },
+        "command": {
+          "different": 37,
+          "match": 83
+        },
+        "diagnostic": {
+          "error.args[0]": 26,
+          "error.args[1][2]": 27,
+          "error.category": 1,
+          "match": 240,
+          "missing": 1
+        },
+        "file": {
+          "different": 46,
+          "match": 205,
+          "unsupported": 8
+        },
+        "inputs": 370,
+        "modes": {
+          "eval": 33,
+          "exec": 300,
+          "func_type": 4,
+          "single": 33
+        },
+        "records": 555,
+        "syntax": {
+          "error.args[0]": 26,
+          "error.args[1][2]": 27,
+          "error.category": 1,
+          "match": 228,
+          "missing": 1
+        },
+        "tokens": {
+          "match": 61,
+          "oracle-SyntaxError": 1,
+          "refused": 11
+        }
+      },
+      "executions": {
+        "ast": {
+          "match": 85,
+          "refused": 2,
+          "rejected": 284
+        },
+        "byte_strings": 304,
+        "bytes": 9649,
+        "code": {
+          "match": 83,
+          "refused": 2,
+          "rejected": 282
+        },
+        "command": {
+          "different": 38,
+          "match": 83
+        },
+        "diagnostic": {
+          "error.args[0]": 26,
+          "error.args[1][2]": 28,
+          "error.category": 1,
+          "match": 240,
+          "missing": 1
+        },
+        "file": {
+          "different": 47,
+          "match": 205,
+          "unsupported": 8
+        },
+        "inputs": 371,
+        "modes": {
+          "eval": 33,
+          "exec": 301,
+          "func_type": 4,
+          "single": 33
+        },
+        "records": 555,
+        "syntax": {
+          "error.args[0]": 26,
+          "error.args[1][2]": 28,
+          "error.category": 1,
+          "match": 228,
+          "missing": 1
+        },
+        "tokens": {
+          "match": 61,
+          "oracle-SyntaxError": 1,
+          "refused": 11
+        }
+      },
+      "token_sources": {
+        "inputs": 51,
+        "records": 363,
+        "results": {
+          "match": 39,
+          "oracle-SyntaxError": 1,
+          "refused": 11
+        }
+      }
+    },
+    "overlaps": [
+      [
+        [
+          "root",
+          "root-8-exec"
+        ],
+        [
+          "boundary",
+          "boundary-1"
+        ]
+      ]
+    ],
+    "vm_distinct_requests": 736
+  },
+  "cases": 371,
+  "digest": "f06eae1c36ffe50190ea5f2dce0738637476ef44ee8e7268969066b649a8f2fd",
+  "grammar": {
+    "diagnostic": 126,
+    "inline-error": 3,
+    "ordinary": 409,
+    "retry-reference": 49,
+    "rules": 244,
+    "untraced": 561,
+    "witness": 26
+  },
+  "groups": {
+    "boundary": {
+      "ast": {
+        "rejected": 144
+      },
+      "code": {
+        "rejected": 144
+      },
+      "command": {
+        "different": 36,
+        "match": 72
+      },
+      "compiled": 0,
+      "diagnostic": {
+        "different": 44,
+        "match": 100
+      },
+      "file": {
+        "different": 40,
+        "match": 104
+      },
+      "parsed": 0,
+      "syntax": {
+        "different": 44,
+        "match": 100
+      },
+      "total": 144,
+      "warnings": 0
+    },
+    "bytes": {
+      "ast": {
+        "match": 6,
+        "rejected": 2
+      },
+      "code": {
+        "match": 6,
+        "rejected": 2
+      },
+      "compiled": 6,
+      "diagnostic": {
+        "match": 7,
+        "missing": 1
+      },
+      "file": {
+        "different": 1,
+        "match": 1
+      },
+      "parsed": 6,
+      "syntax": {
+        "match": 7,
+        "missing": 1
+      },
+      "tokens": {
+        "different": 1,
+        "match": 4,
+        "refused": 1
+      },
+      "total": 8,
+      "warnings": 2
+    },
+    "codec": {
+      "ast": {
+        "match": 8,
+        "refused": 2,
+        "rejected": 1
+      },
+      "code": {
+        "match": 8,
+        "refused": 2,
+        "rejected": 1
+      },
+      "compiled": 10,
+      "diagnostic": {
+        "match": 11
+      },
+      "file": {
+        "match": 1
+      },
+      "parsed": 10,
+      "syntax": {
+        "match": 11
+      },
+      "tokens": {
+        "match": 8,
+        "refused": 2
+      },
+      "total": 11,
+      "warnings": 0
+    },
+    "direct": {
+      "ast": {
+        "match": 8,
+        "rejected": 92
+      },
+      "code": {
+        "match": 8,
+        "rejected": 92
+      },
+      "compiled": 8,
+      "diagnostic": {
+        "different": 4,
+        "match": 96
+      },
+      "file": {
+        "different": 4,
+        "match": 88,
+        "unsupported": 8
+      },
+      "parsed": 8,
+      "syntax": {
+        "different": 4,
+        "match": 96
+      },
+      "tokens": {
+        "refused": 8
+      },
+      "total": 100,
+      "warnings": 0
+    },
+    "function": {
+      "ast": {
+        "match": 2,
+        "rejected": 2
+      },
+      "compiled": 0,
+      "parsed": 2,
+      "syntax": {
+        "match": 4
+      },
+      "tokens": {
+        "match": 2
+      },
+      "total": 4,
+      "warnings": 0
+    },
+    "m2": {
+      "ast": {
+        "match": 5
+      },
+      "code": {
+        "match": 5
+      },
+      "compiled": 5,
+      "diagnostic": {
+        "match": 5
+      },
+      "parsed": 5,
+      "syntax": {
+        "match": 5
+      },
+      "tokens": {
+        "match": 5
+      },
+      "total": 5,
+      "warnings": 0
+    },
+    "root": {
+      "ast": {
+        "match": 56,
+        "rejected": 43
+      },
+      "code": {
+        "match": 56,
+        "rejected": 43
+      },
+      "command": {
+        "different": 2,
+        "match": 11
+      },
+      "compiled": 42,
+      "diagnostic": {
+        "different": 7,
+        "match": 92
+      },
+      "file": {
+        "different": 2,
+        "match": 11
+      },
+      "parsed": 56,
+      "syntax": {
+        "different": 7,
+        "match": 92
+      },
+      "tokens": {
+        "match": 42
+      },
+      "total": 99,
+      "warnings": 0
+    }
+  },
+  "index": "2d1b266cf00befe34d5f998f37dad211ac4e47b448cc041eca063e76a7ae5663",
+  "kinds": [
+    "COLON",
+    "COMMA",
+    "COMMENT",
+    "DEDENT",
+    "DOUBLESTAR",
+    "ENCODING",
+    "ENDMARKER",
+    "EQUAL",
+    "FSTRING_END",
+    "FSTRING_START",
+    "INDENT",
+    "LBRACE",
+    "LPAR",
+    "LSQB",
+    "NAME",
+    "NEWLINE",
+    "NL",
+    "NUMBER",
+    "OP",
+    "PERCENT",
+    "PLUS",
+    "RARROW",
+    "RBRACE",
+    "RPAR",
+    "RSQB",
+    "SEMI",
+    "SLASH",
+    "STAR",
+    "STRING"
+  ],
+  "records": 555,
+  "unobserved": [
+    "AMPER",
+    "AMPEREQUAL",
+    "ASYNC",
+    "AT",
+    "ATEQUAL",
+    "AWAIT",
+    "CIRCUMFLEX",
+    "CIRCUMFLEXEQUAL",
+    "COLONEQUAL",
+    "DOT",
+    "DOUBLESLASH",
+    "DOUBLESLASHEQUAL",
+    "DOUBLESTAREQUAL",
+    "ELLIPSIS",
+    "EQEQUAL",
+    "ERRORTOKEN",
+    "EXCLAMATION",
+    "FSTRING_MIDDLE",
+    "GREATER",
+    "GREATEREQUAL",
+    "LEFTSHIFT",
+    "LEFTSHIFTEQUAL",
+    "LESS",
+    "LESSEQUAL",
+    "MINEQUAL",
+    "MINUS",
+    "NOTEQUAL",
+    "NT_OFFSET",
+    "N_TOKENS",
+    "PERCENTEQUAL",
+    "PLUSEQUAL",
+    "RIGHTSHIFT",
+    "RIGHTSHIFTEQUAL",
+    "SLASHEQUAL",
+    "SOFT_KEYWORD",
+    "STAREQUAL",
+    "TILDE",
+    "TYPE_COMMENT",
+    "TYPE_IGNORE",
+    "VBAR",
+    "VBAREQUAL"
+  ],
+  "vm_groups": {
+    "boundary": {
+      "ast": {
+        "rejected": 144
+      },
+      "code": {
+        "rejected": 144
+      },
+      "command": {
+        "different": 36,
+        "match": 72
+      },
+      "compiled": 0,
+      "diagnostic": {
+        "different": 44,
+        "match": 100
+      },
+      "file": {
+        "different": 40,
+        "match": 104
+      },
+      "parsed": 0,
+      "syntax": {
+        "different": 44,
+        "match": 100
+      },
+      "total": 144,
+      "warnings": 0
+    },
+    "bytes": {
+      "ast": {
+        "match": 6,
+        "rejected": 2
+      },
+      "code": {
+        "match": 6,
+        "rejected": 2
+      },
+      "compiled": 6,
+      "diagnostic": {
+        "match": 7,
+        "missing": 1
+      },
+      "file": {
+        "different": 1,
+        "match": 1
+      },
+      "parsed": 6,
+      "syntax": {
+        "match": 7,
+        "missing": 1
+      },
+      "tokens": {
+        "different": 1,
+        "match": 4,
+        "refused": 1
+      },
+      "total": 8,
+      "warnings": 2
+    },
+    "codec": {
+      "ast": {
+        "match": 8,
+        "refused": 2,
+        "rejected": 1
+      },
+      "code": {
+        "match": 8,
+        "refused": 2,
+        "rejected": 1
+      },
+      "compiled": 10,
+      "diagnostic": {
+        "match": 11
+      },
+      "file": {
+        "match": 1
+      },
+      "parsed": 10,
+      "syntax": {
+        "match": 11
+      },
+      "tokens": {
+        "match": 8,
+        "refused": 2
+      },
+      "total": 11,
+      "warnings": 0
+    },
+    "direct": {
+      "ast": {
+        "match": 8,
+        "rejected": 92
+      },
+      "code": {
+        "match": 8,
+        "rejected": 92
+      },
+      "compiled": 8,
+      "diagnostic": {
+        "different": 4,
+        "match": 96
+      },
+      "file": {
+        "different": 4,
+        "match": 88,
+        "unsupported": 8
+      },
+      "parsed": 8,
+      "syntax": {
+        "different": 4,
+        "match": 96
+      },
+      "tokens": {
+        "refused": 8
+      },
+      "total": 100,
+      "warnings": 0
+    },
+    "function": {
+      "ast": {
+        "match": 2,
+        "rejected": 2
+      },
+      "compiled": 0,
+      "parsed": 2,
+      "syntax": {
+        "match": 4
+      },
+      "tokens": {
+        "match": 2
+      },
+      "total": 4,
+      "warnings": 0
+    },
+    "m2": {
+      "ast": {
+        "match": 5
+      },
+      "code": {
+        "match": 5
+      },
+      "compiled": 5,
+      "diagnostic": {
+        "match": 5
+      },
+      "parsed": 5,
+      "syntax": {
+        "match": 5
+      },
+      "tokens": {
+        "match": 5
+      },
+      "total": 5,
+      "warnings": 0
+    },
+    "root": {
+      "ast": {
+        "match": 56,
+        "rejected": 43
+      },
+      "code": {
+        "match": 56,
+        "rejected": 43
+      },
+      "command": {
+        "different": 2,
+        "match": 11
+      },
+      "compiled": 42,
+      "diagnostic": {
+        "different": 7,
+        "match": 92
+      },
+      "file": {
+        "different": 2,
+        "match": 11
+      },
+      "parsed": 56,
+      "syntax": {
+        "different": 7,
+        "match": 92
+      },
+      "tokens": {
+        "match": 42
+      },
+      "total": 99,
+      "warnings": 0
+    }
+  },
+  "vm_sources": 371
+}

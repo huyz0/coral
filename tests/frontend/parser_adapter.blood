@@ -52,6 +52,26 @@ pub fn frontend_json(move source: Source, mode: str, version: str, mask: str) ->
     std.json.encode(frontend(move source, entry, minor, flags)?)
 }
 
+// Materialize records only for the parse-only qualification harness.
+@derive(std.Json)
+struct PublicToken {
+    kind: str, exact: str, text: str, line: str,
+    start_line: u64, start_column: u64, end_line: u64, end_column: u64
+}
+
+pub fn records_json(move source: Source) -> str fails { SourceError, EvalError } {
+    let stream = scan(move source) catch { _ => fail EvalError.Unsupported }
+    let rows: Vec<PublicToken> = []
+    for i in 0..stream.tokens.len() {
+        let item = stream.record(i)?
+        rows.push(PublicToken { kind: item.kind.clone(), exact: item.exact.clone(),
+            text: item.text.clone(), line: item.line.clone(),
+            start_line: item.start_line, start_column: item.start_column,
+            end_line: item.end_line, end_column: item.end_column })
+    }
+    std.json.encode(rows)
+}
+
 namespace coral.parser_test
 
 pub fn main() fails { coral.EvalError, coral.SourceError, std.sys.IoError } {
@@ -62,6 +82,11 @@ pub fn main() fails { coral.EvalError, coral.SourceError, std.sys.IoError } {
             let mode = if args.len() == 4 { args[3].clone() } else { "exec" }
             let report = coral.diagnostic_json(raw, args[2], mode, args[1] == "diagnostic")
             std.sys.Stdio.write_out(std.bytes.of_str(report))?
+            return
+        }
+        if args.len() == 2 && args[1] == "records" {
+            let records = coral.records_json(coral.source_bytes(raw)?)?
+            std.sys.Stdio.write_out(std.bytes.of_str(records))?
             return
         }
         let source = coral.compilation_source(raw)?

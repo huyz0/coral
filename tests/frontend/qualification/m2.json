@@ -1,0 +1,121 @@
+[
+  {
+    "id": "m2-unicode",
+    "source_utf8": "π = α + β * γ\n",
+    "sha256": "6f10e7319c4668012020904beaa4b477b15dcc899e874d2540117ca1dc0ae998",
+    "operations": [
+      {
+        "kind": "BinOp",
+        "lineno": 1,
+        "col_offset": 10,
+        "end_lineno": 1,
+        "end_col_offset": 17
+      },
+      {
+        "kind": "BinOp",
+        "lineno": 1,
+        "col_offset": 5,
+        "end_lineno": 1,
+        "end_col_offset": 17
+      }
+    ]
+  },
+  {
+    "id": "m2-crlf",
+    "source_utf8": "π = (α +\r\n     β * γ)\r\n",
+    "sha256": "f4c7e1bb4061e7d6f3d4526b7f5f8125440b5111241ff041eade98c2a5d6fd7d",
+    "operations": [
+      {
+        "kind": "BinOp",
+        "lineno": 2,
+        "col_offset": 5,
+        "end_lineno": 2,
+        "end_col_offset": 12
+      },
+      {
+        "kind": "BinOp",
+        "lineno": 1,
+        "col_offset": 6,
+        "end_lineno": 2,
+        "end_col_offset": 12
+      }
+    ]
+  },
+  {
+    "id": "m2-multiline",
+    "source_utf8": "x = (\n    f(α)\n    + g(β)\n)\n",
+    "sha256": "9f0c935c105f89f0beaaf4c5f73ec670bcd35d552d02c2f25b8d44a8dcef9348",
+    "operations": [
+      {
+        "kind": "Call",
+        "lineno": 2,
+        "col_offset": 4,
+        "end_lineno": 2,
+        "end_col_offset": 9
+      },
+      {
+        "kind": "Call",
+        "lineno": 3,
+        "col_offset": 6,
+        "end_lineno": 3,
+        "end_col_offset": 11
+      },
+      {
+        "kind": "BinOp",
+        "lineno": 2,
+        "col_offset": 4,
+        "end_lineno": 3,
+        "end_col_offset": 11
+      }
+    ]
+  },
+  {
+    "id": "m2-same-line",
+    "source_utf8": "α = f(1); β = g(2)\n",
+    "sha256": "e5a56219fc2828468a7fe4afe8c9b66c92ae44f5fcf3154a73d12c5d03fdca5c",
+    "operations": [
+      {
+        "kind": "Call",
+        "lineno": 1,
+        "col_offset": 5,
+        "end_lineno": 1,
+        "end_col_offset": 9
+      },
+      {
+        "kind": "Call",
+        "lineno": 1,
+        "col_offset": 16,
+        "end_lineno": 1,
+        "end_col_offset": 20
+      }
+    ]
+  },
+  {
+    "id": "m2-astral",
+    "source_utf8": "𐐀 = (x / y) + (z % q) # λ\r\n",
+    "sha256": "4a45ab53bd77b2bfeb8efd4e2e8ef5e7667a9a16d8a5dccf0d4098e8d4eb6a30",
+    "operations": [
+      {
+        "kind": "BinOp",
+        "lineno": 1,
+        "col_offset": 8,
+        "end_lineno": 1,
+        "end_col_offset": 13
+      },
+      {
+        "kind": "BinOp",
+        "lineno": 1,
+        "col_offset": 18,
+        "end_lineno": 1,
+        "end_col_offset": 23
+      },
+      {
+        "kind": "BinOp",
+        "lineno": 1,
+        "col_offset": 7,
+        "end_lineno": 1,
+        "end_col_offset": 24
+      }
+    ]
+  }
+]
