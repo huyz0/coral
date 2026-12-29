@@ -10,6 +10,7 @@ fn Parser.at_word(p: Parser, word: str) -> bool {
 fn eval_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
     if depth > 128 { fail .Limit }
     let start = p.start()
+    if p.at_word("lambda") { return lambda_expression(mut p, depth+1, start)? }
     let body = boolean_chain(mut p, depth, .Or)?
     if !p.at_word("if") { return body }
     p.advance()?
@@ -117,6 +118,12 @@ fn eval_binary(mut p: Parser, depth: u64, minimum: u64) -> coral.ast.ExprId fail
         let operand = eval_binary(mut p, depth+1, 7)?
         let span = p.location(start)
         p.arena.expr(.UnaryOp { op, operand }, span)
+    } else if p.at_word("await") {
+        p.advance()?
+        let operand = p.start()
+        let value = primary(mut p, depth, operand)?
+        let span = p.location(start)
+        p.arena.expr(.Await(value), span)
     } else {
         primary(mut p, depth, start)?
     }

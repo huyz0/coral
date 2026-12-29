@@ -1,0 +1,97 @@
+namespace coral
+
+fn Parser.for_clause(p: Parser) -> bool {
+    p.at_word("for") || p.at_word("async")
+}
+
+// A target may itself have trailers. Parse the whole primary before
+// deciding which node receives Store. Never turn its receiver into Store.
+fn target_item(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+    if depth > 128 { fail .Limit }
+    let start = p.start()
+    let item = if p.at("STAR") { starred(mut p, depth, true)? } else { primary(mut p, depth, start)? }
+    if !p.arena.store_target(item) { fail .Unsupported }
+    item
+}
+
+fn comprehension_target(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+    let start = p.start()
+    let first = target_item(mut p, depth)?
+    if !p.at("COMMA") { return first }
+    let elts: Vec<coral.ast.ExprId> = [first]
+    while p.at("COMMA") {
+        p.advance()?
+        if p.at_word("in") { break }
+        elts.push(target_item(mut p, depth)?)
+    }
+    let span = p.location(start)
+    p.arena.expr(.Tuple { elts: move elts, ctx: .Store }, span)
+}
+
+fn clauses(mut p: Parser, depth: u64) -> Vec<coral.ast.Comprehension> fails { EvalError } {
+    let generators: Vec<coral.ast.Comprehension> = []
+    while p.for_clause() {
+        let is_async: u64 = 0
+        if p.at_word("async") {
+            is_async = 1
+            p.advance()?
+        }
+        if !p.at_word("for") { fail .Unsupported }
+        p.advance()?
+        let target = comprehension_target(mut p, depth)?
+        if !p.at_word("in") { fail .Unsupported }
+        p.advance()?
+        let iter = boolean_chain(mut p, depth, .Or)?
+        let ifs: Vec<coral.ast.ExprId> = []
+        while p.at_word("if") {
+            p.advance()?
+            ifs.push(boolean_chain(mut p, depth, .Or)?)
+        }
+        generators.push(coral.ast.Comprehension { target, iter, ifs: move ifs, is_async })
+    }
+    generators
+}
+
+// An unparenthesized generator must be the sole argument. Its own
+// location includes the call parentheses, even across physical lines.
+fn sequence_comp(mut p: Parser, depth: u64, start: Mark, elt: coral.ast.ExprId, parens: bool)
+    -> coral.ast.ExprId fails { EvalError } {
+    let generators = clauses(mut p, depth)?
+    p.expect(if parens { "RPAR" } else { "RSQB" })?
+    let span = p.location(start)
+    if parens { return p.arena.expr(.GeneratorExp { elt, generators: move generators }, span) }
+    p.arena.expr(.ListComp { elt, generators: move generators }, span)
+}
+
+namespace coral.ast
+
+// During parsing the target subtree has a single owner. Replace its
+// context in place, keeping every child ID, position and source order.
+// Failed conversion discards the entire parse.
+pub fn Arena.store_target(mut a: Arena, root: ExprId) -> bool {
+    let pending: Vec<ExprId> = [root]
+    while !pending.is_empty() {
+        let item = pending.pop() catch { NotFound => return false }
+        let old = std.mem.replace(mut a.expressions[item.index].node, Expr.Yield(.None))
+        let node: Expr = match move old {
+            .Name { id, ctx: _ } => .Name { id: move id, ctx: .Store },
+            .Subscript { value, slice, ctx: _ } => .Subscript { value, slice, ctx: .Store },
+            .Attribute { value, attr, ctx: _ } => .Attribute { value, attr: move attr, ctx: .Store },
+            .Starred { value, ctx: _ } => {
+                pending.push(value)
+                Expr.Starred { value, ctx: .Store }
+            }
+            .List { elts, ctx: _ } => {
+                for child in elts { pending.push(child) }
+                Expr.List { elts: move elts, ctx: .Store }
+            }
+            .Tuple { elts, ctx: _ } => {
+                for child in elts { pending.push(child) }
+                Expr.Tuple { elts: move elts, ctx: .Store }
+            }
+            _ => return false,
+        }
+        a.expressions[item.index].node = move node
+    }
+    true
+}

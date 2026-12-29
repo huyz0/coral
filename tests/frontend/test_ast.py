@@ -95,20 +95,33 @@ def expand(sample):
                 value = [product("TypeIgnore", i) for i in value]
             elif key == "keywords":
                 value = [product("keyword", i) for i in value]
-            elif key in ("args", "elts", "values", "comparators"):
+            elif tag == "Lambda" and key == "args":
+                index = value["index"]
+                if type(index) is not int or index < 0:
+                    raise ValueError(f"bad arguments index {index}")
+                value = product("arguments", sample["arena"]["arguments"][index])
+            elif tag == "arguments" and key in ("args", "posonlyargs", "kwonlyargs"):
+                value = [product("arg", i) for i in value]
+            elif tag == "arguments" and key in ("vararg", "kwarg"):
+                if value is not None:
+                    value = product("arg", value)
+            elif key == "generators":
+                value = [product("comprehension", i) for i in value]
+            elif key in ("args", "elts", "values", "comparators", "ifs", "defaults"):
                 value = [lookup(i) for i in value]
             elif key == "ops":
                 value = [unpack({op: {}}, {}) for op in value]
-            elif key == "keys":
+            elif key in ("keys", "kw_defaults"):
                 value = [None if i is None else lookup(i) for i in value]
-            elif key in ("lower", "upper", "step", "slice"):
+            elif key in ("lower", "upper", "step", "slice", "annotation") or tag == "Yield":
                 if value is not None:
                     value = lookup(value)
             elif key in ("ctx", "op"):
                 value = unpack({value: {}}, {})
             elif tag == "Constant" and key == "value":
                 value = literal(value)
-            elif key in ("body", "value", "func", "left", "right", "operand", "test", "orelse"):
+            elif key in ("body", "value", "func", "left", "right", "operand", "test", "orelse",
+                         "target", "iter", "elt", "key"):
                 value = lookup(value)
             result[key] = value
         return {"node": tag, "fields": result, "attributes": attributes}

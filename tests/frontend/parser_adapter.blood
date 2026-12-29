@@ -6,12 +6,14 @@ pub fn parsed_json(move source: Source) -> str fails { EvalError } {
 }
 
 @derive(std.Json)
-struct EvalSample { tree: ParsedModule, valid_keywords: bool }
+struct EvalSample { tree: ParsedModule, valid_keywords: bool, valid_context: bool }
 
 pub fn eval_json(move source: Source) -> str fails { EvalError } {
     let tree = parse_eval(move source)?
     let valid_keywords = tree.arena.valid_call_keywords()
-    std.json.encode(EvalSample { tree: move tree, valid_keywords })
+    let .Expression(root) = tree.root else { fail .Unsupported }
+    let valid_context = tree.arena.valid_eval_context(root)
+    std.json.encode(EvalSample { tree: move tree, valid_keywords, valid_context })
 }
 
 namespace coral.parser_test

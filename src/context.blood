@@ -1,0 +1,192 @@
+namespace coral.ast
+
+// Eval without PyCF_ALLOW_TOP_LEVEL_AWAIT. These checks run only after
+// AST construction. Scope boundaries are explicit so a long binary chain
+// does not consume the host stack during validation.
+@derive(Copy)
+struct Scope {
+    yields: bool = false, awaits: bool = false, iterable: bool = false,
+    target: bool = false, binding: Option<u64> = .None
+}
+
+struct Binding { names: Set<str>, parent: Option<u64> }
+
+@derive(Copy)
+struct Visit { id: ExprId, scope: Scope }
+
+struct Checks { pending: Vec<Visit> = [], bindings: Vec<Binding> = [] }
+
+fn Checks.push(mut c: Checks, id: ExprId, scope: Scope) {
+    c.pending.push(Visit { id, scope })
+}
+
+fn Checks.optional(mut c: Checks, id: Option<ExprId>, scope: Scope) {
+    if id is .Some(value) { c.push(value, scope) }
+}
+
+fn Checks.bound(c: Checks, scope: Scope, name: str) -> bool {
+    let binding = scope.binding
+    while binding is .Some(index) {
+        if c.bindings[index].names.contains(name) { return true }
+        binding = c.bindings[index].parent
+    }
+    false
+}
+
+fn add_parameter(mut names: Set<str>, arg: Arg) -> bool {
+    if arg.arg == "__debug__" || names.contains(arg.arg) { return false }
+    names.insert(arg.arg.clone())
+    true
+}
+
+fn valid_parameters(args: Arguments) -> bool {
+    let names = Set.new<str>()
+    for arg in args.posonlyargs { if !add_parameter(mut names, arg) { return false } }
+    for arg in args.args { if !add_parameter(mut names, arg) { return false } }
+    if args.vararg is .Some(arg) && !add_parameter(mut names, arg) { return false }
+    for arg in args.kwonlyargs { if !add_parameter(mut names, arg) { return false } }
+    if args.kwarg is .Some(arg) && !add_parameter(mut names, arg) { return false }
+    true
+}
+
+// Only direct binding names participate in walrus conflicts. An attribute
+// receiver or subscript index is evaluated, not bound by the for clause.
+fn Arena.collect_target(a: Arena, root: ExprId, mut names: Set<str>) -> bool {
+    if a.expressions[root.index].node is .Starred { .. } { return false }
+    let pending: Vec<ExprId> = [root]
+    while !pending.is_empty() {
+        let id = pending.pop() catch { NotFound => return false }
+        match a.expressions[id.index].node {
+            .Name { id: name, .. } => {
+                if name == "__debug__" { return false }
+                names.insert(name.clone())
+            }
+            .Attribute { attr, .. } => { if attr == "__debug__" { return false } }
+            .Subscript { .. } => {}
+            .Tuple { elts, .. } | .List { elts, .. } => {
+                let star = false
+                for i in 0..elts.len() {
+                    let item = elts[i]
+                    if a.expressions[item.index].node is .Starred { value, .. } {
+                        if star || i >= 256 { return false }
+                        star = true
+                        pending.push(value)
+                    } else { pending.push(item) }
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn Checks.comprehension(mut c: Checks, arena: Arena, scope: Scope, generators: Vec<Comprehension>,
+    elt: ExprId, key: Option<ExprId>, generator: bool) -> bool {
+    let names = Set.new<str>()
+    for clause in generators {
+        if !arena.collect_target(clause.target, mut names) { return false }
+        if clause.is_async != 0 && !generator && !scope.awaits { return false }
+    }
+    let index = c.bindings.len()
+    c.bindings.push(Binding { names: move names, parent: scope.binding })
+    let inner = Scope { binding: .Some(index), awaits: generator || scope.awaits, iterable: scope.iterable }
+    c.push(elt, inner)
+    c.optional(key, inner)
+    for i in 0..generators.len() {
+        let clause = generators[i]
+        // Only the outermost iterable runs in the enclosing scope.
+        let iteration = if i == 0 { scope } else { inner }
+        iteration.iterable = true
+        c.push(clause.iter, iteration)
+        let target = inner
+        target.target = true
+        c.push(clause.target, target)
+        for condition in clause.ifs { c.push(condition, inner) }
+    }
+    true
+}
+
+pub fn Arena.valid_eval_context(a: Arena, root: ExprId) -> bool {
+    let c = Checks {}
+    c.push(root, Scope {})
+    while !c.pending.is_empty() {
+        let visit = c.pending.pop() catch { NotFound => return false }
+        let scope = visit.scope
+        match a.expressions[visit.id.index].node {
+            .Lambda { args, body } => {
+                let signature = a.arguments[args.index]
+                if !valid_parameters(signature) { return false }
+                for value in signature.defaults { c.push(value, scope) }
+                for value in signature.kw_defaults { c.optional(value, scope) }
+                c.push(body, Scope { yields: true, iterable: scope.iterable })
+            }
+            .NamedExpr { target, value } => {
+                if scope.iterable || scope.target { return false }
+                let .Name { id, .. } = a.expressions[target.index].node else { return false }
+                if id == "__debug__" || c.bound(scope, id) { return false }
+                c.push(value, scope)
+            }
+            .Yield(value) => {
+                if !scope.yields { return false }
+                if value is .Some(item) && a.expressions[item.index].node is .Starred { .. } { return false }
+                c.optional(value, scope)
+            }
+            .YieldFrom(value) => {
+                if !scope.yields { return false }
+                c.push(value, scope)
+            }
+            .Await(value) => {
+                if !scope.awaits { return false }
+                c.push(value, scope)
+            }
+            .ListComp { elt, generators } | .SetComp { elt, generators } => {
+                if !c.comprehension(a, scope, generators, elt, .None, false) { return false }
+            }
+            .GeneratorExp { elt, generators } => {
+                if !c.comprehension(a, scope, generators, elt, .None, true) { return false }
+            }
+            .DictComp { key, value, generators } => {
+                if !c.comprehension(a, scope, generators, value, .Some(key), false) { return false }
+            }
+            .Call { func, args, keywords } => {
+                c.push(func, scope)
+                for item in args { c.push(item, scope) }
+                for kw in keywords { c.push(kw.value, scope) }
+            }
+            .Tuple { elts, .. } | .List { elts, .. } | .Set { elts } => {
+                for item in elts { c.push(item, scope) }
+            }
+            .Dict { keys, values } => {
+                for key in keys { c.optional(key, scope) }
+                for item in values { c.push(item, scope) }
+            }
+            .Starred { value, .. } | .Attribute { value, .. } => c.push(value, scope),
+            .Subscript { value, slice, .. } => {
+                c.push(value, scope)
+                c.push(slice, scope)
+            }
+            .Slice { lower, upper, step } => {
+                c.optional(lower, scope)
+                c.optional(upper, scope)
+                c.optional(step, scope)
+            }
+            .UnaryOp { operand, .. } => c.push(operand, scope),
+            .BinOp { left, right, .. } => {
+                c.push(left, scope)
+                c.push(right, scope)
+            }
+            .BoolOp { values, .. } => { for item in values { c.push(item, scope) } }
+            .Compare { left, comparators, .. } => {
+                c.push(left, scope)
+                for item in comparators { c.push(item, scope) }
+            }
+            .IfExp { r#test: condition, body, orelse } => {
+                c.push(condition, scope)
+                c.push(body, scope)
+                c.push(orelse, scope)
+            }
+            .Name { .. } | .Constant { .. } => {}
+        }
+    }
+    true
+}

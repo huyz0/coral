@@ -49,7 +49,38 @@ pub enum Literal {
 pub struct Keyword { arg: Option<str>, value: ExprId, span: Span }
 
 @derive(std.Json)
+pub struct Comprehension {
+    target: ExprId, iter: ExprId, ifs: Vec<ExprId>, is_async: u64
+}
+
+@derive(std.Json)
+pub struct Arg {
+    arg: str, annotation: Option<ExprId> = .None, type_comment: Option<str> = .None, span: Span
+}
+
+// Keep parameter lists out of the expression union. Otherwise every
+// arithmetic node pays for all seven fields of a lambda signature.
+@derive(Copy, std.Json)
+pub struct ArgumentsId { index: u64 }
+
+@derive(std.Json)
+pub struct Arguments {
+    posonlyargs: Vec<Arg> = [], args: Vec<Arg> = [], vararg: Option<Arg> = .None,
+    kwonlyargs: Vec<Arg> = [], kw_defaults: Vec<Option<ExprId>> = [],
+    kwarg: Option<Arg> = .None, defaults: Vec<ExprId> = []
+}
+
+@derive(std.Json)
 pub enum Expr {
+    NamedExpr { target: ExprId, value: ExprId },
+    Lambda { args: ArgumentsId, body: ExprId },
+    ListComp { elt: ExprId, generators: Vec<Comprehension> },
+    SetComp { elt: ExprId, generators: Vec<Comprehension> },
+    DictComp { key: ExprId, value: ExprId, generators: Vec<Comprehension> },
+    GeneratorExp { elt: ExprId, generators: Vec<Comprehension> },
+    Await { value: ExprId },
+    Yield { value: Option<ExprId> },
+    YieldFrom { value: ExprId },
     Tuple { elts: Vec<ExprId>, ctx: Context },
     List { elts: Vec<ExprId>, ctx: Context },
     Set { elts: Vec<ExprId> },
@@ -89,12 +120,19 @@ pub struct LocatedStmt { node: Stmt, span: Span }
 @derive(std.Json)
 pub struct Arena {
     priv expressions: Vec<LocatedExpr> = [],
+    priv arguments: Vec<Arguments> = [],
     priv statements: Vec<LocatedStmt> = []
 }
 
 pub fn Arena.expr(mut arena: Arena, move node: Expr, span: Span) -> ExprId {
     let id = ExprId { index: arena.expressions.len() }
     arena.expressions.push(LocatedExpr { node, span })
+    id
+}
+
+pub fn Arena.signature(mut arena: Arena, move args: Arguments) -> ArgumentsId {
+    let id = ArgumentsId { index: arena.arguments.len() }
+    arena.arguments.push(move args)
     id
 }
 

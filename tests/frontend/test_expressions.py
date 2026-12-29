@@ -8,6 +8,7 @@ import tempfile
 import warnings
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from context_cases import BINDINGS, SCOPE_ERRORS, SYNTAX_ERRORS, generated_bindings
 from test_parser import ROOT, FAILURE, build_adapter, cases, compare, expand, oracle, run
 
 M0 = [line for source in cases() for line in source.splitlines() if line]
@@ -35,7 +36,7 @@ INVALID = [
     "01", "1__2", r"'\x0'", "x[1] extra", "f(" + "x," * 300 + "y) z",
 ]
 CONTEXT = ["f(x=1,x=2)", "f(K=1,**kw,K=2)", "g(f(__debug__=1))"]
-DEFERRED = ["lambda: x", "[x for x in y]", "(x:=1)", "'a' 'b'", "f'{x}'",
+DEFERRED = ["'a' 'b'", "f'{x}'",
             r"'\N{SNOWMAN}'", r"'\ud800'", "-" * 129 + "x"]
 
 
@@ -95,14 +96,21 @@ def generate(seed, count):
         yield f"g{seed}-{i}", item
 
 
+def inventory():
+    return (("m0", M0), ("atoms", ATOMS), ("invalid", INVALID + SYNTAX_ERRORS),
+            ("context", CONTEXT), ("scope", SCOPE_ERRORS), ("bindings", BINDINGS),
+            ("generated-bindings", list(generated_bindings(309, 96))),
+            ("held-bindings", list(generated_bindings(719, 40))),
+            ("deferred", DEFERRED), ("generated", list(generate(109, 80))),
+            ("held", list(generate(319, 32))), ("operators", OPERATORS),
+            ("mixed", list(operator_cases(209, 120))),
+            ("reserved", list(operator_cases(419, 48))))
+
+
 def check(adapter, path):
-    counts = dict(matched=0, refused=0, keyword_rejected=0, unsupported=0, controls=0)
+    counts = dict(matched=0, refused=0, keyword_rejected=0, scope_rejected=0, unsupported=0, controls=0)
     mutations = {"a < b <= c", "a**b**c", "a if b else c if d else e"}
-    for group, items in (("m0", M0), ("atoms", ATOMS), ("invalid", INVALID), ("context", CONTEXT),
-                         ("deferred", DEFERRED), ("generated", list(generate(109, 80))),
-                         ("held", list(generate(319, 32))), ("operators", OPERATORS),
-                         ("mixed", list(operator_cases(209, 120))),
-                         ("reserved", list(operator_cases(419, 48)))):
+    for group, items in inventory():
         for i, item in enumerate(items):
             key, text = item if isinstance(item, tuple) else (f"{group}-{i}", item)
             raw = text.encode()
@@ -111,7 +119,7 @@ def check(adapter, path):
                 warnings.simplefilter("ignore", SyntaxWarning)
                 ref = oracle.case(key, raw, "eval")
             if ((ref["ast"]["status"] == "rejected") != (group == "invalid")
-                    or (ref["compile"]["status"] == "rejected") != (group in ("invalid", "context"))):
+                    or (ref["compile"]["status"] == "rejected") != (group in ("invalid", "context", "scope"))):
                 raise ValueError(("unexpected CPython classification", key, text, ref["compile"]))
             path.write_bytes(raw)
             result = run(adapter, path, "eval")
@@ -130,7 +138,30 @@ def check(adapter, path):
             if sample["valid_keywords"] is not (group != "context"):
                 raise ValueError((key, text, "wrong keyword validation"))
             counts["keyword_rejected"] += group == "context"
+            if sample["valid_context"] is not (group != "scope"):
+                raise ValueError((key, text, "wrong eval scope classification"))
+            counts["scope_rejected"] += group == "scope"
             counts["matched"] += 1
+            if text in ("[x for x in y]", "lambda a,/,b=2,*args,c,**kw:b", "(x:=1)"):
+                mutant = copy.deepcopy(actual)
+                fields = mutant["fields"]["body"]["fields"]
+                if text == "[x for x in y]":
+                    fields["generators"][0]["fields"]["target"]["fields"]["ctx"]["node"] = "Load"
+                    suffix = "generators[0].fields.target.fields.ctx.node"
+                elif text == "(x:=1)":
+                    fields["target"]["attributes"]["end_col_offset"] += 1
+                    suffix = "target.attributes.end_col_offset"
+                else:
+                    fields["args"]["fields"]["kw_defaults"][0] = fields["body"]
+                    suffix = "args.fields.kw_defaults[0]"
+                try:
+                    compare(key, expected, mutant)
+                except ValueError as exc:
+                    if str(exc).split(":")[0] != f"native {key} ast.fields.body.fields.{suffix}":
+                        raise
+                    counts["controls"] += 1
+                else:
+                    raise ValueError("missed binding mutation")
             if text in mutations:
                 mutations.remove(text)
                 mutant = copy.deepcopy(actual)

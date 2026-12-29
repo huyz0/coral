@@ -1,0 +1,111 @@
+namespace coral
+
+fn parameter(mut p: Parser) -> coral.ast.Arg fails { EvalError } {
+    let start = p.start()
+    let arg = p.identifier()?
+    let span = p.location(start)
+    coral.ast.Arg { arg: move arg, span }
+}
+
+fn lambda_expression(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
+    p.advance()?
+    let signature = coral.ast.Arguments {}
+    let keyword_only = false
+    let bare_star = false
+    while !p.at("COLON") {
+        if p.at("SLASH") {
+            if keyword_only || signature.args.is_empty() || !signature.posonlyargs.is_empty() {
+                fail .Unsupported
+            }
+            signature.posonlyargs = std.mem.replace(mut signature.args, [])
+            p.advance()?
+        } else if p.at("DOUBLESTAR") {
+            p.advance()?
+            signature.kwarg = .Some(parameter(mut p)?)
+            if p.at("COMMA") { p.advance()? }
+            break
+        } else if p.at("STAR") {
+            if keyword_only { fail .Unsupported }
+            keyword_only = true
+            p.advance()?
+            bare_star = p.at("COMMA")
+            if !bare_star { signature.vararg = .Some(parameter(mut p)?) }
+        } else {
+            let arg = parameter(mut p)?
+            let default_value: Option<coral.ast.ExprId> = .None
+            if p.at("EQUAL") {
+                p.advance()?
+                default_value = .Some(eval_expression(mut p, depth)?)
+            }
+            if keyword_only {
+                signature.kwonlyargs.push(move arg)
+                signature.kw_defaults.push(default_value)
+            } else {
+                signature.args.push(move arg)
+                if default_value is .Some(value) {
+                    signature.defaults.push(value)
+                } else if !signature.defaults.is_empty() {
+                    fail .Unsupported
+                }
+            }
+        }
+        if !p.at("COMMA") { break }
+        p.advance()?
+    }
+    if bare_star && signature.kwonlyargs.is_empty() { fail .Unsupported }
+    p.expect("COLON")?
+    let args = p.arena.signature(move signature)
+    let body = eval_expression(mut p, depth)?
+    let span = p.location(start)
+    p.arena.expr(.Lambda { args, body }, span)
+}
+
+// Call only at grammar sites admitting an unparenthesized named_expression.
+// In particular the target has to be a single, ungrouped NAME token.
+fn assignment_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+    let start = p.start()
+    let id = p.identifier()?
+    let name = p.location(start)
+    let target = p.arena.expr(.Name { id: move id, ctx: .Store }, name)
+    p.expect("COLONEQUAL")?
+    let value = eval_expression(mut p, depth)?
+    let span = p.location(start)
+    p.arena.expr(.NamedExpr { target, value }, span)
+}
+
+fn named_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+    if p.name_followed("COLONEQUAL")? { return assignment_expression(mut p, depth)? }
+    eval_expression(mut p, depth)?
+}
+
+// The enclosing group consumes both parentheses. The Yield node excludes
+// them, while an unparenthesized tuple value consumes its trailing comma.
+fn yield_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+    let start = p.start()
+    p.advance()?
+    if p.at_word("from") {
+        p.advance()?
+        let value = eval_expression(mut p, depth)?
+        let span = p.location(start)
+        return p.arena.expr(.YieldFrom(value), span)
+    }
+    let value: Option<coral.ast.ExprId> = .None
+    if !p.at("RPAR") {
+        let first = p.start()
+        let item = if p.at("STAR") { starred(mut p, depth, true)? } else { eval_expression(mut p, depth)? }
+        if p.at("COMMA") {
+            let elts: Vec<coral.ast.ExprId> = [item]
+            while p.at("COMMA") {
+                p.advance()?
+                if p.at("RPAR") { break }
+                let next = if p.at("STAR") { starred(mut p, depth, true)? } else { eval_expression(mut p, depth)? }
+                elts.push(next)
+            }
+            let span = p.location(first)
+            item = p.arena.expr(.Tuple { elts: move elts, ctx: .Load }, span)
+        }
+        value = .Some(item)
+    }
+    let span = p.location(start)
+    p.arena.expr(.Yield(value), span)
+}

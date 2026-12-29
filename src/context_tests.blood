@@ -1,0 +1,52 @@
+namespace coral
+
+test "comprehension Store reaches target elements but leaves receivers in Load" {
+    let tree = parse_eval(source_text("[x for é, *rest, obj.i, a[i] in xs if x]")?)?
+    let .Expression(root) = tree.root else { assert false; return }
+    let .Some(e) = tree.arena.expression(root) else { assert false; return }
+    let .ListComp { elt: _, generators } = e.node else { assert false; return }
+    assert generators.len() == 1 && generators[0].ifs.len() == 1
+    let .Some(target) = tree.arena.expression(generators[0].target) else { assert false; return }
+    let .Tuple { elts, ctx: .Store } = target.node else { assert false; return }
+    assert elts.len() == 4
+    let .Some(name) = tree.arena.expression(elts[0]) else { assert false; return }
+    assert name.node is .Name { id, ctx: .Store } && id == "é"
+    assert name.span.col_offset == 7 && name.span.end_col_offset is .Some(9)
+    let .Some(star) = tree.arena.expression(elts[1]) else { assert false; return }
+    assert star.node is .Starred { ctx: .Store, .. }
+    let .Some(attr) = tree.arena.expression(elts[2]) else { assert false; return }
+    assert attr.node is .Attribute { ctx: .Store, .. }
+    let .Some(sub) = tree.arena.expression(elts[3]) else { assert false; return }
+    let .Subscript { value, slice, ctx: .Store } = sub.node else { assert false; return }
+    for child in [value, slice] {
+        let .Some(item) = tree.arena.expression(child) else { assert false; return }
+        assert item.node is .Name { ctx: .Load, .. }
+    }
+}
+
+test "lambda and generator scope checks follow AST construction" {
+    for text in ["lambda a, /, b=2, *args, k, **kw: (yield from args)", "f(x for x in xs)",
+        "(x:=1)", "(await f(x) async for x in xs)", "[(lambda: (x:=1)) for x in xs]",
+        "lambda: [x for x in (yield xs)]", "[(v:=x) for x in y if x]"] {
+        let tree = parse_eval(source_text(text)?)?
+        let .Expression(root) = tree.root else { assert false; return }
+        assert tree.arena.valid_eval_context(root)
+        assert (try execute("print(1)\nprint(${text})")) is .Err(.Unsupported)
+    }
+    for text in ["await f()", "(yield)", "(yield from x)", "lambda K,K: 1",
+        "[x async for x in y]", "[x for *x in a]", "[x for a,*b,*c in xs]",
+        "[(x:=1) for x in y]", "[x for x in (v:=y)]", "lambda: [(yield x) for x in y]",
+        "lambda: (yield *xs)", "(__debug__:=1)", "[x for x in a if (b:=x) for b in t]"] {
+        let tree = parse_eval(source_text(text)?)?
+        let .Expression(root) = tree.root else { assert false; return }
+        assert !tree.arena.valid_eval_context(root)
+    }
+}
+
+test "invalid targets and generator placement fail parsing" {
+    for text in ["x:=1", "(x.y:=1)", "((x):=1)", "f(a,x for x in y)", "f(x for x in y,)",
+        "lambda x=0,y:y", "lambda *,**kw:x", "[x for f() in y]", "[*x for x in y]",
+        "[x for x in y if z:=1]", "(yield from x,y)", "await await x", "lambda: x extra"] {
+        assert (try parse_eval(source_text(text)?)) is .Err(.Unsupported)
+    }
+}
