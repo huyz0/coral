@@ -10,11 +10,14 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native CLI [exploratory probes](findings/bootstrap.md) | overlapping control, four valid gaps and one invalid diagnostic | 1 / 6 | 1 | 4 | 0 | 0 |
 | VM [source maps](findings/m1-02.md) | 28 maps, 13 rejection categories, 5 gaps | 41 / 46 | 0 | 5 | 0 | 0 |
 | Native [source maps](findings/m1-02.md) | same inputs via Blood tests | 41 / 46 | 0 | 5 | 0 | 0 |
+| Native [AST model](findings/m1-07.md) | hand-built trees, target subtree and unary chains | 7 / 7 | 0 | 0 | 0 | 0 |
 | General syntax and diagnostics | partial, ad hoc parser | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |
 
 The 115 cases are shared across two execution paths. Count them once per path. The two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python but unsupported by Coral. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
+
+The AST inventory lists 111 concrete classes. Only the seven native model samples above have structured comparisons. VM tests cover arena growth and ID lookup. Neither the class count nor those samples measure production parsing.
 
 ## Frontend reference checks
 

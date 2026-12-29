@@ -1,0 +1,112 @@
+namespace coral.ast
+
+// A parse owns one append-only arena. IDs survive vector growth but are
+// local to that arena. Keep the root and the arena together until lowering.
+@derive(Copy, Eq, std.Json)
+pub struct ExprId { index: u64 }
+
+@derive(Copy, Eq, std.Json)
+pub struct StmtId { index: u64 }
+
+// Half-open UTF-8 byte columns, one-based lines. ASDL end fields are optional.
+@derive(Copy, std.Json)
+pub struct Span {
+    lineno: u64,
+    col_offset: u64,
+    end_lineno: Option<u64>,
+    end_col_offset: Option<u64>
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum Context { Load, Store, Del }
+
+@derive(Copy, Eq, std.Json)
+pub enum Unary { Invert, Not, UAdd, USub }
+
+@derive(Copy, Eq, std.Json)
+pub enum Binary {
+    Add, Sub, Mult, MatMult, Div, Mod, Pow, LShift, RShift,
+    BitOr, BitXor, BitAnd, FloorDiv
+}
+
+// Integer magnitude is decimal text until arbitrary precision lowering.
+// Float and imaginary components retain decimal input until M2 conversion.
+@derive(std.Json)
+pub enum Literal {
+    Null, Ellipsis, Bool { value: bool }, Int { digits: str },
+    Float { decimal: str }, Imaginary { decimal: str },
+    Text { value: str }, Bytes { value: Vec<u8> }
+}
+
+@derive(std.Json)
+pub struct Keyword { arg: Option<str>, value: ExprId, span: Span }
+
+@derive(std.Json)
+pub enum Expr {
+    Name { id: str, ctx: Context },
+    Call { func: ExprId, args: Vec<ExprId>, keywords: Vec<Keyword> },
+    Constant { value: Literal, kind: Option<str> },
+    UnaryOp { op: Unary, operand: ExprId },
+    BinOp { left: ExprId, op: Binary, right: ExprId }
+}
+
+@derive(Copy, std.Json)
+pub enum Stmt { Expr { value: ExprId } }
+
+@derive(std.Json)
+pub struct TypeIgnore { lineno: u64, tag: str }
+
+@derive(std.Json)
+pub enum Root {
+    Module { body: Vec<StmtId>, type_ignores: Vec<TypeIgnore> },
+    Expression { body: ExprId }
+}
+
+@derive(std.Json)
+pub struct LocatedExpr { node: Expr, span: Span }
+
+@derive(std.Json)
+pub struct LocatedStmt { node: Stmt, span: Span }
+
+@derive(std.Json)
+pub struct Arena {
+    priv expressions: Vec<LocatedExpr> = [],
+    priv statements: Vec<LocatedStmt> = []
+}
+
+pub fn Arena.expr(mut arena: Arena, move node: Expr, span: Span) -> ExprId {
+    let id = ExprId { index: arena.expressions.len() }
+    arena.expressions.push(LocatedExpr { node, span })
+    id
+}
+
+pub fn Arena.stmt(mut arena: Arena, move node: Stmt, span: Span) -> StmtId {
+    let id = StmtId { index: arena.statements.len() }
+    arena.statements.push(LocatedStmt { node, span })
+    id
+}
+
+pub fn Arena.expression(arena: Arena, id: ExprId) -> Option<view LocatedExpr> {
+    arena.expressions.get_view(id.index)
+}
+
+pub fn Arena.statement(arena: Arena, id: StmtId) -> Option<view LocatedStmt> {
+    arena.statements.get_view(id.index)
+}
+
+test "AST IDs survive growth and fresh arenas start empty" {
+    let span = Span { lineno: 1, col_offset: 0, end_lineno: .None, end_col_offset: .None }
+    for _ in 0..2 {
+        let a = Arena {}
+        assert a.expression(ExprId { index: 0 }).is_none()
+        let first = a.expr(.Name { id: "é", ctx: .Store }, span)
+        let stmt = a.stmt(.Expr { value: first }, span)
+        for _ in 0..128 {
+            let _ = a.expr(.UnaryOp { op: .USub, operand: first }, span)
+        }
+        let .Some(e) = a.expression(first) else { assert false; return }
+        assert e.node is .Name { id, ctx } && id == "é" && ctx == .Store
+        let .Some(s) = a.statement(stmt) else { assert false; return }
+        assert s.node is .Expr(value) && value == first
+    }
+}

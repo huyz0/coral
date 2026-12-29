@@ -1,0 +1,76 @@
+namespace coral.ast
+
+// Hand-built observations are independent of the Python fixtures.
+@derive(std.Json)
+struct Sample { arena: Arena, root: Root }
+
+fn at(start: u64, end: u64) -> Span {
+    Span { lineno: 1, col_offset: start, end_lineno: .Some(1), end_col_offset: .Some(end) }
+}
+
+fn mixed() -> Sample {
+    let a = Arena {}
+    let func = a.expr(.Name { id: "é", ctx: .Load }, at(0, 2))
+    let b = a.expr(.Constant { value: .Bool(true), kind: .None }, at(3, 7))
+    let i = a.expr(.Constant { value: .Int("1"), kind: .None }, at(8, 9))
+    let f = a.expr(.Constant { value: .Float("1.0"), kind: .None }, at(10, 13))
+    let j = a.expr(.Constant { value: .Imaginary("1"), kind: .None }, at(14, 16))
+    let x = a.expr(.Name { id: "a", ctx: .Load }, at(20, 21))
+    let left = a.expr(.UnaryOp { op: .USub, operand: x }, at(19, 21))
+    let right = a.expr(.Constant { value: .Int("2"), kind: .None }, at(22, 23))
+    let sum = a.expr(.BinOp { left, op: .Add, right }, at(19, 23))
+    let kw = Keyword { arg: .Some("x"), value: sum, span: at(17, 23) }
+    let call = a.expr(.Call { func, args: [b, i, f, j], keywords: [kw] }, at(0, 24))
+    let stmt = a.stmt(.Expr(call), at(0, 24))
+    Sample { arena: a, root: .Module { body: [stmt], type_ignores: [] } }
+}
+
+// Only the assignment target is compared. Assign is outside this slice.
+fn target() -> Sample {
+    let a = Arena {}
+    let id = a.expr(.Name { id: "é", ctx: .Store }, at(0, 2))
+    Sample { arena: a, root: .Expression(id) }
+}
+
+// Test-only grammar '-'* 'x' exercises fresh arenas on real bytes.
+@derive(Copy)
+enum Invalid { Source }
+
+fn chain(source: str) -> Sample fails { Invalid } {
+    let end = source.len()
+    if end == 0 || source.byte(end - 1) != 120 { fail .Source }
+    let a = Arena {}
+    let pos = end - 1
+    let id = a.expr(.Name { id: "x", ctx: .Load }, at(pos, end))
+    loop {
+        if pos == 0 { break }
+        pos = pos - 1
+        if source.byte(pos) != 45 { fail .Source }
+        id = a.expr(.UnaryOp { op: .USub, operand: id }, at(pos, end))
+    }
+    Sample { arena: a, root: .Expression(id) }
+}
+
+pub fn main() fails { Invalid, std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 2 {
+            let count = std.num.parse_u64(args[0])?
+            let total: u64 = 0
+            for _ in 0..count {
+                let sample = chain(args[1])?
+                total = total + sample.arena.expressions.len()
+            }
+            std.sys.Stdio.write_out(std.bytes.of_str("$total\n"))?
+        } else {
+            let empty = Sample { arena: Arena {}, root: .Module { body: [], type_ignores: [] } }
+            let deep = ""
+            for _ in 0..128 { deep.push("-") }
+            deep.push("x")
+            let samples: Vec<Sample> = [
+                empty, mixed(), target(), chain("x")?, chain("-x")?, chain("---x")?, chain(deep)?
+            ]
+            std.sys.Stdio.write_out(std.bytes.of_str(std.json.encode(samples)))?
+        }
+    }
+}

@@ -182,6 +182,21 @@ def source_maps(native):
     return report
 
 
+def native_ast():
+    # Introspection checks names, not field types. Pin the reviewed ASDL bytes too.
+    schema = Path("tests/frontend/3.12.16.asdl").read_bytes()
+    if hashlib.sha256(schema).hexdigest() != "875d0f52673228190f6bdfc35988f74c9655e740be644c09f529c3d287d6defe":
+        raise ValueError("AST schema changed, reconcile against pinned CPython")
+    report = json.loads(output(sys.executable, "-I", "tests/frontend/test_ast.py", timeout=150))
+    controls = report["negative_controls"]
+    if (report["inventory"] != 111 or report["matched"] != 7
+            or not isinstance(controls, list) or len(controls) != 7
+            or "native target ast.fields.ctx.node" not in controls
+            or "native target ast.attributes.end_col_offset" not in controls):
+        raise ValueError(f"incomplete native AST check: {report}")
+    return report
+
+
 def steps(command):
     if command != "docs":
         yield "toolchain", lambda: tools(command != "check")
@@ -196,6 +211,7 @@ def steps(command):
         yield "source-maps-v1", lambda: source_maps(command == "verify")
     if command == "verify":
         yield "authored-native", lambda: authored("native")
+        yield "native-ast-model", native_ast
     if command in ("verify", "bench"):
         yield "release", release
     if command == "verify":
