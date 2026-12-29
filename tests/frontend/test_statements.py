@@ -7,6 +7,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from statements.sources import PAIRED
+from compound_cases import inventory as compounds
 from test_parser import ROOT, FAILURE, build_adapter, run, expand, compare, oracle
 from test_eval_vm import run_vm
 
@@ -50,7 +51,8 @@ def inventory():
         yield "exec", "a," * n + "*rest = xs", False
     yield "exec", "x = 1\n" * 100 + "del x\n", False
     yield "exec", "pass;" * 140 + "a =\n", False
-    for text in ("if x: pass", "def f(): pass", "import x", "type A = int", "match x:\n case _: pass"):
+    yield "exec", "if x: pass", False
+    for text in ("def f(): pass", "import x", "type A = int", "match x:\n case _: pass"):
         yield "exec", text, True
     # Preserve previous IDs. Vary the grouped primary independently of its
     # trailers and contrast a group enclosing the complete target.
@@ -73,28 +75,40 @@ def inventory():
 
 def mutate(key, expected, actual):
     target = actual["fields"]["body"][1]["fields"]["targets"][0]
-    for obj, field, wrong in ((target["attributes"], "end_col_offset", 11),
-                              (target["fields"]["ctx"], "node", "Load"),
-                              (actual, "node", "Module")):
+    changes = ((target["attributes"], "end_col_offset", 11),
+               (target["fields"]["ctx"], "node", "Load"),
+               (actual, "node", "Module"))
+    reject_changes(key, expected, actual, changes)
+
+
+def reject_changes(key, expected, actual, changes):
+    for obj, field, wrong in changes:
         original = obj[field]
         obj[field] = wrong
         try:
             compare(key, expected, actual)
         except ValueError as e:
-            if not str(e).split(":")[0].endswith("." + field):
+            suffix = ".length" if isinstance(wrong, list) else ""
+            if not str(e).split(":")[0].endswith("." + field + suffix):
                 raise
         else:
             raise ValueError(f"missed {field} mutation")
         obj[field] = original
 
 
-def check(stage):
-    adapter = build_adapter(stage)
-    path = stage / "statement.py"
-    groups = defaultdict(list)
-    counts = Counter()
+def simple_cases():
     for i, (mode, text, deferred) in enumerate(inventory()):
-        key = f"simple-{mode}-{i}"
+        yield f"simple-{mode}-{i}", mode, text, deferred
+
+
+def check(stage, adapter, cases, groups):
+    path = stage / "statement.py"
+    counts = Counter()
+    seen = set()
+    for key, mode, text, deferred in cases:
+        if (mode, text) in seen:
+            raise ValueError(f"duplicate observation {key}")
+        seen.add((mode, text))
         raw = text.encode()
         path.write_bytes(raw)
         ref = oracle.case(key, raw, mode)
@@ -103,9 +117,11 @@ def check(stage):
         groups[mode, parsed and not deferred, compiled and not deferred].append(raw)
         result = run(adapter, path, "input", mode)
         if deferred or not parsed:
-            if result != FAILURE or (deferred and not compiled):
+            if result != FAILURE or (deferred and not parsed):
                 raise ValueError((key, text, result))
             counts["unsupported" if deferred else "refused"] += 1
+            if deferred and not compiled:
+                counts["unsupported_compile_only"] += 1
             continue
         status, out, err = result
         if status or err:
@@ -121,14 +137,32 @@ def check(stage):
         if text == dict(PAIRED)["semicolon"] and mode == "single":
             mutate(key, ref["ast"]["tree"], actual)
             counts["controls"] += 3
-    for suffix in ("x=1", "pass", "x+=1", "a =", "return 1"):
+        if key == "handler-star-both-single":
+            node = actual["fields"]["body"][0]
+            handler = node["fields"]["handlers"][0]
+            reject_changes(key, ref["ast"]["tree"], actual, (
+                (node, "node", "Try"),
+                (handler["fields"], "name", "e"),
+                (handler["attributes"], "end_col_offset", 23),
+                (node["fields"], "finalbody", []),
+            ))
+            counts["controls"] += 4
+    return counts
+
+
+def cli_check(stage):
+    path = stage / "statement.py"
+    checked = 0
+    for suffix in ("x=1", "pass", "x+=1", "a =", "return 1", "if x: pass",
+                   "while x: break", "for a in b: pass", "try: pass\nexcept* E: pass",
+                   "try: pass\nexcept: pass\nexcept E: pass", "if x:\n pass\nelse:"):
         raw = "print(1)\n" + suffix
         path.write_text(raw)
         for args in (("-c", raw), (path,)):
             if run(ROOT / "build/coral", *args) != FAILURE:
                 raise ValueError(f"unexpected M0 output for {suffix}")
-            counts["cli_refused"] += 1
-    return counts, groups
+            checked += 1
+    return checked
 
 
 def vm(stage, groups):
@@ -157,7 +191,12 @@ test "statement {mode} parse {parsed} compile {compiled}" {{
 if __name__ == "__main__":
     oracle.reference()
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
-        counts, groups = check(Path(folder))
+        stage = Path(folder)
+        adapter = build_adapter(stage)
+        groups = defaultdict(list)
+        counts = dict(simple=check(stage, adapter, simple_cases(), groups),
+                      compound=check(stage, adapter, compounds(), groups),
+                      cli_refused=cli_check(stage))
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         vm(Path(folder), groups)
     counts["vm"] = sum(map(len, groups.values()))

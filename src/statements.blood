@@ -14,16 +14,7 @@ fn parse_input(move source: Source, mode: InputMode) -> ParsedModule fails { Eva
     let body: Vec<coral.ast.StmtId> = []
     while !p.at("ENDMARKER") {
         if mode == .Single && !body.is_empty() { fail .Unsupported }
-        while true {
-            let start = p.start()
-            let node = simple_statement(mut p)?
-            let span = p.location(start)
-            body.push(p.arena.stmt(node, span))
-            if !p.at("SEMI") { break }
-            p.advance()?
-            if p.at("NEWLINE") { break }
-        }
-        p.expect("NEWLINE")?
+        statement(mut p, mut body, Nesting { single: mode == .Single })?
     }
     if mode == .Single {
         if body.is_empty() { fail .Unsupported }

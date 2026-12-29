@@ -1,0 +1,22 @@
+namespace coral
+
+test "single distinguishes EOF dedent from an unterminated inline suite" {
+    assert (try parse_input(source_text("if x: pass")?, .Single)) is .Err(.Unsupported)
+    let tree = parse_input(source_text("if x:\n pass")?, .Single)?
+    assert tree.valid_context()
+    assert (try execute("print(2)\nif x: pass")) is .Err(.Unsupported)
+}
+
+test "starred handlers isolate loop jumps and preserve handler ranges" {
+    let text = "while x:\n try: pass\n except* E as e: break; # tail\n"
+    let tree = parse_input(source_text(text)?, .Exec)?
+    assert !tree.valid_context()
+    let .Module { body, .. } = tree.root else { assert false; return }
+    let .Some(stmt) = tree.arena.statement(body[0]) else { assert false; return }
+    assert stmt.span.end_lineno is .Some(3)
+    assert stmt.span.end_col_offset is .Some(23)
+    let local = parse_input(source_text("try: pass\nexcept* E:\n while x: break\n")?, .Exec)?
+    assert local.valid_context()
+    let mixed = "try: pass\nexcept E: pass\nexcept* F: pass\n"
+    assert (try parse_input(source_text(mixed)?, .Exec)) is .Err(.Unsupported)
+}

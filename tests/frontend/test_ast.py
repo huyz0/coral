@@ -87,6 +87,11 @@ def expand(sample):
             node = sample["arena"]["simple"][index]
             if node in ("Pass", "Break", "Continue"):
                 node = {node: {}}
+        elif table == "statements" and "Compound" in node:
+            index = node["Compound"]["index"]
+            if type(index) is not int or index < 0:
+                raise ValueError(f"bad compound statement index {index}")
+            node = sample["arena"]["compounds"][index]
         return unpack(node, item["span"])
 
     def product(tag, record):
@@ -98,8 +103,14 @@ def expand(sample):
         (tag, fields), = encoded.items()
         result = {}
         for key, value in fields.items():
-            if tag in ("Module", "Interactive") and key == "body":
+            if key in ("body", "orelse", "finalbody") and tag in (
+                    "Module", "Interactive", "If", "For", "AsyncFor", "While", "Try", "TryStar",
+                    "ExceptHandler", "With", "AsyncWith"):
                 value = [lookup(i, "statements") for i in value]
+            elif key == "handlers":
+                value = [product("ExceptHandler", i) for i in value]
+            elif key == "items":
+                value = [product("withitem", i) for i in value]
             elif key == "type_ignores":
                 value = [product("TypeIgnore", i) for i in value]
             elif key == "keywords":
@@ -124,7 +135,7 @@ def expand(sample):
                 value = [None if i is None else lookup(i) for i in value]
             elif key in ("lower", "upper", "step", "slice", "annotation", "format_spec") or (
                     tag in ("Yield", "Return", "AnnAssign") and key == "value"
-                    or key in ("exc", "cause", "msg")):
+                    or key in ("exc", "cause", "msg", "optional_vars", "type")):
                 if value is not None:
                     value = lookup(value)
             elif key in ("ctx", "op"):
@@ -132,7 +143,7 @@ def expand(sample):
             elif tag == "Constant" and key == "value":
                 value = literal(value)
             elif key in ("body", "value", "func", "left", "right", "operand", "test", "orelse",
-                         "target", "iter", "elt", "key"):
+                         "target", "iter", "elt", "key", "context_expr"):
                 value = lookup(value)
             result[key] = value
         return {"node": tag, "fields": result, "attributes": attributes}

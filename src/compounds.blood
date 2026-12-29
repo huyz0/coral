@@ -1,0 +1,247 @@
+namespace coral.ast
+
+pub fn Arena.compound(mut a: Arena, move node: Compound, span: Span) -> StmtId {
+    let index = a.compounds.len()
+    a.compounds.push(move node)
+    a.stmt(.Compound(index), span)
+}
+
+namespace coral
+
+@derive(Copy)
+struct Nesting { depth: u64 = 0, single: bool }
+
+fn simple_line(mut p: Parser, mut body: Vec<coral.ast.StmtId>, interactive: bool) fails { EvalError } {
+    while true {
+        let start = p.start()
+        let node = simple_statement(mut p)?
+        let span = p.location(start)
+        body.push(p.arena.stmt(node, span))
+        if !p.at("SEMI") { break }
+        p.advance()?
+        if p.at("NEWLINE") { break }
+    }
+    // The single-input grammar requires a real newline for an inline
+    // top-level compound suite. Indented suites can end in an EOF dedent.
+    let token = p.stream.tokens[p.cursor.index]
+    if interactive && token.start == token.end { fail .Unsupported }
+    // A terminal semicolon belongs to the compound range but not to
+    // the last simple statement. Keep that token end across layout.
+    let last = p.end
+    p.expect("NEWLINE")?
+    p.end = last
+    if interactive && p.at("ENDMARKER") {
+        // An unterminated, whitespace-only physical line does not
+        // supply the interactive grammar's final NEWLINE.
+        let text = p.stream.source.normalized
+        let i = text.len()
+        while i > 0 && horizontal(text.byte(i-1)) { i -= 1 }
+        if i < text.len() && i > 0 && text.byte(i-1) == 10 { fail .Unsupported }
+    }
+}
+
+fn statement(mut p: Parser, mut body: Vec<coral.ast.StmtId>, nesting: Nesting) fails { EvalError } {
+    if p.at_word("if") || p.at_word("for") || p.at_word("while") ||
+        p.at_word("try") || p.at_word("with") || p.at_word("async") {
+        body.push(compound_statement(mut p, nesting)?)
+    } else {
+        simple_line(mut p, mut body, false)?
+    }
+}
+
+fn suite(mut p: Parser, nesting: Nesting) -> Vec<coral.ast.StmtId> fails { EvalError } {
+    p.expect("COLON")?
+    let body: Vec<coral.ast.StmtId> = []
+    if !p.at("NEWLINE") {
+        simple_line(mut p, mut body, nesting.single)?
+        return body
+    }
+    p.advance()?
+    p.expect("INDENT")?
+    while !p.at("DEDENT") {
+        statement(mut p, mut body, Nesting { depth: nesting.depth+1, single: false })?
+    }
+    if body.is_empty() { fail .Unsupported }
+    let last = p.end
+    p.advance()?
+    p.end = last
+    if nesting.single && p.at("ENDMARKER") {
+        let source = p.stream.source
+        if source.normalized.byte(source.normalized.len()-1) != 10 &&
+            p.mark(last).line < source.lines.len() { fail .Unsupported }
+    }
+    body
+}
+
+fn else_suite(mut p: Parser, nesting: Nesting) -> Vec<coral.ast.StmtId> fails { EvalError } {
+    if !p.at_word("else") { return [] }
+    p.advance()?
+    suite(mut p, nesting)?
+}
+
+fn compound_statement(mut p: Parser, nesting: Nesting) -> coral.ast.StmtId fails { EvalError } {
+    if nesting.depth >= 100 { fail .Limit }
+    let start = p.start()
+    let asynchronous = p.at_word("async")
+    if asynchronous { p.advance()? }
+    if p.at_word("with") { return with_statement(mut p, nesting, start, asynchronous)? }
+    if p.at_word("for") {
+        p.advance()?
+        let target = comprehension_target(mut p, 0)?
+        if !p.at_word("in") { fail .Unsupported }
+        p.advance()?
+        let iter = star_expressions(mut p, 0)?
+        let body = suite(mut p, nesting)?
+        let orelse = else_suite(mut p, nesting)?
+        let span = p.location(start)
+        if asynchronous {
+            return p.arena.compound(.AsyncFor { target, iter, body: move body,
+                orelse: move orelse, type_comment: .None }, span)
+        }
+        return p.arena.compound(.For { target, iter, body: move body,
+            orelse: move orelse, type_comment: .None }, span)
+    }
+    if asynchronous { fail .Unsupported }
+    if p.at_word("try") { return try_statement(mut p, nesting, start)? }
+    if p.at_word("if") { return conditional(mut p, nesting, start)? }
+    if !p.at_word("while") { fail .Unsupported }
+    p.advance()?
+    let condition = named_expression(mut p, 0)?
+    let body = suite(mut p, nesting)?
+    let orelse = else_suite(mut p, nesting)?
+    let span = p.location(start)
+    p.arena.compound(.While { r#test: condition, body: move body, orelse: move orelse }, span)
+}
+
+struct Branch { start: Mark, condition: coral.ast.ExprId, body: Vec<coral.ast.StmtId> }
+
+// Elif adds AST levels but no indentation. Build the nested If nodes
+// from right to left, preserving the shared end of the final clause.
+fn conditional(mut p: Parser, nesting: Nesting, first: Mark) -> coral.ast.StmtId fails { EvalError } {
+    let branches: Vec<Branch> = []
+    let start = first
+    while true {
+        p.advance()?
+        let condition = named_expression(mut p, 0)?
+        let body = suite(mut p, nesting)?
+        branches.push(Branch { start, condition, body: move body })
+        if !p.at_word("elif") { break }
+        start = p.start()
+    }
+    let orelse = else_suite(mut p, nesting)?
+    loop {
+        let branch = branches.pop() catch { _ => fail .Unsupported }
+        let span = p.location(branch.start)
+        let id = p.arena.compound(.If { r#test: branch.condition, body: move branch.body,
+            orelse: move orelse }, span)
+        if branches.is_empty() { return id }
+        orelse = [id]
+    }
+}
+
+fn try_statement(mut p: Parser, nesting: Nesting, start: Mark)
+    -> coral.ast.StmtId fails { EvalError } {
+    p.advance()?
+    let body = suite(mut p, nesting)?
+    let handlers: Vec<coral.ast.Handler> = []
+    let star = false
+    while p.at_word("except") {
+        let clause = p.start()
+        p.advance()?
+        if !handlers.is_empty() && star != p.at("STAR") { fail .Unsupported }
+        star = p.at("STAR")
+        if star { p.advance()? }
+        let exception: Option<coral.ast.ExprId> = .None
+        let name: Option<str> = .None
+        if star || !p.at("COLON") {
+            exception = .Some(eval_expression(mut p, 0)?)
+            if p.at_word("as") {
+                p.advance()?
+                name = .Some(p.identifier()?)
+            }
+        }
+        let statements = suite(mut p, nesting)?
+        let location = p.location(clause)
+        handlers.push(coral.ast.Handler { r#type: exception, name: move name,
+            body: move statements, span: location })
+    }
+    if handlers.is_empty() && !p.at_word("finally") { fail .Unsupported }
+    let orelse = else_suite(mut p, nesting)?
+    let finalbody: Vec<coral.ast.StmtId> = []
+    if p.at_word("finally") {
+        p.advance()?
+        finalbody = suite(mut p, nesting)?
+    }
+    let span = p.location(start)
+    if star {
+        return p.arena.compound(.TryStar { body: move body, handlers: move handlers,
+            orelse: move orelse, finalbody: move finalbody }, span)
+    }
+    p.arena.compound(.Try { body: move body, handlers: move handlers,
+        orelse: move orelse, finalbody: move finalbody }, span)
+}
+
+// A parenthesized list of managers wins only when followed by ':'.
+// Empty tuples, named expressions, generators and starred displays use
+// the ordinary expression grammar instead. Keep the real cursor intact.
+fn grouped_managers(mut p: Parser) -> bool fails { EvalError } {
+    if !p.at("LPAR") { return false }
+    let cursor = TokenCursor { index: p.cursor.index }
+    let depth: u64 = 1
+    let first = true
+    let empty = true
+    let parameters: u64 = 0
+    loop {
+        if cursor.index+1 == p.stream.tokens.len() {
+            let target = p.stream.tokens.len()+256
+            p.scanner.fill(p.stream.source.normalized, mut p.stream.tokens, target) catch { _ => fail .Unsupported }
+        }
+        cursor.bump(p.stream)
+        let token = p.stream.tokens[cursor.index]
+        if depth == 0 { return token.exact == "COLON" && !empty }
+        if token.exact == "ENDMARKER" { fail .Unsupported }
+        if depth == 1 {
+            if token.exact == "COLONEQUAL" || (first && token.exact == "STAR") { return false }
+            if token.exact == "NAME" {
+                let word = p.stream.source.normalized[token.start..token.end]
+                if word == "lambda" { parameters += 1 }
+                if word == "for" || word == "yield" { return false }
+            }
+            if parameters > 0 && token.exact == "COLON" { parameters -= 1 }
+            first = parameters == 0 && token.exact == "COMMA"
+            if token.exact != "RPAR" { empty = false }
+        }
+        if token.exact == "LPAR" || token.exact == "LSQB" || token.exact == "LBRACE" {
+            depth += 1
+        } else if token.exact == "RPAR" || token.exact == "RSQB" || token.exact == "RBRACE" {
+            depth -= 1
+        }
+    }
+}
+
+fn with_statement(mut p: Parser, nesting: Nesting, start: Mark, asynchronous: bool)
+    -> coral.ast.StmtId fails { EvalError } {
+    p.advance()?
+    let grouped = grouped_managers(mut p)?
+    if grouped { p.advance()? }
+    let items: Vec<coral.ast.WithItem> = []
+    while true {
+        let context_expr = eval_expression(mut p, 0)?
+        let optional_vars: Option<coral.ast.ExprId> = .None
+        if p.at_word("as") {
+            p.advance()?
+            optional_vars = .Some(target_item(mut p, 0)?)
+        }
+        items.push(coral.ast.WithItem { context_expr, optional_vars })
+        if !p.at("COMMA") { break }
+        p.advance()?
+        if grouped && p.at("RPAR") { break }
+    }
+    if grouped { p.expect("RPAR")? }
+    let body = suite(mut p, nesting)?
+    let span = p.location(start)
+    if asynchronous {
+        return p.arena.compound(.AsyncWith { items: move items, body: move body, type_comment: .None }, span)
+    }
+    p.arena.compound(.With { items: move items, body: move body, type_comment: .None }, span)
+}

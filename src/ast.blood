@@ -104,7 +104,7 @@ pub enum Expr {
 }
 
 @derive(Copy, std.Json)
-pub enum Stmt { Expr { value: ExprId }, Simple { index: u64 } }
+pub enum Stmt { Expr { value: ExprId }, Simple { index: u64 }, Compound { index: u64 } }
 
 // Keep variable-size fields out of the hot expression-statement vector.
 @derive(std.Json)
@@ -118,6 +118,26 @@ pub enum SimpleStmt {
     Assign { targets: Vec<ExprId>, value: ExprId, type_comment: Option<str> },
     AnnAssign { target: ExprId, annotation: ExprId, value: Option<ExprId>, simple: u64 },
     AugAssign { target: ExprId, op: Binary, value: ExprId }
+}
+
+@derive(std.Json)
+pub struct Handler {
+    r#type: Option<ExprId>, name: Option<str>, body: Vec<StmtId>, span: Span
+}
+
+@derive(std.Json)
+pub struct WithItem { context_expr: ExprId, optional_vars: Option<ExprId> }
+
+@derive(std.Json)
+pub enum Compound {
+    If { r#test: ExprId, body: Vec<StmtId>, orelse: Vec<StmtId> },
+    While { r#test: ExprId, body: Vec<StmtId>, orelse: Vec<StmtId> },
+    For { target: ExprId, iter: ExprId, body: Vec<StmtId>, orelse: Vec<StmtId>, type_comment: Option<str> },
+    AsyncFor { target: ExprId, iter: ExprId, body: Vec<StmtId>, orelse: Vec<StmtId>, type_comment: Option<str> },
+    With { items: Vec<WithItem>, body: Vec<StmtId>, type_comment: Option<str> },
+    AsyncWith { items: Vec<WithItem>, body: Vec<StmtId>, type_comment: Option<str> },
+    Try { body: Vec<StmtId>, handlers: Vec<Handler>, orelse: Vec<StmtId>, finalbody: Vec<StmtId> },
+    TryStar { body: Vec<StmtId>, handlers: Vec<Handler>, orelse: Vec<StmtId>, finalbody: Vec<StmtId> }
 }
 
 @derive(std.Json)
@@ -140,6 +160,7 @@ pub struct LocatedStmt { node: Stmt, span: Span }
 pub struct Arena {
     priv expressions: Vec<LocatedExpr> = [],
     priv arguments: Vec<Arguments> = [],
+    priv compounds: Vec<Compound> = [],
     priv simple: Vec<SimpleStmt> = [],
     priv statements: Vec<LocatedStmt> = []
 }
