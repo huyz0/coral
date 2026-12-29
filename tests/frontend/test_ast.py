@@ -95,8 +95,10 @@ def expand(sample):
                 value = [product("TypeIgnore", i) for i in value]
             elif key == "keywords":
                 value = [product("keyword", i) for i in value]
-            elif key in ("args", "elts", "values"):
+            elif key in ("args", "elts", "values", "comparators"):
                 value = [lookup(i) for i in value]
+            elif key == "ops":
+                value = [unpack({op: {}}, {}) for op in value]
             elif key == "keys":
                 value = [None if i is None else lookup(i) for i in value]
             elif key in ("lower", "upper", "step", "slice"):
@@ -106,7 +108,7 @@ def expand(sample):
                 value = unpack({value: {}}, {})
             elif tag == "Constant" and key == "value":
                 value = literal(value)
-            elif key in ("body", "value", "func", "left", "right", "operand"):
+            elif key in ("body", "value", "func", "left", "right", "operand", "test", "orelse"):
                 value = lookup(value)
             result[key] = value
         return {"node": tag, "fields": result, "attributes": attributes}

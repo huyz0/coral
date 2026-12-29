@@ -1,0 +1,136 @@
+namespace coral
+
+// Hard keywords use source spelling before identifier normalization.
+fn Parser.at_word(p: Parser, word: str) -> bool {
+    if !p.at("NAME") { return false }
+    let token = p.stream.tokens[p.cursor.index]
+    p.stream.source.normalized[token.start..token.end] == word
+}
+
+fn eval_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+    if depth > 128 { fail .Limit }
+    let start = p.start()
+    let body = boolean_chain(mut p, depth, .Or)?
+    if !p.at_word("if") { return body }
+    p.advance()?
+    let condition = boolean_chain(mut p, depth, .Or)?
+    if !p.at_word("else") { fail .Unsupported }
+    p.advance()?
+    let alternative = eval_expression(mut p, depth+1)?
+    let span = p.location(start)
+    p.arena.expr(.IfExp { r#test: condition, body, orelse: alternative }, span)
+}
+
+// Flatten just the operands consumed by this production. A parenthesized
+// chain of the same operator is one child with its own extent.
+fn boolean_chain(mut p: Parser, depth: u64, op: coral.ast.Boolean)
+    -> coral.ast.ExprId fails { EvalError } {
+    let start = p.start()
+    let word = if op == .Or { "or" } else { "and" }
+    let first = if op == .Or { boolean_chain(mut p, depth, .And)? } else { inversion(mut p, depth)? }
+    if !p.at_word(word) { return first }
+    let values: Vec<coral.ast.ExprId> = [first]
+    while p.at_word(word) {
+        p.advance()?
+        let item = if op == .Or { boolean_chain(mut p, depth, .And)? } else { inversion(mut p, depth)? }
+        values.push(item)
+    }
+    let span = p.location(start)
+    p.arena.expr(.BoolOp { op, values: move values }, span)
+}
+
+fn inversion(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+    if depth > 128 { fail .Limit }
+    let start = p.start()
+    if p.at_word("not") {
+        p.advance()?
+        let operand = inversion(mut p, depth+1)?
+        let span = p.location(start)
+        return p.arena.expr(.UnaryOp { op: .Not, operand }, span)
+    }
+    let left = eval_binary(mut p, depth, 1)?
+    let ops: Vec<coral.ast.Comparison> = []
+    let comparators: Vec<coral.ast.ExprId> = []
+    loop {
+        let .Some(op) = comparison_operator(mut p)? else { break }
+        ops.push(op)
+        comparators.push(eval_binary(mut p, depth, 1)?)
+    }
+    if ops.is_empty() { return left }
+    let span = p.location(start)
+    p.arena.expr(.Compare { left, ops: move ops, comparators: move comparators }, span)
+}
+
+fn comparison_operator(mut p: Parser) -> Option<coral.ast.Comparison> fails { EvalError } {
+    if p.at_word("is") {
+        p.advance()?
+        if !p.at_word("not") { return .Some(.Is) }
+        p.advance()?
+        return .Some(.IsNot)
+    }
+    if p.at_word("not") {
+        p.advance()?
+        if !p.at_word("in") { fail .Unsupported }
+        p.advance()?
+        return .Some(.NotIn)
+    }
+    let op: coral.ast.Comparison = match p.stream.tokens[p.cursor.index].exact {
+        "EQEQUAL" => .Eq, "NOTEQUAL" => .NotEq,
+        "LESS" => .Lt, "LESSEQUAL" => .LtE,
+        "GREATER" => .Gt, "GREATEREQUAL" => .GtE,
+        "NAME" if p.at_word("in") => .In,
+        _ => return .None,
+    }
+    p.advance()?
+    .Some(op)
+}
+
+@derive(Copy)
+struct Infix { op: coral.ast.Binary, precedence: u64 }
+
+fn infix(exact: str) -> Option<Infix> {
+    let op: coral.ast.Binary = match exact {
+        "VBAR" => .BitOr, "CIRCUMFLEX" => .BitXor, "AMPER" => .BitAnd,
+        "LEFTSHIFT" => .LShift, "RIGHTSHIFT" => .RShift,
+        "PLUS" => .Add, "MINUS" => .Sub,
+        "STAR" => .Mult, "AT" => .MatMult, "SLASH" => .Div,
+        "DOUBLESLASH" => .FloorDiv, "PERCENT" => .Mod, "DOUBLESTAR" => .Pow,
+        _ => return .None,
+    }
+    let precedence: u64 = match op {
+        .BitOr => 1, .BitXor => 2, .BitAnd => 3,
+        .LShift => 4, .RShift => 4, .Add => 5, .Sub => 5,
+        .Mult => 6, .MatMult => 6, .Div => 6, .FloorDiv => 6, .Mod => 6,
+        .Pow => 7,
+    }
+    .Some(Infix { op, precedence })
+}
+
+// Power binds inside a prefix operand. Its right side can start with
+// another prefix and admits equal precedence. Other tiers fold left.
+fn eval_binary(mut p: Parser, depth: u64, minimum: u64) -> coral.ast.ExprId fails { EvalError } {
+    if depth > 128 { fail .Limit }
+    let start = p.start()
+    let left = if p.at("PLUS") || p.at("MINUS") || p.at("TILDE") {
+        let op: coral.ast.Unary = if p.at("PLUS") { .UAdd } else if p.at("MINUS") { .USub } else { .Invert }
+        p.advance()?
+        let operand = eval_binary(mut p, depth+1, 7)?
+        let span = p.location(start)
+        p.arena.expr(.UnaryOp { op, operand }, span)
+    } else {
+        primary(mut p, depth, start)?
+    }
+    loop {
+        let .Some(binary) = infix(p.stream.tokens[p.cursor.index].exact) else { break }
+        if binary.precedence < minimum { break }
+        p.advance()?
+        let right = if binary.op == .Pow {
+            eval_binary(mut p, depth+1, binary.precedence)?
+        } else {
+            eval_binary(mut p, depth, binary.precedence+1)?
+        }
+        let span = p.location(start)
+        left = p.arena.expr(.BinOp { left, op: binary.op, right }, span)
+    }
+    left
+}

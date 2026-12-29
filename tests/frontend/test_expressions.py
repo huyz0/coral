@@ -35,8 +35,54 @@ INVALID = [
     "01", "1__2", r"'\x0'", "x[1] extra", "f(" + "x," * 300 + "y) z",
 ]
 CONTEXT = ["f(x=1,x=2)", "f(K=1,**kw,K=2)", "g(f(__debug__=1))"]
-DEFERRED = ["x**2", "lambda: x", "[x for x in y]", "(x:=1)", "'a' 'b'", "f'{x}'",
+DEFERRED = ["lambda: x", "[x for x in y]", "(x:=1)", "'a' 'b'", "f'{x}'",
             r"'\N{SNOWMAN}'", r"'\ud800'", "-" * 129 + "x"]
+
+
+BINARY = ("+", "-", "*", "@", "/", "//", "%", "**", "<<", ">>", "&", "^", "|")
+COMPARISON = ("<", ">", "==", ">=", "<=", "!=", "in", "not in", "is", "is not")
+OPERATORS = [
+    "x**2", "x**y", "f(*a,x=b**c)", "{x:y**d}", "-2**2", "2**-1", "(-2)**2",
+    "a**b**c", "-é**-b**c", "~~+a**~b*c", "x - y - z", "x + y << z & p ^ q | r",
+    "a / b // c @ d % e * f", "a < b <= c", "not a in b", "not not a is not b",
+    "a == (b == c)", "(a < b) < c", "a is not b not in c is d", "x and y and z",
+    "x and (y and z)", "(x and y) and z", "a or b and not c or d", "a if b else c if d else e",
+    "(a if b else c) if d else e", "a if (b if c else d) else e", "a if b or c else d and e",
+    "é(Ω**2 if x else y, k=t and v)[a or b:~z:-q**2].x",
+    "(é is # gap\r\n not Ω not # gap\r\n in (x or y))",
+    "(a +\r\n b) * (c - d)", "f(*a or b)", "f(**a if b else c)", "a[*x if y else z]",
+    "[*(a or b)]", "[*x|y]", "{**(a if b else c)}", "{**a|b}", "(*x**2,)",
+    *("x + " * n + "x is not y not in z" for n in range(125, 130)),
+    *(f"a {first} b {second} c" for first in BINARY for second in BINARY),
+    *(f"a {first} b {second} c" for first in COMPARISON for second in COMPARISON),
+]
+INVALID += [
+    *(f"x {op}" for op in (*BINARY, *COMPARISON, "and", "or", "not", "if", "else")),
+    "x *** y", "x <> y", "a ! b", "a not b", "x is not in y", "a < not b", "x ** not y",
+    "a + not b", "not", "x or and y", "a if b", "a if b else", "a if b if c else d else e",
+    "a if b else c extra", "a < b; c", "a or b\nc", "a**2 z", "[*x and y]", "{*x < y}",
+    "(*x if y else z,)", "{**a or b}", "{**a < b}", "x and " * 300 + "x z",
+]
+
+
+def operator_cases(seed, count):
+    rng = random.Random(seed)
+
+    def expr(depth):
+        if not depth:
+            return rng.choice(("x", "é", "t[i]", "f()", "w.x"))
+        op = rng.choice((*BINARY, *COMPARISON, "and", "or", "not", "~", "if"))
+        left = expr(depth - 1)
+        if op in ("not", "~"):
+            return f"{op} ({left})"
+        right = expr(rng.randrange(depth))
+        if op == "if":
+            return f"{left} if ok else {right}"
+        # Grouping the right operand keeps lower-precedence forms legal.
+        return f"{left} {op} ({right})"
+
+    for i in range(count):
+        yield f"ops-{seed}-{i}", expr(rng.randint(1, 5))
 
 
 def generate(seed, count):
@@ -51,9 +97,12 @@ def generate(seed, count):
 
 def check(adapter, path):
     counts = dict(matched=0, refused=0, keyword_rejected=0, unsupported=0, controls=0)
+    mutations = {"a < b <= c", "a**b**c", "a if b else c if d else e"}
     for group, items in (("m0", M0), ("atoms", ATOMS), ("invalid", INVALID), ("context", CONTEXT),
                          ("deferred", DEFERRED), ("generated", list(generate(109, 80))),
-                         ("held", list(generate(319, 32)))):
+                         ("held", list(generate(319, 32))), ("operators", OPERATORS),
+                         ("mixed", list(operator_cases(209, 120))),
+                         ("reserved", list(operator_cases(419, 48)))):
         for i, item in enumerate(items):
             key, text = item if isinstance(item, tuple) else (f"{group}-{i}", item)
             raw = text.encode()
@@ -82,6 +131,27 @@ def check(adapter, path):
                 raise ValueError((key, text, "wrong keyword validation"))
             counts["keyword_rejected"] += group == "context"
             counts["matched"] += 1
+            if text in mutations:
+                mutations.remove(text)
+                mutant = copy.deepcopy(actual)
+                fields = mutant["fields"]["body"]["fields"]
+                if text == "a < b <= c":
+                    fields["ops"][1]["node"] = "Lt"
+                    suffix = "ops[1].node"
+                elif text == "a**b**c":
+                    fields["right"]["fields"]["op"]["node"] = "Mult"
+                    suffix = "right.fields.op.node"
+                else:
+                    fields["test"], fields["body"] = fields["body"], fields["test"]
+                    suffix = "test.fields.id"
+                try:
+                    compare(key, expected, mutant)
+                except ValueError as exc:
+                    if str(exc).split(":")[0] != f"native {key} ast.fields.body.fields.{suffix}":
+                        raise
+                    counts["controls"] += 1
+                else:
+                    raise ValueError("missed operator mutation")
             if text == "K":
                 for section, field, value in (("attributes", "end_col_offset", 2),
                                                ("fields", "ctx", {"node": "Store", "fields": {}, "attributes": {}})):

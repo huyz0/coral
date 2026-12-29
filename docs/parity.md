@@ -22,7 +22,7 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native [parsed AST](findings/m1-08.md) | print modules, eight rejected inputs skipped | 131 / 143 | 0 | 4 | 8 | 0 |
 | Native parser command | stdout, stderr and exit | 127 / 141 | 8 | 6 | 0 | 0 |
 | Native parser file | includes two byte-only cases | 129 / 143 | 8 | 6 | 0 | 0 |
-| Native [eval AST](findings/m1-09.md) | atoms, displays and trailers, 40 invalid skipped | 303 / 352 | 0 | 9 | 40 | 0 |
+| Native [eval AST](findings/m1-09.md) | atoms through conditionals, 91 invalid skipped | 783 / 882 | 0 | 8 | 91 | 0 |
 | General syntax and diagnostics | partial, bounded print grammar | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |

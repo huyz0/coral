@@ -1,0 +1,49 @@
+namespace coral
+
+test "power binds inside unary on the left and accepts unary on the right" {
+    let tree = parse_eval(source_text("-é**-b**c")?)?
+    let .Expression(root) = tree.root else { assert false; return }
+    let .Some(outer) = tree.arena.expression(root) else { assert false; return }
+    let .UnaryOp { op: .USub, operand } = outer.node else { assert false; return }
+    let .Some(power) = tree.arena.expression(operand) else { assert false; return }
+    assert power.span.col_offset == 1 && power.span.end_col_offset is .Some(10)
+    let .BinOp { left: _, op: .Pow, right } = power.node else { assert false; return }
+    let .Some(sign) = tree.arena.expression(right) else { assert false; return }
+    let .UnaryOp { op: .USub, operand: inner } = sign.node else { assert false; return }
+    let .Some(base) = tree.arena.expression(inner) else { assert false; return }
+    assert base.node is .BinOp { left: _, op: .Pow, right: _ }
+}
+
+test "conditional nesting, comparison chains and boolean groups" {
+    let tree = parse_eval(source_text("a or b or (c or d) if é is not x not in y else u if v else w")?)?
+    let .Expression(root) = tree.root else { assert false; return }
+    let .Some(outer) = tree.arena.expression(root) else { assert false; return }
+    let .IfExp { r#test: condition, body, orelse } = outer.node else { assert false; return }
+    let .Some(chain) = tree.arena.expression(condition) else { assert false; return }
+    let .Compare { left: _, ops, comparators } = chain.node else { assert false; return }
+    assert comparators.len() == 2 && ops.len() == 2 && ops[0] == .IsNot && ops[1] == .NotIn
+    let .Some(group) = tree.arena.expression(body) else { assert false; return }
+    let .BoolOp { op: .Or, values } = group.node else { assert false; return }
+    assert values.len() == 3
+    let .Some(inner) = tree.arena.expression(values[2]) else { assert false; return }
+    assert inner.node is .BoolOp { op: .Or, values: items } && items.len() == 2
+    let .Some(alternative) = tree.arena.expression(orelse) else { assert false; return }
+    assert alternative.node is .IfExp { r#test: _, body: _, orelse: _ }
+}
+
+test "operators preserve eval boundaries and the restricted module grammar" {
+    for text in ["x**y", "a @ b / c // d % e", "a << b >> c & d ^ e | ~f",
+        "not a in b and x <= y or z", "x if y else z", "f(*a or b)", "a[*b if c else d]"] {
+        let _ = parse_eval(source_text(text)?)?
+        assert (try execute("print(1)\nprint(${text})")) is .Err(.Unsupported)
+    }
+    for text in ["a **", "x is not", "x not y", "x + not y", "a if b", "a and b c",
+        "a < b\nc", "a if b else c;", "[*a or b]", "{**a < b}", "(*a and b,)"] {
+        assert (try parse_eval(source_text(text)?)) is .Err(.Unsupported)
+    }
+    for unit in ["+x", " and x", " < x"] {
+        let tail = unit.repeat(512)
+        let _ = parse_eval(source_text("x${tail}")?)?
+        assert (try parse_eval(source_text("x${tail} extra")?)) is .Err(.Unsupported)
+    }
+}

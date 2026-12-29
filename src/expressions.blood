@@ -24,37 +24,6 @@ fn parse_eval(move source: Source) -> ParsedModule fails { EvalError } {
     ParsedModule { arena: move p.arena, root: .Expression(body) }
 }
 
-// Keep the eval precedence ladder separate from the fixed M0 grammar.
-// A higher minimum binds more tightly. Left-associative binary operators
-// raise the minimum on the right, so flat chains do not grow the stack.
-fn eval_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
-    eval_binary(mut p, depth, 0)?
-}
-
-fn eval_binary(mut p: Parser, depth: u64, minimum: u64) -> coral.ast.ExprId fails { EvalError } {
-    if depth > 128 { fail .Limit }
-    let start = p.start()
-    let left = if p.at("PLUS") || p.at("MINUS") {
-        let op: coral.ast.Unary = if p.at("PLUS") { .UAdd } else { .USub }
-        p.advance()?
-        let operand = eval_binary(mut p, depth+1, 3)?
-        let span = p.location(start)
-        p.arena.expr(.UnaryOp { op, operand }, span)
-    } else {
-        primary(mut p, depth, start)?
-    }
-    loop {
-        let precedence: u64 = if p.at("STAR") { 2 } else if p.at("PLUS") || p.at("MINUS") { 1 } else { 0 }
-        if precedence == 0 || precedence < minimum { break }
-        let op: coral.ast.Binary = if p.at("STAR") { .Mult } else if p.at("PLUS") { .Add } else { .Sub }
-        p.advance()?
-        let right = eval_binary(mut p, depth, precedence+1)?
-        let span = p.location(start)
-        left = p.arena.expr(.BinOp { left, op, right }, span)
-    }
-    left
-}
-
 fn Parser.word(p: Parser) -> str {
     let t = p.stream.tokens[p.cursor.index]
     p.stream.source.normalized[t.start..t.end].clone()
@@ -130,10 +99,12 @@ fn atom_literal(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalErro
     p.arena.expr(.Constant { value: move value, kind: move kind }, span)
 }
 
-fn starred(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+fn starred(mut p: Parser, depth: u64, display: bool) -> coral.ast.ExprId fails { EvalError } {
     let start = p.start()
     p.expect("STAR")?
-    let value = eval_expression(mut p, depth)?
+    // Displays use star_expression (bitwise_or). Calls and subscripts
+    // use starred_expression, which admits a full expression.
+    let value = if display { eval_binary(mut p, depth, 1)? } else { eval_expression(mut p, depth)? }
     let span = p.location(start)
     p.arena.expr(.Starred { value, ctx: .Load }, span)
 }
@@ -145,7 +116,7 @@ fn sequence_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
     let elts: Vec<coral.ast.ExprId> = []
     while !p.at(close) {
         let star = p.at("STAR")
-        let item = if star { starred(mut p, depth)? } else { eval_expression(mut p, depth)? }
+        let item = if star { starred(mut p, depth, true)? } else { eval_expression(mut p, depth)? }
         if parens && elts.is_empty() && !p.at("COMMA") {
             if star { fail .Unsupported }
             p.expect(close)?
@@ -172,7 +143,7 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
         if unpack {
             p.advance()?
         } else if star {
-            key = .Some(starred(mut p, depth)?)
+            key = .Some(starred(mut p, depth, true)?)
         } else {
             key = .Some(eval_expression(mut p, depth)?)
         }
@@ -180,7 +151,8 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
             if keys.len() != values.len() { fail .Unsupported }
             if !unpack { p.advance()? }
             keys.push(key)
-            values.push(eval_expression(mut p, depth)?)
+            let value = if unpack { eval_binary(mut p, depth, 1)? } else { eval_expression(mut p, depth)? }
+            values.push(value)
         } else {
             if !keys.is_empty() { fail .Unsupported }
             let .Some(item) = key else { fail .Unsupported }
@@ -232,7 +204,7 @@ fn trailer_call(mut p: Parser, depth: u64, start: Mark, func: coral.ast.ExprId)
             keywords.push(coral.ast.Keyword { arg: move arg, value, span })
         } else if p.at("STAR") {
             if mapping { fail .Unsupported }
-            args.push(starred(mut p, depth)?)
+            args.push(starred(mut p, depth, false)?)
         } else {
             if !keywords.is_empty() { fail .Unsupported }
             args.push(eval_expression(mut p, depth)?)
@@ -251,7 +223,7 @@ fn slice_bound(mut p: Parser, depth: u64) -> Option<coral.ast.ExprId> fails { Ev
 }
 
 fn slice_item(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
-    if p.at("STAR") { return starred(mut p, depth)? }
+    if p.at("STAR") { return starred(mut p, depth, false)? }
     let start = p.start()
     let lower = slice_bound(mut p, depth)?
     if !p.at("COLON") {

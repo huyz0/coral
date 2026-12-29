@@ -21,6 +21,12 @@ pub struct Span {
 pub enum Context { Load, Store, Del }
 
 @derive(Copy, Eq, std.Json)
+pub enum Boolean { And, Or }
+
+@derive(Copy, Eq, std.Json)
+pub enum Comparison { Eq, NotEq, Lt, LtE, Gt, GtE, Is, IsNot, In, NotIn }
+
+@derive(Copy, Eq, std.Json)
 pub enum Unary { Invert, Not, UAdd, USub }
 
 @derive(Copy, Eq, std.Json)
@@ -55,6 +61,9 @@ pub enum Expr {
     Name { id: str, ctx: Context },
     Call { func: ExprId, args: Vec<ExprId>, keywords: Vec<Keyword> },
     Constant { value: Literal, kind: Option<str> },
+    BoolOp { op: Boolean, values: Vec<ExprId> },
+    Compare { left: ExprId, ops: Vec<Comparison>, comparators: Vec<ExprId> },
+    IfExp { r#test: ExprId, body: ExprId, orelse: ExprId },
     UnaryOp { op: Unary, operand: ExprId },
     BinOp { left: ExprId, op: Binary, right: ExprId }
 }
