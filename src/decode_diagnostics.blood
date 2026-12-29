@@ -179,7 +179,8 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool,
     let s = display_source(raw, bad, normalized, mut repairs) ?? return .None
     let scanner = Scanner { layout: new_layout() }
     let tokens: Vec<Token> = []
-    let result = try scanner.fill(s.normalized, mut tokens, std.u64.MAX)
+    let field: Option<PendingField> = .None
+    let result = try scanner.diagnostic_tokens(s, file, .Exec, mut tokens, mut field)
     let lexical: Option<Diagnostic> = .None
     let retry = true
     if result is .Err(error) {
@@ -192,7 +193,7 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool,
     let line = normalized.count("\n")+1
     if cli && cookie.is_empty() && start == 0 {
         if prior is .Some(d) && d.lineno < line && d.category == "IndentationError" { return prior }
-        if lexical is .Some(d) && d.lineno < line && !d.msg.ends_with("was never closed") &&
+        if lexical is .Some(d) && d.stage == "scan" && d.lineno < line && !d.msg.ends_with("was never closed") &&
             !d.msg.contains("unterminated triple-quoted") { return lexical }
         return .Some(undeclared_byte(file, line, lead))
     }
@@ -204,28 +205,16 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool,
         }
     }
     if next == repairs.len() {
-        if prior is .Some(d) {
-            let report = d.clone()
-            // End-of-line diagnostics measure original bytes against the
-            // replacement line, just as string ranges do.
-            let point = s.at_column(d.lineno, 0) ?? return .None
-            let body = error_line(s.normalized, point, false)
-            let end = point.normalized+body.len()
-            let limit = end
-            for r in repairs {
-                if r.at >= point.normalized && r.at < end { limit -= r.extra }
-            }
-            if limit < end {
-                if d.msg.starts_with("expected an indented block") && d.end_offset is .Some(-1) {
-                    report.offset = display_column(body, 0, limit-point.normalized+1)
-                }
-                if d.msg == "invalid syntax" {
-                    report.end_offset = .Some(display_column(body, 0, limit-point.normalized+2))
-                }
-            }
-            return .Some(move report)
+        // Let the requested root select the syntax error, retaining the
+        // source byte boundaries even if it takes a diagnostic retry.
+        s.repairs = move repairs
+        if result.is_ok() { recovered = .Some(move s); return .None }
+        if retry {
+            let prefix = prefix_issue(s, tokens, file, true) ?? .None
+            let earlier = completed_issue(s, move tokens, file, .Exec, move field, move prefix)
+            if earlier.is_some() { return earlier }
         }
-        if result.is_ok() { recovered = .Some(move s) }
+        if prior.is_some() { return prior }
         return lexical
     }
     bad = repairs[next].raw
@@ -246,6 +235,15 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool,
             if lit.form != "text" || at < lit.body || s.normalized[token.start..token.end].contains("\n") {
                 return .None
             }
+            // Only a completed prefix preceding this literal can win.
+            // Never consult the field or statement after a malformed string.
+            let prefix = tokens.clone()
+            while !prefix.is_empty() && prefix[prefix.len()-1].end > token.start {
+                prefix.truncate(prefix.len()-1)
+            }
+            if field is .Some(f) && f.cutoff >= prefix.len() { field = .None }
+            let earlier = completed_issue(s, move prefix, file, .Exec, move field, .None)
+            if earlier.is_some() { return earlier }
             let reason = unicode_reason(lead, width, at-lit.body, at+3 == lit.limit)
             let d = scan_point(s, file, token.start, "(unicode error) $reason", true) ?? return .None
             d.stage = "decode"
@@ -273,7 +271,8 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool,
     // a retry scanning the remaining input exposes the codec exception
     // directly. Exclude a partial name still awaiting validation.
     let point = s.at_normalized(at-index) ?? return .None
-    let stopped = prefix_issue(s, tokens, file, true) ?? .None
+    let prefix = prefix_issue(s, tokens, file, true) ?? .None
+    let stopped = completed_issue(s, move tokens, file, .Exec, move field, move prefix)
     if stopped is .Some(previous) && (previous.lineno < point.line ||
         (previous.lineno == point.line && previous.offset <= point.column.to_i64())) {
         let d = decode_failure(file, reason)
@@ -351,11 +350,17 @@ pub fn compilation_source(raw: [u8]) -> Source fails { SourceError } {
 }
 
 fn source_issue(raw: [u8], file: str) -> Option<Diagnostic> {
+    source_issue_mode(raw, file, .Exec)
+}
+
+fn source_issue_mode(raw: [u8], file: str, mode: InputMode) -> Option<Diagnostic> {
     let decoded = try source_bytes(raw)
     if decoded is .Err(reason) {
         let recovered: Option<Source> = .None
-        return decode_issue(raw, reason, file, false, mut recovered)
+        let issue = decode_issue(raw, reason, file, false, mut recovered)
+        if recovered is .Some(s) { return grammar_issue(s, file, mode) }
+        return issue
     }
     let .Ok(source) = decoded else { return .None }
-    module_issue(source, file)
+    grammar_issue(source, file, mode)
 }

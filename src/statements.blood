@@ -25,11 +25,17 @@ fn parse_options(move source: Source, mode: InputMode, options: ParseOptions) ->
         ignores = type_tokens(mut p.stream)?
         p.cursor = p.stream.cursor()
     } else { p.refill()? }
+    let root = grammar_root(mut p, mode, move ignores)?
+    ParsedModule { flags: p.flags, arena: move p.arena, root: move root }
+}
+
+fn grammar_root(mut p: Parser, mode: InputMode, move ignores: Vec<coral.ast.TypeIgnore>)
+    -> coral.ast.Root fails { EvalError } {
     if mode == .Eval || mode == .FuncType {
         let root = if mode == .Eval { eval_root(mut p)? } else { function_type(mut p)? }
         // Both roots require an end marker without a pending indent.
         if p.scanner.layout.unfinished_margin { fail .Unsupported }
-        return ParsedModule { flags, arena: move p.arena, root: move root }
+        return root
     }
     let body: Vec<coral.ast.StmtId> = []
     while !p.at("ENDMARKER") {
@@ -38,9 +44,9 @@ fn parse_options(move source: Source, mode: InputMode, options: ParseOptions) ->
     }
     if mode == .Single {
         if body.is_empty() { fail .Unsupported }
-        return ParsedModule { flags: p.flags, arena: move p.arena, root: .Interactive { body: move body } }
+        return .Interactive { body: move body }
     }
-    ParsedModule { flags: p.flags, arena: move p.arena, root: .Module { body: move body, type_ignores: move ignores } }
+    .Module { body: move body, type_ignores: move ignores }
 }
 
 fn Parser.line_end(p: Parser) -> bool { p.at("SEMI") || p.at("NEWLINE") }
@@ -137,7 +143,10 @@ fn assignment_or_expression(mut p: Parser) -> coral.ast.Stmt fails { EvalError }
         let targets: Vec<coral.ast.ExprId> = []
         let value = target
         while p.at("EQUAL") {
-            if !p.arena.store_target(value) { fail .Unsupported }
+            if !p.arena.store_target(value) {
+                p.failure = .Assignment { value, first: targets.is_empty() }
+                fail .Unsupported
+            }
             targets.push(value)
             p.advance()?
             value = assignment_value(mut p)?

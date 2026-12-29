@@ -90,19 +90,20 @@ def cli(stage, raw, observations, scoped, counts):
         counts[name] += 1
 
 
-def check(stage, adapter, rows, counts, raw, label, stage_name, filename, parsed, compiled, launches):
+def check(stage, adapter, rows, counts, raw, label, stage_name, filename, parsed, compiled, launches, mode="exec"):
     path = stage / "diag.py"
     path.write_bytes(raw)
-    code, out, err = run(adapter, path, "diagnostic", filename)
+    code, out, err = run(adapter, path, "diagnostic", filename, mode)
     if code or err:
         raise ValueError((label, code, err))
     issue = json.loads(out, object_pairs_hook=oracle.unique)
-    rows.append((raw, filename, out.strip()))
-    scoped = stage_name in ("decode", "scan") or label == "missing-suite" or (label.startswith("order-") and stage_name == "parse")
+    rows.append((raw, filename, out.strip(), mode))
+    scoped = stage_name in ("decode", "scan", "parse")
     if scoped:
         expected = dict(stage=stage_name, **parsed)
         compare(expected, issue, label + ".ast")
-        compare(dict(stage=stage_name, **compiled), issue, label + ".compile")
+        if compiled is not None:
+            compare(dict(stage=stage_name, **compiled), issue, label + ".compile")
         counts[stage_name] += 1
         if label == "join-crlf":
             for key, wrong in (("offset", issue["offset"] + 1), ("end_offset", None),
@@ -127,25 +128,29 @@ def vm(stage, rows, *, check_accepted=False):
     for start in range(0, len(rows), 24):
         data = bytearray()
         specs = []
-        for raw, filename, out in rows[start:start+24]:
+        for raw, filename, out, *modes in rows[start:start+24]:
+            mode = modes[0] if modes else "exec"
             begin = len(data)
             data.extend(raw)
             end = len(data)
             data.extend(out)
-            specs.extend((begin, end, len(data), int(filename == FILE), int(check_accepted and out == b"null" and filename != FILE)))
+            accepted = check_accepted and out == b"null" and filename != FILE
+            specs.extend((begin, end, len(data), int(filename == FILE),
+                          int(accepted), ("exec", "eval", "single", "func_type").index(mode)))
         tests.append(f'''
 test "diagnostic fields {start}" {{
     let bytes = std.enc.hex_decode_vec("{data.hex()}")?
     let spec: Vec<u64> = {specs}
-    for n in 0..{len(specs)//5} {{
-        let i = 5*n
+    for n in 0..{len(specs)//6} {{
+        let i = 6*n
+        let mode: InputMode = match spec[i+5] {{ 1 => .Eval, 2 => .Single, 3 => .FuncType, _ => .Exec }}
         let raw = bytes[spec[i]..spec[i+1]]
         let file = if spec[i+3] == 1 {{ "{FILE}" }} else {{ "β-probe.py" }}
         if spec[i+4] == 1 {{
-            let parsed = parse_input(compilation_source(raw)?, .Exec)?
+            let parsed = parse_input(compilation_source(raw)?, mode)?
             assert parsed.valid_context()
         }}
-        let issue = source_issue(raw, file)
+        let issue = source_issue_mode(raw, file, mode)
         let report = if issue is .Some(d) {{ d.diagnostic_json() }} else {{ "null" }}
         assert report.len() == spec[i+2]-spec[i+1]
         for j in 0..report.len() {{ assert report.byte(j) == bytes[spec[i+1]+j] }}
@@ -233,10 +238,26 @@ def cookie_cases():
             yield "decode", raw
 
 
-def order_check(stage, adapter, rows, cookies=False):
+def comment_ranges():
+    # Include the review's 240 combinations. A malformed comment can
+    # be ignored by byte compilation and rejected by the file reader.
+    for head in (b"", b"# coding:utf-8\n", b"\xef\xbb\xbf"):
+        for body in ("if x", "if π", "while 1", "x =", "if x:", "1 +", "def g()", "pass"):
+            for tail in (b"#ok", b"#\xfe", b"#a\xe2\x82", b"#\xc3\xa9\xff ok", b"#\xff\xff"):
+                for end in (b"", b"\n"):
+                    yield "accepted" if body == "pass" else "parse", head + body.encode() + b" " + tail + end
+    for body in ("if 𐐀", "for 甲 in xs", "𐐀 = 1 +", "x = 1 + \\\n\t"):
+        for tail in (b"#", "# é𐐀 ".encode(), b"#\xff\xffabc", b"#\xf0\x90\x80", b"#\xff\xf0\x90\x80\x80"):
+            for end in (b"", b"\n", b"\r\n"):
+                source = b"# coding:utf-8\n" + body.encode() + b" " + tail
+                yield "parse", source.replace(b"\n", end or b"\n") + end
+
+
+def order_check(stage, adapter, rows, cookies=False, ranges=False):
     from test_ast import compare as compare_ast, expand
     counts = Counter()
-    for i, (kind, raw) in enumerate(cookie_cases() if cookies else ordering()):
+    cases = comment_ranges() if ranges else cookie_cases() if cookies else ordering()
+    for i, (kind, raw) in enumerate(cases):
         label = f"order-{i}"
         filename = "β-probe.py"
         parsed = observe_bytes(raw, filename, ast.PyCF_ONLY_AST)
@@ -256,7 +277,7 @@ def order_check(stage, adapter, rows, cookies=False):
             compare_ast(label, expected, expand(sample["tree"]))
             if not sample["valid_context"]:
                 raise ValueError(label)
-        if kind == "accepted" or cookies:
+        if kind == "accepted" or cookies or ranges:
             # The decoder selected by the API may reject bytes which
             # the file loader consumed before installing the codec.
             (stage / "diag.py").write_bytes(raw)
@@ -266,12 +287,203 @@ def order_check(stage, adapter, rows, cookies=False):
                 raise ValueError((label, ref))
             counts["file_refused" if ref.returncode else "file_accepted"] += 1
             launches = dict(file=dict(status=ref.returncode, stdout=ref.stdout.decode(), stderr=ref.stderr.decode()))
+            if ranges:
+                try:
+                    text = raw.decode()
+                except UnicodeDecodeError:
+                    text = None
+                if text is not None:
+                    command = subprocess.run([sys.executable, *REF["OPTIONS"], "-c", text], cwd=stage,
+                                             env=REF["ENV"], stdin=subprocess.DEVNULL, timeout=10,
+                                             capture_output=True)
+                    if command.returncode not in (0, 1) or command.stdout:
+                        raise ValueError((label, command))
+                    launches["command"] = dict(status=command.returncode, stdout="", stderr=command.stderr.decode())
         else:
             launches = REF["cli"](stage, raw, compiled)
         check(stage, adapter, rows, counts, raw, label, kind, filename,
               json.loads(json.dumps(parsed)), json.loads(json.dumps(compiled)), launches)
     return counts
 
+
+
+def parser_cases():
+    for nl in ("\n", "\r\n"):
+        for source in (
+            "if π", "while True # test", "for a in b", "with x as a", "def f(a: int)", "class C",
+            "if ok:\n pass\nelif π", "if x\n  pass", "if :", "if", "print(1)\nif",
+            "def f(*): pass", "def f(*,): pass", "def f(x, *, **k): pass",
+            "async def f(é, *): pass", "x = lambda *: 1", "x = lambda a, *, **kw: 1",
+            "a + b = 3", "(é - 𐐀) = 3", "f(1) = x", "1 = 3", "a+b=", "a = b*c = d",
+            "x = (a + b) = y", "a or b = c", "a == b = c", "a + b = 3\nif :",
+            "𐐀 = 'é'\né = 𐐀 + * 1", "x = * +\nif :", "x = * +\ny =", "a + * b", "print(1+)",
+            "print(1) extra", "print(1)\nprint(2-)", "x = + # wrong", "1 2", "a = 1 + * 2",
+            "[1 2]", "f(a b)", "[(1) 2]", "x = [a+b c+d]", "π = [é 𐐀]", "a = [1, 2 3]",
+            "xs = [(1 +\n       2) 3]", "[1\n 2]", "[\n 1 + 2\n 3]", "[(a+\n é) 𐐀]",
+            'f"{}"', 'f"{ }"', 'f"{:}"', 'f"{=}"', 'f"{!r}"', 'f"{x!q}"', 'f"é{x!xyz}"',
+            'f"{x!é}"', 'f"{x!}"', 'f"{x! q}"', 'f"{x!2}"', 'f"{v:{x!bad}}"',
+        ):
+            yield "parse", "exec", (source + "\n").replace("\n", nl).encode()
+        for prefix in ("", "é = ", "𐐀=", "if x:\n\tz = "):
+            for tail in ("", "  ", "# tail", "  # é", "\t"):
+                yield "parse", "exec", (prefix + "1 + \\\n" + tail + "\n").replace("\n", nl).encode()
+        for first in ("if x", "a + b = 3", "x = * +", "[1 2]"):
+            for stage, suffix in (("scan", ")"), ("scan", "01"), ("scan", "'bad"), ("parse", "("),
+                                  ("parse", "if :"), ("parse", "x ="), ("parse", 'f"{}"')):
+                yield stage, "exec", (first + "\n" + suffix + "\n").replace("\n", nl).encode()
+        for mode in ("single", "eval"):
+            for source in ("1 2", "π + * 1", "[1 2]", "f(a b)", "x +", "x =", "if π", "if :", "if x:",
+                           "if x:\npass", 'f"{}"', 'f"{x!q}"', "a\nb", "a # c\nb", "é\n# hi\n𐐀"):
+                for end in ("", nl):
+                    yield "parse", mode, source.replace("\n", nl).encode() + end.encode()
+            for source in ("1", "π + 𐐀", "[a, b]", "f(1, 2)", "lambda *, arg: arg", "1 + \\\n 2", 'f"{x!s}"'):
+                yield "accepted", mode, (source + nl).encode()
+        for suffix in (")", "(", "01", 'f"{}"', "pass", "x ="):
+            yield "parse", "single", ("pass" + nl + suffix).encode()
+        for source in ("if x: pass", "def f(*args): pass", "def f(*, x, **k): pass", "a = b = c",
+                       "é = 𐐀 + 1", "xs = [(1 +\n       2), 3]", "f(a, b)", 'f"{{}}"', 'f"{v!a}"',
+                       'f"{v:{w!r}}"', "print(1 + 2)", "x = 1 + \\\n  2", "a + b == 3"):
+            yield "accepted", "exec", (source + "\n").replace("\n", nl).encode()
+
+
+def competing_faults():
+    # Preserve the 128 review pairs. An immediate token error can win
+    # over a pending parser failure. The file reader validates bytes
+    # separately, even in a comment that compile(bytes) can ignore.
+    for first in (b"f'{}'", b"f'{v!q}'", b"f'{ }'", b"f'{v!}'", b"x = * +", b"if x",
+                  b"print(01)", b")"):
+        for last in (b"#\xff", b"x=\xc3", b"0o8", b")", b"01", b"(", b"\\q", b"pass"):
+            if first in (b"print(01)", b")") or last in (b"0o8", b")", b"01"):
+                kind = "scan"
+            else:
+                kind = "decode" if last == b"x=\xc3" else "parse"
+            for nl in (b"\n", b"\r\n"):
+                yield kind, first + nl + last
+    for fault in (b"f'{:}'", b"f'{v:{x!qq}}'", b"def f(*): pass", b"a+b=3", b"[1 2]", b"print(1+)"):
+        for header in (b"", b"# coding: utf-8\n"):
+            for before, after in ((b"#\xff", "parse"), (b'x="\xff"', "decode"),
+                                  (b"x=\xc3", "decode"), (b"0o8", "scan"), (b"(", "scan")):
+                yield after, header + before + b"\n" + fault
+                kind = "scan" if before == b"0o8" else "decode" if before == b"x=\xc3" else "parse"
+                yield kind, header + fault + b"\n" + before
+
+
+def competing_check(stage, adapter, rows):
+    counts = Counter()
+    name = "β-probe.py"
+    for i, (kind, raw) in enumerate(competing_faults()):
+        parsed = observe_bytes(raw, name, ast.PyCF_ONLY_AST)
+        compiled = observe_bytes(raw, name)
+        if compiled["status"] != "rejected" or compiled != parsed:
+            raise ValueError((raw, parsed, compiled))
+        launches = REF["cli"](stage, raw, compiled)
+        check(stage, adapter, rows, counts, raw, f"competing-{i}", kind, name,
+              json.loads(json.dumps(parsed)), json.loads(json.dumps(compiled)), launches)
+    return counts
+
+
+def deferred_check(stage, adapter):
+    # These are valid Python. A generic adapter refusal must not be
+    # promoted to a SyntaxError. Keep them out of the parity counts.
+    counts = Counter()
+    for source in (r"'\N{SNOWMAN}'", r"f'\N{SNOWMAN}{x}'", r"print('\N{SNOWMAN}')", "-" * 129 + "x"):
+        raw = source.encode()
+        path = stage / "diag.py"
+        path.write_bytes(raw)
+        for mode in ("exec", "single", "eval"):
+            compile(raw, FILE, mode, dont_inherit=True)
+            if run(adapter, path, "input", mode, "0") != FAILURE:
+                raise ValueError((source, mode))
+            code, out, err = run(adapter, path, "diagnostic", FILE, mode)
+            if code or err or out.strip() != b"null":
+                raise ValueError((source, mode, out))
+            counts["unsupported"] += 1
+        for args in (("-c", source), (path,)):
+            if run(ROOT / "build/coral", *args) != FAILURE:
+                raise ValueError((source, args))
+            counts["refusals"] += 1
+    return counts
+
+
+def header_cases():
+    headers = ("if x", "while x", "for x in y", "with x", "def f()", "def f(x)",
+               "def β(x: int) -> int", "async def f()", "class C", "class C(B)",
+               "async for x in y", "async with x", "if x:\n pass\nelse",
+               "try:\n pass\nexcept", "match x", "if (a or b)")
+    neighbors = ("try", "try: pass", "try: pass\nfinally", "try: pass\nexcept*",
+                 "try: pass\nexcept* E:", "match x:\n case a if β", "match x:\n case 1:",
+                 "if x:\n def f()")
+    for mode in ("exec", "single", "eval", "func_type"):
+        for header in headers + neighbors:
+            for tail in (("", " #u", "\t#π", "  ") if header in headers else (" #π",)):
+                for end in ("", "\n", "\r\n"):
+                    yield "parse", mode, (header + tail + end).encode()
+        if mode != "func_type":
+            for expression in ("match", "match(x)", "match[x]", "match + β"):
+                yield "accepted", mode, expression.encode()
+
+
+def parser_check(stage, adapter, rows, cases=parser_cases):
+    from test_ast import compare as compare_ast, expand
+    counts = Counter()
+    for i, (kind, mode, raw) in enumerate(dict.fromkeys(cases())):
+        label = f"syntax-{i}"
+        name = "β-probe.py"
+        def observe(flags):
+            return json.loads(json.dumps(REF["observe"](raw, name, mode, flags)))
+        parsed = observe(ast.PyCF_ONLY_AST)
+        # func_type requires ONLY_AST. A flagless request fails before parsing.
+        compiled = None if mode == "func_type" else observe(0)
+        if (compiled is not None and parsed != compiled) or (parsed["status"] == "accepted") != (kind == "accepted"):
+            raise ValueError((label, raw, parsed, compiled))
+        launches = REF["cli"](stage, raw, compiled) if mode == "exec" and kind != "accepted" else {}
+        check(stage, adapter, rows, counts, raw, label, kind, name, parsed, compiled, launches, mode)
+        if mode == "func_type":
+            if run(adapter, stage / "diag.py", "frontend", mode, "12", "1024") != FAILURE:
+                raise ValueError((label, raw, mode))
+            continue
+        result = run(adapter, stage / "diag.py", "input", mode, "0")
+        if kind != "accepted":
+            if result != FAILURE:
+                raise ValueError((label, raw, result))
+            if kind == "parse" and compiled["lineno"] != compiled["end_lineno"] and not counts["multiline"]:
+                expected = dict(stage=kind, **parsed)
+                actual = json.loads(rows[-1][2])
+                for key, wrong in (("end_lineno", actual["lineno"]), ("text", actual["text"] + "\n"),
+                                   ("offset", actual["offset"] - 1), ("end_offset", None)):
+                    negative(expected, actual, key, wrong)
+                    counts["multiline"] += 1
+        else:
+            if result[0] or result[2]:
+                raise ValueError((label, raw, result))
+            sample = json.loads(result[1], object_pairs_hook=oracle.unique)
+            tree = compile(raw, name, mode, ast.PyCF_ONLY_AST, dont_inherit=True)
+            compare_ast(label, oracle.tree(tree), expand(sample["tree"]))
+            if not sample["valid_context"]:
+                raise ValueError(label)
+    return counts
+
+
+def alias_gap(stage, adapter, rows):
+    # A file decoder traceback remains distinct from the compile(bytes) error.
+    raw = b"# coding:utf8\nx=\n#\xe2\x80"
+    name = "β-probe.py"
+    result = observe_bytes(raw, name)
+    parsed = observe_bytes(raw, name, ast.PyCF_ONLY_AST)
+    check(stage, adapter, rows, Counter(), raw, "alias", "decode", name,
+          json.loads(json.dumps(parsed)), json.loads(json.dumps(result)), {})
+    ref = REF["cli"](stage, raw, result)["file"]
+    reason = "'utf-8' codec can't decode bytes in position 0-1: unexpected end of data\n"
+    traceback = ('Traceback (most recent call last):\n  File "<frozen codecs>", line 322, in decode\n'
+                 'UnicodeDecodeError: ' + reason)
+    current = f'  File "{FILE}", line 2\n    x=\nSyntaxError: (unicode error) ' + reason
+    actual = subprocess.run([ROOT / "build/coral", FILE], cwd=stage, env=REF["ENV"],
+                            capture_output=True, stdin=subprocess.DEVNULL, timeout=10)
+    if (ref["status"], ref["stdout"], ref["stderr"]) != (1, "", traceback):
+        raise ValueError(ref)
+    if (actual.returncode, actual.stdout, actual.stderr) != (1, b"", current.encode()):
+        raise ValueError(actual)
+    return dict(api=1, file_different=1)
 
 
 def main():
@@ -286,7 +498,7 @@ def main():
             for item in fresh["cases"]:
                 raw = base64.b64decode(item["source_b64"])
                 check(stage, adapter, rows, public, raw, item["id"], item["stage"],
-                      FILE, item["ast"], item["compile"], item["cli"])
+                      FILE, item["ast"], item["compile"], item["cli"], item["mode"])
                 # Compare the actual parser and compiler boundary separately.
                 if item["stage"] in ("parse", "scope", "compile", "valid"):
                     observed = run(adapter, stage / "diag.py", "frontend", item["mode"], "12", "0")
@@ -295,6 +507,12 @@ def main():
                             raise ValueError(item["id"])
                     elif observed[0] or observed[2] or json.loads(observed[1])["valid"] != (item["stage"] == "valid"):
                         raise ValueError(item["id"])
+            deferred = deferred_check(stage, adapter)
+            competing = competing_check(stage, adapter, rows)
+            syntax = parser_check(stage, adapter, rows)
+            headers = parser_check(stage, adapter, rows, header_cases)
+            alias = alias_gap(stage, adapter, rows)
+            ranges = order_check(stage, adapter, rows, ranges=True)
             ordered = order_check(stage, adapter, rows)
             cookies = order_check(stage, adapter, rows, cookies=True)
             inputs = [("generated", extra, kind, raw) for kind, raw in generated()]
@@ -310,7 +528,9 @@ def main():
                       json.loads(json.dumps(parsed)), json.loads(json.dumps(compiled)), launches)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         vm(Path(folder), rows, check_accepted=True)
-    print(json.dumps(dict(public=public, generated=extra, malformed=malformed, ordered=ordered, cookies=cookies, vm=len(rows))))
+    print(json.dumps(dict(public=public, generated=extra, malformed=malformed, ordered=ordered, cookies=cookies,
+                          syntax=syntax, headers=headers, alias=alias, deferred=deferred,
+                          competing=competing, ranges=ranges, vm=len(rows))))
 
 
 if __name__ == "__main__":

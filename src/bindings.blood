@@ -34,6 +34,7 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
     let signature = coral.ast.Arguments {}
     let keyword_only = false
     let bare_star = false
+    let star: u64 = 0
     while !p.at(end) {
         if p.at("SLASH") {
             if p.minor < 8 || keyword_only || signature.args.is_empty() || !signature.posonlyargs.is_empty() {
@@ -50,7 +51,20 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
         } else if p.at("STAR") {
             if keyword_only { fail .Unsupported }
             keyword_only = true
+            star = p.stream.tokens[p.cursor.index].start
             p.advance()?
+            if kind == .Lambda {
+                // Lambda's invalid production highlights the delimiter
+                // following a bare star. A def highlights the star itself.
+                let look = p.cursor
+                if p.at("COMMA") { look.bump(p.stream) }
+                let t = p.stream.tokens[look.index]
+                if t.exact == end || t.exact == "DOUBLESTAR" {
+                    p.failure = .Bare { at: t.start, end: t.end }
+                    fail .Unsupported
+                }
+            }
+            if p.at(end) { p.failure = .Bare { at: star, end: star+1 }; fail .Unsupported }
             bare_star = p.at("COMMA")
             if !bare_star {
                 let arg = parameter(mut p, depth, kind, true)?
@@ -84,7 +98,7 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
         if !p.at("COMMA") { break }
         p.advance()?
     }
-    if bare_star && signature.kwonlyargs.is_empty() { fail .Unsupported }
+    if bare_star && signature.kwonlyargs.is_empty() { p.failure = .Bare { at: star, end: star+1 }; fail .Unsupported }
     p.expect(end)?
     p.arena.signature(move signature)
 }

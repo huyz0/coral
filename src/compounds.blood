@@ -48,7 +48,10 @@ fn simple_line(mut p: Parser, mut body: Vec<coral.ast.StmtId>, mode: LineMode) f
     // top-level compound suite. Indented suites can end in an EOF dedent.
     let token = p.stream.tokens[p.cursor.index]
     if mode == .SingleInline && token.start == token.end { fail .Unsupported }
-    if mode == .SingleRoot && !single_trivia(p.stream.source.normalized, token.end) { fail .Unsupported }
+    if mode == .SingleRoot && !single_trivia(p.stream.source.normalized, token.end) {
+        if token.kind == "NEWLINE" { p.failure = .Multiple }
+        fail .Unsupported
+    }
     // A terminal semicolon belongs to the compound range but not to
     // the last simple statement. Keep that token end across layout.
     let last = p.end
@@ -73,15 +76,22 @@ fn statement(mut p: Parser, mut body: Vec<coral.ast.StmtId>, nesting: Nesting) f
     }
 }
 
-fn suite(mut p: Parser, nesting: Nesting) -> Vec<coral.ast.StmtId> fails { EvalError } {
+// Some invalid productions report the NEWLINE token itself, others
+// report the parser's last position. These differ for synthetic newlines.
+fn suite_colon(mut p: Parser, failure: Failure) fails { EvalError } {
+    if p.at("NEWLINE") { p.failure = failure }
     p.expect("COLON")?
+}
+
+fn suite(mut p: Parser, nesting: Nesting) -> Vec<coral.ast.StmtId> fails { EvalError } {
+    suite_colon(mut p, .Colon)?
     suite_body(mut p, nesting)?
 }
 
 struct TypedSuite { comment: Option<str>, body: Vec<coral.ast.StmtId> }
 
 fn typed_suite(mut p: Parser, nesting: Nesting, function: bool) -> TypedSuite fails { EvalError } {
-    p.expect("COLON")?
+    suite_colon(mut p, if function { .TokenColon } else { .Colon })?
     let comment = p.type_comment()?
     if function && p.at("NEWLINE") {
         p.advance()?
@@ -144,7 +154,8 @@ fn single_suite_end(p: Parser, indented: bool) fails { EvalError } {
 fn else_suite(mut p: Parser, nesting: Nesting) -> Vec<coral.ast.StmtId> fails { EvalError } {
     if !p.at_word("else") { return [] }
     p.advance()?
-    suite(mut p, nesting)?
+    suite_colon(mut p, .TokenColon)?
+    suite_body(mut p, nesting)?
 }
 
 fn compound_statement(mut p: Parser, nesting: Nesting) -> coral.ast.StmtId fails { EvalError } {
@@ -227,7 +238,12 @@ fn conditional(mut p: Parser, nesting: Nesting, first: Mark) -> coral.ast.StmtId
 fn try_statement(mut p: Parser, nesting: Nesting, start: Mark)
     -> coral.ast.StmtId fails { EvalError } {
     p.advance()?
-    let body = suite(mut p, nesting)?
+    // A try suite alone never completes a single input. Consume its
+    // final inline newline so the missing handler owns the EOF error.
+    suite_colon(mut p, .TokenColon)?
+    let inner = nesting
+    if !p.at("NEWLINE") { inner.single = false }
+    let body = suite_body(mut p, inner)?
     let handlers: Vec<coral.ast.Handler> = []
     let star = false
     while p.at_word("except") {
@@ -241,7 +257,11 @@ fn try_statement(mut p: Parser, nesting: Nesting, start: Mark)
         }
         let exception: Option<coral.ast.ExprId> = .None
         let name: Option<str> = .None
-        if star || !p.at("COLON") {
+        if star && (p.at("COLON") || p.at("NEWLINE")) {
+            p.failure = .ExceptionTypes
+            fail .Unsupported
+        }
+        if !p.at("COLON") && !p.at("NEWLINE") {
             exception = .Some(eval_expression(mut p, 0)?)
             if p.at_word("as") {
                 p.advance()?
@@ -253,12 +273,16 @@ fn try_statement(mut p: Parser, nesting: Nesting, start: Mark)
         handlers.push(coral.ast.Handler { r#type: exception, name: move name,
             body: move statements, span: location })
     }
-    if handlers.is_empty() && !p.at_word("finally") { fail .Unsupported }
+    if handlers.is_empty() && !p.at_word("finally") {
+        p.failure = .Handler
+        fail .Unsupported
+    }
     let orelse = else_suite(mut p, nesting)?
     let finalbody: Vec<coral.ast.StmtId> = []
     if p.at_word("finally") {
         p.advance()?
-        finalbody = suite(mut p, nesting)?
+        suite_colon(mut p, .TokenColon)?
+        finalbody = suite_body(mut p, nesting)?
     }
     let span = p.location(start)
     if star {

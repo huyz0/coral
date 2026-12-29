@@ -58,9 +58,14 @@ def validate(folder, mutated, binary, raw, report):
             else:
                 comparable.append(name)
                 outcome = "comparable"
+        elif spec["kind"] == "malformed":
+            coral = python
+            comparable.append(name)
+            outcome = "comparable"
         else:
+            require(spec["kind"] == "unsupported", name)
             coral = result(1, err=b"blood failure: coral.EvalError\n")
-            outcome = {"malformed": "different", "unsupported": "unsupported"}[spec["kind"]]
+            outcome = "unsupported"
         counts[outcome] += 1
         rows[name] = dict(expected=expected, python=python, coral=coral, outcome=outcome)
 

@@ -1,8 +1,9 @@
 namespace coral
 
 // Test-only entry point. The production CLI never serializes the arena.
-pub fn diagnostic_json(raw: [u8], file: str) -> str {
-    let .Some(d) = source_issue(raw, file) else { return "null" }
+pub fn diagnostic_json(raw: [u8], file: str, mode: str) -> str {
+    let entry: InputMode = match mode { "eval" => .Eval, "single" => .Single, "func_type" => .FuncType, _ => .Exec }
+    let .Some(d) = source_issue_mode(raw, file, entry) else { return "null" }
     d.diagnostic_json()
 }
 
@@ -57,8 +58,9 @@ pub fn main() fails { coral.EvalError, coral.SourceError, std.sys.IoError } {
     provide { std.sys.Host } {
         let args = std.os.args()
         let raw = std.sys.Fs.read(args[0])?
-        if args.len() == 3 && args[1] == "diagnostic" {
-            let report = coral.diagnostic_json(raw, args[2])
+        if (args.len() == 3 || args.len() == 4) && args[1] == "diagnostic" {
+            let mode = if args.len() == 4 { args[3].clone() } else { "exec" }
+            let report = coral.diagnostic_json(raw, args[2], mode)
             std.sys.Stdio.write_out(std.bytes.of_str(report))?
             return
         }

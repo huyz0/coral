@@ -59,14 +59,16 @@ def measure(folder, binaries):
                 b"SyntaxError" not in oracle.stderr if suffix else bool(oracle.stderr)):
             raise ValueError("unexpected CPython status, stdout or diagnostic")
         data = report[key] = {"source_sha256": hashlib.sha256(raw).hexdigest()}
-        for binary in binaries.values():
-            run(binary, source, output, expected, False)
+        # The historical baseline emits the generic evaluator failure.
+        by_binary = {"base": expected, "candidate": (oracle.returncode, oracle.stdout, oracle.stderr)}
+        for label, binary in binaries.items():
+            run(binary, source, output, by_binary[label], False)
         for metric, pairs in (("ns", 30), ("kib", 5)):
             results = data[metric] = []
             for _ in range(pairs):
                 order = list(binaries)
                 rng.shuffle(order)
-                results.append({k: run(binaries[k], source, output, expected, metric == "kib")
+                results.append({k: run(binaries[k], source, output, by_binary[k], metric == "kib")
                                 for k in order})
             data[metric + "_median"] = {k: median(row[k] for row in results) for k in binaries}
             data[metric + "_paired_ratio"] = median(row["candidate"] / row["base"]

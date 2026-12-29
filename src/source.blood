@@ -31,6 +31,9 @@ pub struct Source {
     pub normalized: str,
     checkpoints: Vec<Position>,
     lines: Vec<u64>,
+    // Populated only for diagnostic display when malformed comment
+    // bytes were replaced. Strict byte/token sources have no repairs.
+    repairs: Vec<Repair> = [],
 }
 
 fn horizontal(c: u8) -> bool { c == 32 || c == 9 || c == 12 }

@@ -77,6 +77,10 @@ pub fn Arena.set_target(mut a: Arena, root: ExprId, context: Context) -> bool {
     let pending: Vec<ExprId> = [root]
     while !pending.is_empty() {
         let item = pending.pop() catch { NotFound => return false }
+        // A failed target still supplies its original node to diagnostics.
+        let current = a.expressions[item.index].node
+        if !(current is .Name { .. } || current is .Subscript { .. } || current is .Attribute { .. } ||
+            current is .Starred { .. } || current is .List { .. } || current is .Tuple { .. }) { return false }
         let old = std.mem.replace(mut a.expressions[item.index].node, Expr.Yield(.None))
         let node: Expr = match move old {
             .Name { id, ctx: _ } => .Name { id: move id, ctx: context },

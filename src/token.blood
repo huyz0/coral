@@ -191,7 +191,9 @@ fn Scanner.fill(mut scanner: Scanner, text: str, mut tokens: Vec<Token>, target:
             return
         }
         if scanner.modes.frames.len() != 0 {
-            let end = scanner.modes.field(text, i, depth, mut tokens)?
+            let end = scanner.modes.field(text, i, depth, mut tokens) catch {
+                _ => { scanner.offset = i; fail .Literal }
+            }
             if end > i {
                 i = end
                 continue

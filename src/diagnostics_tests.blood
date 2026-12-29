@@ -26,8 +26,8 @@ test "first scanner error survives later mismatched delimiters" {
     assert next.filename == "next" && next.lineno == 2 && next.msg.ends_with("on line 1")
 }
 
-test "scanner leaves syntax, context and unsupported codecs unclassified" {
-    for text in ["print(00)", "x = 1 + \\\n  2\n", "if :", "return 1", "# coding: cp1252\n",
+test "accepted syntax, context and unsupported codecs have no parser diagnostic" {
+    for text in ["print(00)", "x = 1 + \\\n  2\n", "if a: pass", "return 1", "# coding: cp1252\n",
                  "a = '💦'", "a = 1 # )", "def f(x,x): pass"] {
         assert source_issue(std.bytes.of_str(text), "case").is_none()
     }
@@ -108,4 +108,71 @@ test "file codec boundaries keep BOM, declaration and body separate" {
     let ascii = std.enc.hex_decode_vec("23c3a90a2320636f64696e673a2061736369690a23ff")?
     assert file_header(mut ascii).is_none()
     assert (try source_bytes(ascii)) is .Err(.InvalidAscii)
+}
+
+test "first parser failure survives later invalid lines" {
+    for tail in ["if :", "x =", "(", "f'{}'"] {
+        let .Some(d) = source_issue(std.bytes.of_str("x = * +\n$tail"), "api") else { assert false; return }
+        assert d.stage == "parse" && d.lineno == 1 && d.offset == 8 && d.end_offset is .Some(9)
+    }
+    let .Some(d) = source_issue(std.bytes.of_str("if :"), "api") else { assert false; return }
+    assert d.msg == "invalid syntax" && d.offset == 4 && d.end_offset is .Some(5)
+}
+
+test "unsupported literal decoding does not imply invalid syntax" {
+    for text in ["'\\N{SNOWMAN}'", "f'\\N{SNOWMAN}{x}'", "print('\\N{SNOWMAN}')"] {
+        for mode in [InputMode.Exec, InputMode.Single, InputMode.Eval] {
+            assert source_issue_mode(std.bytes.of_str(text), "api", mode).is_none()
+        }
+    }
+}
+
+test "a pending field fault respects immediate tokens and the file byte reader" {
+    let raw = std.enc.hex_decode_vec("66277b7d270a23ff")?
+    let .Some(api) = source_issue(raw, "api") else { assert false; return }
+    assert api.stage == "parse" && api.lineno == 1 && api.offset == 4
+    let recovered: Option<Source> = .None
+    let .Some(file) = decode_issue(raw, .InvalidUtf8, "test.py", true, mut recovered) else { assert false; return }
+    assert file.stage == "decode" && file.msg.contains("on line 2") && recovered.is_none()
+    for text in ["f'{}'\n0o8", "f'{v!q}'\n)", "f'{!s}'\n01"] {
+        let .Some(d) = source_issue(std.bytes.of_str(text), "api") else { assert false; return }
+        assert d.stage == "scan" && d.lineno == 2
+    }
+}
+
+test "only physical file carets exclude a virtual logical newline" {
+    let raw = std.bytes.of_str("if x #ok")
+    let .Some(d) = source_issue(raw, "test.py") else { assert false; return }
+    assert d.offset == 6 && d.end_offset is .Some(10) && d.text is .Some("if x #ok\n")
+    assert d.render().contains("\n         ^^^\n")
+    let .Some(lf) = source_issue(std.bytes.of_str("if x #ok\r\n"), "test.py") else { assert false; return }
+    assert lf.end_offset is .Some(10) && lf.render().contains("\n         ^^^^\n")
+}
+
+test "comment repairs preserve byte boundaries through the requested root" {
+    let raw = std.enc.hex_decode_vec("2320636f64696e673a7574662d380a696620782023fe0a")?
+    for mode in [InputMode.Exec, InputMode.Single] {
+        let .Some(d) = source_issue_mode(raw, "test.py", mode) else { assert false; return }
+        assert d.lineno == 2 && d.offset == 6 && d.end_offset is .Some(7)
+        assert d.text is .Some("if x #�\n") && d.render().contains("\n         ^\n")
+    }
+}
+
+test "missing colon at interactive EOF follows the failed production" {
+    for text in ["def f()", "async def f() #π", "if a: pass\nelse", "try", "try: pass\nfinally"] {
+        let .Some(d) = source_issue_mode(std.bytes.of_str(text), "api", .Single) else { assert false; return }
+        assert d.msg == "expected ':'" && d.offset == 0 && d.end_offset is .Some(0)
+    }
+    for text in ["if a", "class C", "try: pass\nexcept", "match β", "match a:\n case 1"] {
+        let .Some(d) = source_issue_mode(std.bytes.of_str(text), "api", .Single) else { assert false; return }
+        assert d.msg == "expected ':'" && d.offset > 0 && d.end_offset is .Some(-1)
+    }
+}
+
+test "a physical newline preserves the comment range for a missing function colon" {
+    let raw = std.bytes.of_str("def β() #x\r\n")
+    for mode in [InputMode.Exec, InputMode.Single] {
+        let .Some(d) = source_issue_mode(raw, "api", mode) else { assert false; return }
+        assert d.msg == "expected ':'" && d.offset == 9 && d.end_offset is .Some(12)
+    }
 }

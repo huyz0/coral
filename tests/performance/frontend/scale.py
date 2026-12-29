@@ -90,16 +90,20 @@ def record(result):
                 stdout_sha256=digest(out), stderr_sha256=digest(err))
 
 
-def classify(case, expected, python, coral):
+def classify(case, expected, python, coral, path=None):
     if python != expected:
         return "failed"
     if case.kind == "supported":
         if expected != (0, case.output, b"") or coral != expected:
             return "failed"
         return "comparable"
-    if case.kind not in ("malformed", "unsupported") or coral != REJECT:
+    if case.kind == "malformed":
+        if path is None or coral != expected or expected != case.expected(path):
+            return "failed"
+        return "comparable"
+    if case.kind != "unsupported" or coral != REJECT:
         return "failed"
-    return "unsupported" if case.kind == "unsupported" else "different"
+    return "unsupported"
 
 
 def run(command, path, source):
@@ -152,7 +156,7 @@ def main():
             row["python"] = record(python)
             coral = run([binary], path, case.source)
             row["coral"] = record(coral)
-            outcome = classify(case, expected, python, coral)
+            outcome = classify(case, expected, python, coral, path)
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             row["error"] = str(error)
             outcome = "failed"

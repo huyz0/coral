@@ -37,7 +37,7 @@ fn match_subject(mut p: Parser) -> coral.ast.ExprId fails { EvalError } {
     let elts: Vec<coral.ast.ExprId> = [first]
     while p.at("COMMA") {
         p.advance()?
-        if p.at("COLON") { break }
+        if p.at("COLON") || p.at("NEWLINE") { break }
         let item = if p.at("STAR") { starred(mut p, 0, true)? } else { named_expression(mut p, 0)? }
         elts.push(item)
     }
@@ -104,7 +104,7 @@ fn pattern_list(mut p: Parser, depth: u64, start: Mark, close: str)
             break
         }
         p.advance()?
-        if close == "" && (p.at_word("if") || p.at("COLON")) { break }
+        if close == "" && (p.at_word("if") || p.at("COLON") || p.at("NEWLINE")) { break }
     }
     if close != "" { p.expect(close)? }
     let span = p.location(start)

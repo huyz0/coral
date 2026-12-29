@@ -52,7 +52,7 @@ fn string_group(mut p: Parser, start: Mark, depth: u64) -> coral.ast.ExprId fail
             let text = p.stream.source.normalized
             let extent = literal_extent(text, token.offset)
             let data = decode_literal(text, extent)
-            if data.deferred || data.message != "" { fail .Unsupported }
+            if data.deferred || data.message != "" { p.failure = .Deferred; fail .Unsupported }
             if first { byte_string = data.form == "bytes" }
             if byte_string != (data.form == "bytes") { fail .Unsupported }
             let unicode_prefix = text.byte(token.offset) == 117
@@ -102,7 +102,7 @@ fn string_region(mut p: Parser, mut parts: StringParts, raw: bool, in_spec: bool
             let extent = LiteralExtent { kind: "STRING", start: start.offset, end: limit,
                 form: "text", radix: 0, raw, body: start.offset, limit, message: "", warning: "", at: 0 }
             let data = decode_literal(p.stream.source.normalized, extent)
-            if data.deferred || data.message != "" { fail .Unsupported }
+            if data.deferred || data.message != "" { p.failure = .Deferred; fail .Unsupported }
             p.advance()?
             if doubled { p.end += 1 }
             // In a spec, a physical continuation still anchors the

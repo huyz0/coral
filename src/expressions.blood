@@ -46,7 +46,7 @@ fn Parser.identifier(mut p: Parser) -> str fails { EvalError } {
         "raise", "return", "try", "while", "with", "yield"] {
         if raw == reserved { fail .Unsupported }
     }
-    let name = identifier_nfkc(raw) catch { _ => fail .Unsupported }
+    let name = identifier_nfkc(raw) catch { _ => { p.failure = .Deferred; fail .Unsupported } }
     p.advance()?
     name
 }
@@ -58,7 +58,7 @@ fn atom_literal(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalErro
         let extent = literal_extent(text, start.offset)
         if p.minor < 6 && text[start.offset..extent.end].contains("_") { fail .Unsupported }
         let data = decode_literal(text, extent)
-        if data.deferred || data.message != "" { fail .Unsupported }
+        if data.deferred || data.message != "" { p.failure = .Deferred; fail .Unsupported }
         if data.form == "int" {
             if data.radix == 10 {
                 // lit_number rejects decimal leading zeros unless every

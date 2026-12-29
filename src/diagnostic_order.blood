@@ -5,7 +5,7 @@ fn suite_name(word: str) -> str {
         "def" => "function definition",
         "class" => "class definition",
         "if" | "elif" | "else" | "while" | "for" | "with" | "try" |
-        "except" | "finally" | "match" | "case" => "'$word' statement",
+        "except" | "except*" | "finally" | "match" | "case" => "'$word' statement",
         _ => ""
     }
 }
@@ -15,6 +15,33 @@ fn indentation_point(s: Source, file: str, at: u64, msg: str) -> Diagnostic fail
     d.stage = "parse"
     d.category = "IndentationError"
     d.end_offset = .Some(-1)
+    d
+}
+
+// A tokenizer byte position is measured before replacement. Convert it
+// against the displayed line, counting even an incomplete final scalar.
+// The suffix is zero at physical EOF, one for a one-based line end and
+// two for the exclusive end of a logical newline.
+fn Source.logical_column(s: Source, at: u64, suffix: u64) -> i64 fails { SourceError } {
+    let pos = s.at_normalized(at)?
+    let start = at-pos.utf8_column
+    let extra: u64 = 0
+    for r in s.repairs {
+        if r.at >= at { break }
+        if r.at >= start { extra += r.extra }
+    }
+    if extra == 0 { return (pos.column+suffix).to_i64() }
+    let limit = pos.utf8_column-extra+suffix
+    display_column(s.normalized[start..at], 0, limit)
+}
+
+fn newline_issue(s: Source, file: str, at: u64, end: u64, msg: str, mode: InputMode)
+    -> Diagnostic fails { SourceError } {
+    let physical = end < s.normalized.len()
+    let d = scan_point(s, file, at, msg, physical || mode == .Exec)?
+    d.stage = "parse"
+    d.end_offset = .Some(s.logical_column(end, 2)?)
+    d.virtual_newline = !physical
     d
 }
 
@@ -48,6 +75,7 @@ fn prefix_issue(s: Source, tokens: Vec<Token>, file: str, retry: bool)
             let at = t.start
             if at == text.len() && at > 0 && text.byte(at-1) == 10 { at -= 1 }
             let d = indentation_point(s, file, at, msg)?
+            if t.kind == "ENDMARKER" { d.offset = s.logical_column(at, 1)? }
             if t.kind == "DEDENT" && t.start < text.len() { d.offset -= 1 }
             else if t.end > t.start { d.end_offset = .Some(s.at_normalized(t.end)?.column.to_i64()+1) }
             return .Some(move d)
@@ -55,7 +83,7 @@ fn prefix_issue(s: Source, tokens: Vec<Token>, file: str, retry: bool)
         if t.kind == "DEDENT" || t.kind == "ENDMARKER" { continue }
         if t.kind == "NEWLINE" {
             incomplete_header = !suite_name(first).is_empty() || first == "async"
-            if last == "COLON" && (count > 2 || first == "try" || first == "else" || first == "finally" || first == "except") {
+            if last == "COLON" && !(first == "except*" && count == 3) && (count > 2 || first == "try" || first == "else" || first == "finally" || first == "except") {
                 header = suite_name(first)
             }
             if last == "EQUAL" && count == 2 && !first.is_empty() {
@@ -63,10 +91,7 @@ fn prefix_issue(s: Source, tokens: Vec<Token>, file: str, retry: bool)
                 // error. EOF delimiters and failed joins do not.
                 if !retry { return .None }
                 let at = if comment < t.start { comment } else { t.start }
-                let d = scan_point(s, file, at, "invalid syntax", true)?
-                d.stage = "parse"
-                d.end_offset = .Some(s.at_normalized(t.start)?.column.to_i64()+2)
-                return .Some(move d)
+                return .Some(newline_issue(s, file, at, t.start, "invalid syntax", .Exec)?)
             }
             count = 0
             first = ""
@@ -81,6 +106,7 @@ fn prefix_issue(s: Source, tokens: Vec<Token>, file: str, retry: bool)
         if (count == 0 || (count == 1 && first == "async")) && t.kind == "NAME" {
             first = text[t.start..t.end].clone()
         }
+        if count == 1 && first == "except" && t.exact == "STAR" { first = "except*" }
         count += 1
         last = t.exact.clone()
     }
@@ -95,9 +121,65 @@ fn retry_allowed(scanner: Scanner, text: str, error: ScanError) -> bool {
 }
 
 fn module_issue(source: Source, file: str) -> Option<Diagnostic> {
+    grammar_issue(source, file, .Exec)
+}
+
+// Only the diagnostic scan can continue through a bad replacement field.
+// Keep the first error and its token boundary. Later immediate token errors
+// take precedence, but a later recoverable failure cannot erase this one.
+struct PendingField { issue: Diagnostic, cutoff: u64 }
+
+fn Scanner.diagnostic_tokens(mut scanner: Scanner, source: Source, file: str, mode: InputMode,
+    mut tokens: Vec<Token>, mut field: Option<PendingField>) fails { ScanError } {
+    let text = source.normalized
+    loop {
+        let result = try scanner.fill(text, mut tokens, std.u64.MAX)
+        let .Err(error) = result else { return }
+        if !(error is .Literal) || scanner.modes.frames.is_empty() { fail error }
+        let at = scanner.offset
+        let top = scanner.modes.frames.len()-1
+        let .Some(d) = field_issue(source, file, scanner, mode) ?? .None else { fail error }
+        if field.is_none() { field = .Some(PendingField { issue: move d, cutoff: tokens.len() }) }
+        // Layout already consumed this bracket. Resume the field state
+        // directly so that no bracket or margin is applied twice.
+        scanner.modes.frames[top].seen = true
+        if text.byte(at) == 33 {
+            scanner.offset = at+1
+        } else {
+            let depth = scanner.modes.frames[top].depth
+            let next = scanner.modes.field(text, at, depth, mut tokens)?
+            if next <= at { fail error }
+            scanner.offset = next
+        }
+    }
+}
+
+// Only pass complete logical lines to the parser. No synthetic indent or
+// dedent can be inferred at the cutoff of a failed scanner window.
+fn completed_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode,
+    move field: Option<PendingField>, move prior: Option<Diagnostic>) -> Option<Diagnostic> {
+    if field is .Some(f) { tokens.truncate(f.cutoff) }
+    while !tokens.is_empty() && tokens[tokens.len()-1].kind != "NEWLINE" {
+        tokens.truncate(tokens.len()-1)
+    }
+    if !tokens.is_empty() {
+        let at = tokens[tokens.len()-1].end
+        emit(mut tokens, "ENDMARKER", at, at)
+        let earlier = parse_issue(source, move tokens, file, mode, prior.clone()) ?? .None
+        if earlier.is_some() { return earlier }
+    }
+    if field is .Some(f) {
+        if prior is .Some(d) && d.lineno <= f.issue.lineno { return prior }
+        return .Some(f.issue.clone())
+    }
+    prior
+}
+
+fn grammar_issue(source: Source, file: str, mode: InputMode) -> Option<Diagnostic> {
     let scanner = Scanner { layout: new_layout() }
     let tokens: Vec<Token> = []
-    let result = try scanner.fill(source.normalized, mut tokens, std.u64.MAX)
+    let field: Option<PendingField> = .None
+    let result = try scanner.diagnostic_tokens(source, file, mode, mut tokens, mut field)
     let issue: Option<Diagnostic> = .None
     let retry = true
     if result is .Err(error) {
@@ -105,6 +187,20 @@ fn module_issue(source: Source, file: str) -> Option<Diagnostic> {
         retry = retry_allowed(scanner, source.normalized, error)
     }
     let prior = prefix_issue(source, tokens, file, retry) ?? .None
+    if result is .Ok(_) && field.is_none() {
+        return parse_issue(source, move tokens, file, mode, move prior) ?? .None
+    }
+    if retry || mode == .Single {
+        let earlier = completed_issue(source, move tokens, file, mode, move field, prior.clone())
+        if earlier is .Some(d) && (retry || d.msg == "multiple statements found while compiling a single statement") {
+            // An open delimiter from a preceding physical line has
+            // already fixed the location of this EOF failure.
+            if issue is .Some(scan) && scan.lineno < d.lineno && scan.msg.ends_with("was never closed") {
+                return issue
+            }
+            return earlier
+        }
+    }
     if prior.is_some() { return prior }
     issue
 }

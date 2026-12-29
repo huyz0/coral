@@ -72,7 +72,8 @@ fn definition(mut p: Parser, nesting: Nesting, start: Mark, asynchronous: bool,
             keywords: move bases.keywords, body: move body, decorator_list: move decorators,
             type_params: move params }, span)
     }
-    p.expect("LPAR")?
+    if !p.at("LPAR") { p.failure = .Parameters; fail .Unsupported }
+    p.advance()?
     let args = parameters(mut p, 0, .Function)?
     let returns: Option<coral.ast.ExprId> = .None
     if p.at("RARROW") {

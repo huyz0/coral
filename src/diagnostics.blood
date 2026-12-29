@@ -4,6 +4,7 @@ namespace coral
 struct CodecFailure { hex: str, start: u64, end: u64, reason: str }
 
 struct Diagnostic {
+    virtual_newline: bool = false,
     codec: Option<CodecFailure> = .None,
     stage: str, category: str = "SyntaxError", msg: str, filename: str,
     lineno: u64, offset: i64, text: Option<str> = .None,
@@ -22,9 +23,21 @@ fn Diagnostic.render(d: Diagnostic) -> str {
         // String input still renders the virtual final newline.
         let lone_join = last == first+1 && line.byte(first) == 92 && d.msg == "unexpected EOF while parsing"
         let file_end = d.filename != "<string>" && d.end_offset is .Some(-1) &&
-            ((d.stage == "parse" && d.category == "IndentationError") || lone_join)
+            (d.stage == "parse" || lone_join)
         if !file_end && d.offset > first.to_i64() {
             let end = d.end_offset ?? d.offset
+            // The file reader cannot highlight a synthetic final LF.
+            // A repaired byte range may already end before physical EOF.
+            if d.virtual_newline && d.filename != "<string>" {
+                let limit = std.text.char_count(line[0..last]).to_i64()+1
+                if end > limit { end = limit }
+            }
+            if (d.end_lineno ?? d.lineno) > d.lineno {
+                // The file reader retains the terminator for this byte
+                // count. Multiline string-input records omit it.
+                end = last.to_i64()
+                if d.filename != "<string>" { end += 1 }
+            }
             let width: u64 = if end > d.offset { (end-d.offset).to_u64() } else { 1 }
             out.push(std.text.repeat(" ", 3+d.offset.to_u64()-first))
             out.push(std.text.repeat("^", width))
@@ -77,7 +90,8 @@ fn delimiter_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, at: u64, fil
     if opening.is_none() && scanner.offset != 0 {
         let retry = Scanner { layout: new_layout() }
         let whole: Vec<Token> = []
-        let result = try retry.fill(text, mut whole, std.u64.MAX)
+        let field: Option<PendingField> = .None
+        let result = try retry.diagnostic_tokens(s, file, .Exec, mut whole, mut field)
         if result is .Ok(_) || retry.layout.error_at != at { return .None }
         opening = unmatched_open(whole)
     }

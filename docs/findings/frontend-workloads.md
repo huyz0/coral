@@ -123,3 +123,16 @@ The checks establish consistency with pinned inputs and local binary
 identities. They cannot authenticate a fabricated run. Preserve the raw
 reports and rerun on the target checkout. Eligibility conveys no timing
 result or compatibility credit.
+
+## M1-11 parser diagnostic update
+
+The [parser slice](m1-11.md) changes the expected Coral result for the
+11 malformed suffixes. Each now requires the complete path-specific
+CPython error with exit one and empty stdout. Keep the original inputs,
+manifest hashes and historical results above. In two new runs the same
+35 cases yielded 19 exact successes, 11 exact SyntaxErrors and five
+unsupported f-string workloads. The eligible list now includes the
+30 exact outcomes. Keep malformed and successful measurements separate.
+Changing one output byte left 29 matches and zero eligible cases.
+The audit reconstructs these reports. Classifier controls include equal
+incorrect failures and partial output on a malformed file.

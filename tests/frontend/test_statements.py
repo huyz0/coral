@@ -229,7 +229,7 @@ def cli_check(stage):
         path.write_text(raw)
         for args in (("-c", raw), (path,)):
             expected = FAILURE
-            if suffix in ("a =", "if x:\n pass\nelse:"):
+            if suffix in ("import a,", "a =", "if x:\n pass\nelse:"):
                 expected = run(sys.executable, "-I", *args)
                 if expected[:2] != (1, b"") or expected == FAILURE:
                     raise ValueError(f"unexpected reference refusal for {suffix}")

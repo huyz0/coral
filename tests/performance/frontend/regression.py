@@ -10,6 +10,14 @@ import scale
 
 
 class Controls(unittest.TestCase):
+    def test_malformed_suffix(self):
+        case = scale.malformed("control", b"print(1)\n")
+        expected = case.expected("x.py")
+        self.assertEqual(scale.classify(case, expected, expected, expected, "x.py"), "comparable")
+        for bad in (scale.REJECT, (1, b"1\n", expected[2]), (1, b"", expected[2][:-1])):
+            self.assertEqual(scale.classify(case, expected, expected, bad, "x.py"), "failed")
+            self.assertEqual(scale.classify(case, bad, bad, bad, "x.py"), "failed")
+
     def test_classifier(self):
         case = scale.Case("control", b"print(1)\n", b"1\n")
         for bad in (scale.REJECT, (0, b"1\n", b"warning"), (0, b"2\n", b"")):

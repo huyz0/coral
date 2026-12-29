@@ -107,14 +107,9 @@ def check(stage):
             observed = run(cli, *args)
             if key in INVALID:
                 reference = run(sys.executable, "-I", *args)
-                if key in ("digit", "closer", "indent", "window-indent"):
-                    if reference[:2] != (1, b"") or observed != reference:
-                        raise ValueError((key, lane, reference, observed))
-                    counts[lane]["matched"] += 1
-                    continue
-                if reference[:2] != (1, b"") or observed != FAILURE or reference == observed:
+                if reference[:2] != (1, b"") or observed != reference:
                     raise ValueError((key, lane, reference, observed))
-                counts[lane]["different"] += 1  # generic diagnostic
+                counts[lane]["matched"] += 1
             elif key in LIMIT or key in DEFERRED:
                 if observed != FAILURE:
                     raise ValueError((key, lane, observed))
