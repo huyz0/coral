@@ -27,8 +27,7 @@ python3 scripts/oracle.py
 
 For the native CLI once Clang is available:
 ```sh
-mkdir -p build
-.toolchain/blood build --release -o build/coral
+./scripts/build.sh
 ./build/coral -c 'print((2 + 3) * 4)'
 python3 scripts/oracle.py --native build/coral
 ```
@@ -56,3 +55,20 @@ On Linux x86_64 with Blood 0.0.25 and Debian Clang 19.1.7:
 - File-mode smoke: two print statements produced identical output to CPython.
 
 The 115 samples are deliberately bounded to M0 arithmetic. Unsupported syntax, failure behavior, full test-suite parity, stdlib, ABI, and performance remain unqualified. The cloud build uses a project-local Clang installation; `scripts/build.sh` selects that installation if present, otherwise uses the system Clang.
+
+## Development handbook
+
+Coral aims for **100% CPython compatibility and very high performance**. See the [roadmap](docs/plan.md), [measured scope](docs/parity.md), [performance plan](docs/plans/performance.md) and [AI workflow](docs/workflow.md). Start with the [docs index](docs/README.md) for research, findings and worker assignments.
+
+After toolchain setup, run from the repository root:
+
+```sh
+scripts/coral doctor
+scripts/coral docs
+python3 scripts/check_docs.py --ready
+scripts/coral check
+scripts/coral verify
+scripts/coral bench
+```
+
+Use `check` for quick feedback and `verify` for native and oracle checks. The startup benchmark is separate. See [agent guidance](AGENTS.md) before claiming work.

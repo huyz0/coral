@@ -6,3 +6,12 @@
 - Preserve existing tests. Run Blood checks, VM tests and the CPython oracle harness. Run native CLI differential tests whenever a native compiler is available. Keep CLI, VM, stdlib and ABI evidence separate; no performance or compatibility claims without measurements.
 - Build an explicit coverage ledger as implementation expands. Use the upstream CPython regression suite only in an isolated, controlled test workspace. No host-destructive tests, cloud credentials, or untrusted user code execution.
 - Keep tests deterministic and fixture generation reproducible. Review milestones independently before release; do not publish, push or deploy without approval. 
+
+## AI development routes
+
+Targets are **100% CPython compatibility and very high performance**. Track them from the first slice. Read the [development map](docs/README.md) and [workflow](docs/workflow.md). Keep the main conversation for setup, decisions and coordination. Assign implementation and independent review to separate worker threads. Only the coordinator integrates approved changes directly on main. No PR unless requested, no force push.
+
+- [Semantic development](.agents/skills/coral-semantics/SKILL.md) for interpreter changes. Update the [ledger](docs/parity.md) in the same change.
+- [Performance](.agents/skills/coral-performance/SKILL.md) for profiling and optimization.
+- [Independent review](.agents/skills/coral-review/SKILL.md) before accepting a slice.
+- Use `scripts/coral doctor` for prerequisites, `scripts/coral check` for iteration and `scripts/coral verify` for integration. Run `scripts/coral docs` for docs alone and `scripts/coral bench` for startup measurements.

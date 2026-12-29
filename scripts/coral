@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Local development and evidence runner for Coral (Linux, trusted checkout only)."""
+import argparse
+from datetime import datetime, timezone
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import signal
+from statistics import median
+import subprocess
+import sys
+from tempfile import NamedTemporaryFile
+from time import perf_counter_ns
+
+from oracle import ROOT, BLOOD_VERSION, ORACLE_VERSION, cases, blood_counts
+
+BLOOD = ".toolchain/blood"
+CLI = Path("build/coral")
+REPORTS = Path("build/reports")
+COMMANDS = {
+    "doctor": "inspect pinned CPython, Blood and native compiler",
+    "docs": "check documentation and work queue",
+    "check": "docs, runner tests, Blood check and authored VM tests",
+    "verify": "check plus native tests, release build, VM/CLI oracle and file smoke",
+    "bench": "build release and compare two M0 CLI workloads with CPython",
+}
+
+
+def environment():
+    env = dict(os.environ, BLOOD_NO_VERDICT_CACHE="1")
+    clang = ROOT / ".toolchain/clang/usr"
+    llvm = clang / "lib/llvm-19"
+    if os.access(llvm / "bin/clang", os.X_OK):
+        env["BLOOD_CC"] = str(llvm / "bin/clang")
+        env["PATH"] = f"{llvm}/bin:{env['PATH']}"
+        libs = [str(clang / "lib/x86_64-linux-gnu"), str(llvm / "lib")]
+        env["LD_LIBRARY_PATH"] = ":".join(libs + ([env["LD_LIBRARY_PATH"]] if env.get("LD_LIBRARY_PATH") else []))
+    return env
+
+
+def run(*cmd, timeout=120):
+    # Kill grandchildren too, including a compiler hanging behind a shell script.
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          start_new_session=True) as proc:
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt):
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.communicate()
+            raise
+        if proc.returncode:
+            raise ValueError(f"{cmd[0]} exited {proc.returncode}: " +
+                             (err or out)[-2000:].decode(errors="replace"))
+        return out, err
+
+
+def output(*cmd, **kwargs):
+    out, err = run(*cmd, **kwargs)
+    if err:
+        print(err.decode(errors="replace"), file=sys.stderr)
+    return out.decode().strip()
+
+
+def tools(native):
+    version = sys.version_info[:3]
+    if sys.implementation.name != "cpython" or version != ORACLE_VERSION:
+        raise ValueError(f"need CPython {ORACLE_VERSION}, found {sys.version}")
+    blood = output(BLOOD, "--version")
+    if not blood.startswith(f"blood {BLOOD_VERSION} "):
+        raise ValueError(f"need Blood {BLOOD_VERSION}, found {blood}")
+    if Path("src/oracle_generated_tests.blood").exists():
+        raise ValueError("stale generated oracle fixture in src, inspect before removing")
+    info = {"python": platform.python_version(), "blood": blood}
+    if native:
+        clang = output(os.environ.get("BLOOD_CC", "clang"), "--version")
+        match = re.search(r"clang version (\d+)", clang)
+        if not match or int(match[1]) < 16:
+            raise ValueError(f"need Clang >=16, found {clang}")
+        info["clang"] = clang.splitlines()[0]
+    return info
+
+
+def release():
+    previous = CLI.stat() if CLI.exists() else None
+    output("./scripts/build.sh", timeout=300)
+    if (CLI.is_symlink() or not CLI.is_file() or not os.access(CLI, os.X_OK)
+            or CLI.stat() == previous):
+        raise ValueError("release build failed to produce a fresh executable")
+    return {"sha256": hashlib.sha256(CLI.read_bytes()).hexdigest()}
+
+
+def authored(engine):
+    result = json.loads(output(BLOOD, "test", "--engine", engine, "--json"))
+    return blood_counts(result, engine)
+
+
+def self_tests():
+    counts = json.loads(output(sys.executable, "tests/test_runner.py", "--json"))
+    if counts["passed"] < 8 or counts["skipped"] or counts["failed"]:
+        raise ValueError(f"incomplete harness self-tests: {counts}")
+    return counts
+
+
+def oracle():
+    result = json.loads(output(sys.executable, "scripts/oracle.py", "--native",
+                               str(CLI), "--json", timeout=300))
+    total = len(cases())
+    for lane in ("vm", "native"):
+        if (result[lane]["passed"] != total or result[lane]["skipped"]
+                or result[lane]["failed"] or result[lane].get("unsupported", 0)):
+            raise ValueError(f"incomplete {lane} oracle results: {result}")
+    return result
+
+
+def compare(args, repeats):
+    """One untimed warm-up pair, then alternating order. Process and I/O included."""
+    commands = {"cpython": [sys.executable, "-I"], "coral": [str(CLI)]}
+    samples = {name: [] for name in commands}
+    expected = None
+    for pair in range(repeats + 1):
+        order = reversed(commands) if pair % 2 else commands
+        for name in order:
+            start = perf_counter_ns()
+            out, err = run(*commands[name], *args, timeout=10)
+            elapsed = perf_counter_ns() - start
+            if expected is None:
+                expected = out
+            if err or not out or out != expected:
+                raise ValueError(f"{name} pair {pair}: wanted {expected!r}, got {out!r}, stderr {err!r}")
+            if pair:
+                samples[name].append(elapsed)
+    return samples
+
+
+def smoke():
+    with NamedTemporaryFile(suffix=".py") as f:
+        f.write(b"print((2+3)*4)\nprint(-7+2)\n")
+        f.flush()
+        compare([f.name], 0)
+    return {"passed": 1}
+
+
+def bench():
+    results = {}
+    for case, program in (("startup_print", "print(0)"),
+                          ("arithmetic_100", "\n".join(f"print(({i}-30)*7+2)" for i in range(100)))):
+        raw = compare(["-c", program], 10)
+        results[case] = {"samples_ns": raw, "median_ns": {k: median(v) for k, v in raw.items()},
+                         "source_sha256": hashlib.sha256(program.encode()).hexdigest()}
+    return results
+
+
+def steps(command):
+    if command != "docs":
+        yield "toolchain", lambda: tools(command != "check")
+    if command in ("docs", "check", "verify"):
+        yield "docs", lambda: output(sys.executable, "scripts/check_docs.py")
+    if command in ("check", "verify"):
+        yield "runner-tests", self_tests
+        yield "blood-check", lambda: output(BLOOD, "check")
+        yield "authored-vm", lambda: authored("vm")
+    if command == "verify":
+        yield "authored-native", lambda: authored("native")
+    if command in ("verify", "bench"):
+        yield "release", release
+    if command == "verify":
+        yield "oracle", oracle
+        yield "file-smoke", smoke
+    if command == "bench":
+        yield "bench", bench
+
+
+def report_path(command, path):
+    path = path or REPORTS / f"{command}.json"
+    if (path.parent.resolve() != ROOT / REPORTS or path.suffix != ".json"
+            or path.is_symlink()):
+        raise ValueError("report must be a JSON file directly in build/reports/")
+    return path
+
+
+def save(path, report):
+    with NamedTemporaryFile(mode="w", dir=REPORTS, delete=False) as f:
+        json.dump(report, f, indent=2)
+        f.write("\n")
+    os.replace(f.name, path)
+
+
+def execute(command, path):
+    report = {"schema": 1, "command": command, "status": "running", "steps": [],
+              "started_utc": datetime.now(timezone.utc).isoformat(),
+              "platform": platform.platform(), "python": sys.version}
+    save(path, report)
+    try:
+        report["head"] = output("git", "rev-parse", "HEAD")
+        report["dirty"] = bool(output("git", "status", "--porcelain"))
+        report["runner_sha256"] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+        report["cpu_count"] = os.cpu_count()
+        for name, action in steps(command):
+            print(f"== {name}", flush=True)
+            start = perf_counter_ns()
+            row = {"name": name, "status": "failed"}
+            report["steps"].append(row)
+            try:
+                row["result"] = action()
+                row["status"] = "passed"
+                if name == "bench":
+                    print("CLI wall time including startup, warm cache, median ns (10 pairs)")
+                    for case, data in row["result"].items():
+                        print(case, data["median_ns"])
+                else:
+                    print(row["result"])
+            finally:
+                row["elapsed_ns"] = perf_counter_ns() - start
+        report["status"] = "passed"
+    except (Exception, KeyboardInterrupt) as error:
+        report["status"] = "failed"
+        report["error"] = str(error) or type(error).__name__
+        print(report["error"], file=sys.stderr)
+    save(path, report)
+    print(command, report["status"], path)
+    return int(report["status"] != "passed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     epilog="\n".join(f"  {k:8} {v}" for k, v in COMMANDS.items()))
+    parser.add_argument("command", choices=COMMANDS)
+    parser.add_argument("--report", type=Path, help="build/reports/NAME.json (default NAME is command)")
+    args = parser.parse_args()
+    os.chdir(ROOT)
+    os.environ.update(environment())
+    try:
+        path = report_path(args.command, args.report)
+        REPORTS.mkdir(parents=True, exist_ok=True)
+        with (REPORTS / ".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return execute(args.command, path)
+    except BlockingIOError:
+        parser.error("another runner owns this checkout, use a separate worktree")
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

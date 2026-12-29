@@ -1,0 +1,15 @@
+# Coral development map
+
+**Targets** · Complete CPython 3.12.16 compatibility and very high native performance. Current evidence covers bounded arithmetic only.
+
+| Question | Start here |
+| --- | --- |
+| What comes next? | [Roadmap](plan.md) and [M1 work packages](plans/m1.md) |
+| What can I start today? | [Task queue](queue.json) and [AI development workflow](workflow.md) |
+| Which behaviors work? | [Compatibility ledger](parity.md) and [bootstrap findings](findings/bootstrap.md) |
+| Which upstream surfaces define the frontend? | [Frontend research](research/frontend.md) |
+| How will we measure speed? | [Performance plan](plans/performance.md) |
+| How do I hand work off? | [Brief and review templates](templates.md) |
+| What does each worker need? | [Project rules](../AGENTS.md), [semantic work](../.agents/skills/coral-semantics/SKILL.md), [performance](../.agents/skills/coral-performance/SKILL.md), [review](../.agents/skills/coral-review/SKILL.md) |
+
+Keep plans in `plans/` with dependencies and exit tests, research in `research/` with pinned sources and options, and findings in `findings/` with commands, observations, limitations and decisions. Link new pages here or from an area plan. The ledger holds current facts. Findings retain historical evidence.

@@ -1,0 +1,22 @@
+# Compatibility ledger
+
+Target **100% of CPython 3.12.16**. No project-wide percentage is available. The full inventory is open. This ledger records the [bootstrap evidence](findings/bootstrap.md) for [Coral](../src/coral.blood), exercised with [fixed inputs](../tests/cases.json) and [generated inputs](../scripts/oracle.py). Reproduce with `scripts/coral verify`.
+
+| Surface | Current scope | Matched / inventory | Different | Unsupported | Skipped | Untested |
+| --- | --- | --- | --- | --- | --- | --- |
+| VM stdout | bounded positive arithmetic | 115 / 115 | 0 | 0 | 0 | 0 |
+| Native CLI `-c` | same inputs, stdout, stderr, exit | 115 / 115 | 0 | 0 | 0 | 0 |
+| Native file | two-print smoke program | 1 / 1 | 0 | 0 | 0 | 0 |
+| Native CLI [exploratory probes](findings/bootstrap.md) | overlapping control, four valid gaps and one invalid diagnostic | 1 / 6 | 1 | 4 | 0 | 0 |
+| General syntax and diagnostics | partial, ad hoc parser | unknown | unknown | unknown | unknown | unknown |
+| Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
+| C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |
+
+The 115 cases are shared across two execution paths. Count them once per path. The two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python but unsupported by Coral. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
+
+## Accounting contract
+
+- Inventory features separately from test inputs. Freeze a versioned manifest per area with stable IDs, upstream source, entry point, platform, modes and expected observation. Reconcile against upstream lists at each pin change. Include omitted items as untested until triaged.
+- Count each ID once per inventory. **Matched** agrees on every promised observation, including expected rejection. **Different** includes wrong acceptance, unexpected refusal, crashes, timeouts or output drift. **Unsupported** marks known missing valid behavior. **Skipped** requires a named reason for a planned omission. **Untested** has no usable result. Broken oracles invalidate runs. Never reclassify regressions to improve a score.
+- Total = matched + different + unsupported + skipped + untested. Report executions separately. Unknown is never zero. A 100% claim needs independently reviewed inventory completeness and every item matched across the stated matrix. No finite suite alone proves equivalence for all programs.
+- In the same change as behavior, update the ledger with implementation, fixtures, [findings](templates.md) and [performance evidence](plans/performance.md). Split into linked area tables as needed. Record counterexamples even if a benchmark improves.
