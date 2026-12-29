@@ -197,13 +197,26 @@ def native_ast():
     return report
 
 
+def layout_inventory(native, mutate=False):
+    args = [] if native else ["--vm"]
+    if mutate:
+        args.append("--mutate")
+    report = json.loads(output(sys.executable, "-I", "tests/layout.py", *args, timeout=420))
+    expected = ({"caught": "nested final DEDENT start line"} if mutate else
+                dict(total=47, matched=47, records=692, rejected=12, unsupported=0,
+                     skipped=0, different=0, untested=0))
+    if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
+        raise ValueError(f"incomplete layout verification: {report}")
+    return report
+
+
 def token_inventory(native, mutate=False):
     args = [] if native else ["--vm"]
     if mutate:
         args.append("--mutate")
     report = json.loads(output(sys.executable, "-I", "tests/tokens.py", *args, timeout=420))
     expected = ({"caught": "shift records[2].exact_type"} if mutate else
-                dict(total=107, matched=91, records=649, unsupported=13,
+                dict(total=107, matched=94, records=678, unsupported=10,
                      skipped=3, different=0, untested=0))
     if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
         raise ValueError(f"incomplete tokenizer verification: {report}")
@@ -222,6 +235,8 @@ def steps(command):
         yield "blood-check", lambda: output(BLOOD, "check")
         yield "authored-vm", lambda: authored("vm")
         yield "source-maps-v1", lambda: source_maps(command == "verify")
+        yield "layout-v1", lambda: layout_inventory(command == "verify")
+        yield "layout-mutation", lambda: layout_inventory(command == "verify", mutate=True)
         yield "tokens-v1", lambda: token_inventory(command == "verify")
         yield "token-mutation", lambda: token_inventory(command == "verify", mutate=True)
     if command == "verify":

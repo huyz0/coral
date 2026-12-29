@@ -11,8 +11,10 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | VM [source maps](findings/m1-02.md) | 28 maps, 13 rejection categories, 5 gaps | 41 / 46 | 0 | 5 | 0 | 0 |
 | Native [source maps](findings/m1-02.md) | same inputs via Blood tests | 41 / 46 | 0 | 5 | 0 | 0 |
 | Native [AST model](findings/m1-07.md) | hand-built trees, target subtree and unary chains | 7 / 7 | 0 | 0 | 0 | 0 |
-| VM [tokenizer](findings/m1-03.md) | 649 records in 91 matched programs | 91 / 107 | 0 | 13 | 3 | 0 |
-| Native [tokenizer](findings/m1-03.md) | same inventory via Blood tests | 91 / 107 | 0 | 13 | 3 | 0 |
+| VM [tokenizer](findings/m1-03.md) | 678 records in 94 matched programs | 94 / 107 | 0 | 10 | 3 | 0 |
+| Native [tokenizer](findings/m1-03.md) | same inventory via Blood tests | 94 / 107 | 0 | 10 | 3 | 0 |
+| VM [layout](findings/m1-04.md) | 692 records in 35 programs and 12 rejection categories | 47 / 47 | 0 | 0 | 0 | 0 |
+| Native [layout](findings/m1-04.md) | same inventory via Blood tests | 47 / 47 | 0 | 0 | 0 | 0 |
 | General syntax and diagnostics | partial, ad hoc parser | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |

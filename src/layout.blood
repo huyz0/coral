@@ -1,0 +1,116 @@
+namespace coral
+
+@derive(Copy)
+enum LayoutError { Unindent, Tabs, TooDeep, Delimiter, Continuation }
+
+@derive(Copy)
+struct Margin { column: u64, alternate: u64 }
+
+// File-local state. Keep the sentinel at index zero. The pending FIFO is
+// run-length encoded because concurrent DEDENTs always share one offset.
+struct Layout {
+    levels: Vec<Margin>, closers: Vec<u8>, pending: u64, code: bool,
+}
+
+fn new_layout() -> Layout {
+    Layout { levels: [Margin { column: 0, alternate: 0 }], closers: [],
+        pending: 0, code: false }
+}
+
+fn Layout.drain(mut l: Layout, at: u64, mut tokens: Vec<Token>) {
+    while l.pending > 0 {
+        emit(mut tokens, "DEDENT", at, at)
+        l.pending -= 1
+    }
+}
+
+fn Layout.indent(mut l: Layout, m: Margin, start: u64, at: u64, mut tokens: Vec<Token>)
+    fails { LayoutError } {
+    let top = l.levels[l.levels.len()-1]
+    if m.column > top.column {
+        if l.levels.len() >= 100 { fail .TooDeep }
+        if m.alternate <= top.alternate { fail .Tabs }
+        l.levels.push(m)
+        emit(mut tokens, "INDENT", start, at)
+        return
+    }
+    let index = l.levels.len()-1
+    while m.column < l.levels[index].column { index -= 1 }
+    if m.column != l.levels[index].column { fail .Unindent }
+    if m.alternate != l.levels[index].alternate { fail .Tabs }
+    l.pending = l.levels.len()-1-index
+    l.levels.truncate(index+1)
+    l.drain(at, mut tokens)
+}
+
+fn Layout.bracket(mut l: Layout, c: u8) fails { LayoutError } {
+    if c == 40 || c == 91 || c == 123 {
+        if l.closers.len() >= 200 { fail .Delimiter }
+        l.closers.push(if c == 40 { c+1 } else { c+2 })
+    } else if c == 41 || c == 93 || c == 125 {
+        let .Some(expected) = l.closers.try_pop() else { fail .Delimiter }
+        if c != expected { fail .Delimiter }
+    }
+}
+
+// Call before each whole lexical token and once at EOF. A caller must
+// advance past that token (including all lines of a multiline literal).
+// Backslash joins are consumed here, so no continuation escapes this call.
+fn Layout.before_token(mut l: Layout, text: str, from: u64, mut tokens: Vec<Token>)
+    -> u64 fails { LayoutError } {
+    let i = from
+    let continued_margin: u64 = 0
+    while i < text.len() {
+        let start = i
+        let m = Margin { column: 0, alternate: 0 }
+        while i < text.len() && horizontal(text.byte(i)) {
+            let space = text.byte(i)
+            if space == 12 {
+                m.column = 0
+                m.alternate = 0
+            } else {
+                m.column += if space == 9 { 8 - m.column%8 } else { 1 }
+                m.alternate += 1
+            }
+            i += 1
+        }
+        if i == text.len() { break }
+        let c = text.byte(i)
+        if c == 92 {
+            if i+2 >= text.len() || text.byte(i+1) != 10 { fail .Continuation }
+            if !l.code && continued_margin == 0 { continued_margin = m.column }
+            i += 2
+        } else if c == 35 {
+            let comment = i
+            while i < text.len() && text.byte(i) != 10 { i += 1 }
+            emit(mut tokens, "COMMENT", comment, i)
+        } else if c == 10 {
+            let logical = l.code && l.closers.len() == 0
+            emit(mut tokens, if logical { "NEWLINE" } else { "NL" }, i, i+1)
+            l.code = false
+            continued_margin = 0
+            i += 1
+        } else {
+            if !l.code && l.closers.len() == 0 {
+                // A continued prefix uses the first nonzero margin for
+                // both comparisons but spells INDENT on the last line.
+                if continued_margin != 0 {
+                    m.column = continued_margin
+                    m.alternate = continued_margin
+                }
+                l.indent(m, start, i, mut tokens)?
+            }
+            l.bracket(c)?
+            l.code = true
+            return i
+        }
+    }
+    if l.closers.len() != 0 { fail .Delimiter }
+    if i > 0 && text.byte(i-1) != 10 {
+        emit(mut tokens, if l.code { "NEWLINE" } else { "NL" }, i, i)
+    }
+    l.pending = l.levels.len()-1
+    l.levels.truncate(1)
+    l.drain(i, mut tokens)
+    i
+}

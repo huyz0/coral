@@ -69,6 +69,8 @@ GAPS = {
     "text": (b"'a'", "Literal"),
     "formatted": (b'f"{x}"', "Literal"),
 }
+for key in ("suite", "continued", "backslash"):
+    CASES[key] = GAPS.pop(key)[0]
 REJECTED = {"leading-zero", "return-scope", "invalid-char"}
 
 HELPER = """

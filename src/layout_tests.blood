@@ -1,0 +1,50 @@
+namespace coral
+
+test "layout resets between files and drains all pending dedents" {
+    for _ in 0..4 {
+        let state = new_layout()
+        let out: Vec<Token> = []
+        let text = "a\n b\n  c"
+        assert state.before_token(text, 0, mut out)? == 0
+        assert state.before_token(text, 1, mut out)? == 3
+        assert state.before_token(text, 4, mut out)? == 7
+        assert state.before_token(text, 8, mut out)? == 8
+        assert out.len() == 7
+        assert out[4].kind == "NEWLINE"
+        assert out[5].kind == "DEDENT" && out[6].kind == "DEDENT"
+        assert state.levels.len() == 1 && state.pending == 0
+        assert state.before_token("(", 0, mut out)? == 0
+        assert (try state.before_token("(", 1, mut out)) is .Err(.Delimiter)
+    }
+}
+
+test "layout bounded stacks and long suite" {
+    let state = new_layout()
+    let out: Vec<Token> = []
+    let text = ""
+    for i in 0..100 {
+        text.push(" ".repeat(i))
+        text.push("x\n")
+    }
+    let line = " ".repeat(99)
+    line.push("x\n")
+    text.push(line.repeat(256))
+    let i: u64 = 0
+    while i < text.len() {
+        i = state.before_token(text, i, mut out)?
+        assert state.levels.len() <= 100
+        if i == text.len() { break }
+        assert text.byte(i) == 120
+        i += 1
+    }
+    assert out.len() == 356 + 99 + 99
+    assert state.levels.len() == 1 && state.pending == 0
+    for j in 0..99 { assert out[out.len()-1-j].kind == "DEDENT" }
+    let brackets = "(".repeat(200)
+    brackets.push(")".repeat(200))
+    for j in 0..400 {
+        assert state.before_token(brackets, j, mut out)? == j
+        if j == 199 { assert state.closers.len() == 200 }
+    }
+    assert state.closers.len() == 0
+}

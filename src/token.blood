@@ -1,7 +1,7 @@
 namespace coral
 
 @derive(Copy)
-pub enum ScanError { Layout, Literal, InvalidCharacter, BareCR, NotName }
+pub enum ScanError { Layout, Unindent, Tabs, TooDeep, Literal, InvalidCharacter, BareCR, NotName }
 
 // Offsets into the owning stream's normalized buffer, half-open. The
 // corresponding decoded slice preserves the original newline spelling.
@@ -78,7 +78,8 @@ pub fn TokenStream.record(s: TokenStream, i: u64) -> TokenRecord fails { SourceE
         row.text = encoding_label(s.source)
         row.start_line = 0
         row.end_line = 0
-    } else if t.kind == "ENDMARKER" {
+    } else if t.kind == "ENDMARKER" ||
+        (t.kind == "DEDENT" && t.start == s.source.normalized.len()) {
         if a.column != 0 {
             row.start_line += 1
             row.end_line += 1
@@ -131,8 +132,6 @@ fn emit(mut tokens: Vec<Token>, kind: str, start: u64, end: u64) {
     tokens.push(Token { kind: kind.clone(), exact: kind.clone(), start: start, end: end })
 }
 
-// Each iteration consumes at least one byte or fails. No pending queue.
-// Only the prologue and bounded epilogue can emit zero-width tokens.
 pub fn scan(move source: Source) -> TokenStream fails { ScanError } {
     let tokens: Vec<Token> = []
     if !(source.encoding is .Text) { emit(mut tokens, "ENCODING", 0, 0) }
@@ -140,60 +139,44 @@ pub fn scan(move source: Source) -> TokenStream fails { ScanError } {
     if !(source.encoding is .Text) &&
         source.decoded.count("\r") != source.decoded.count("\r\n") { fail .BareCR }
     let i: u64 = 0
-    let depth: u64 = 0
-    let code = false
-    let indented = false
-    while i < text.len() {
+    let layout = new_layout()
+    while true {
+        i = layout.before_token(text, i, mut tokens) catch {
+            LayoutError.Unindent => fail .Unindent,
+            LayoutError.Tabs => fail .Tabs,
+            LayoutError.TooDeep => fail .TooDeep,
+            _ => fail .Layout,
+        }
+        if i == text.len() { break }
         let start = i
         let c = text.byte(i)
-        if horizontal(c) {
-            if !code { indented = c != 12 }
-            i += 1
-        } else if c == 35 {
-            while i < text.len() && text.byte(i) != 10 { i += 1 }
-            emit(mut tokens, "COMMENT", start, i)
-        } else if c == 10 {
-            if depth != 0 { fail .Layout }
-            i += 1
-            emit(mut tokens, if code { "NEWLINE" } else { "NL" }, start, i)
-            code = false
-            indented = false
-        } else {
-            if indented || c == 92 { fail .Layout }
-            code = true
-            if name_width(text, i, true) != 0 {
-                while i < text.len() {
-                    let width = name_width(text, i, false)
-                    if width == 0 { break }
-                    i += width
-                }
-                emit(mut tokens, "NAME", start, i)
-            } else if std.text.is_ascii_digit(c) {
-                while i < text.len() && std.text.is_ascii_digit(text.byte(i)) { i += 1 }
-                if i < text.len() && (text.byte(i) == 46 || name_width(text, i, true) != 0) {
-                    fail .Literal
-                }
-                emit(mut tokens, "NUMBER", start, i)
-            } else {
-                if c == 34 || c == 39 || (c == 46 && i+1 < text.len() &&
-                    std.text.is_ascii_digit(text.byte(i+1))) { fail .Literal }
-                if c >= 128 { fail .InvalidCharacter }
-                if c == 40 || c == 91 || c == 123 { depth += 1 }
-                if (c == 41 || c == 93 || c == 125) && depth > 0 { depth -= 1 }
-                while i < text.len() && i-start < 3 && text.byte(i) < 128 { i += 1 }
-                let exact = operator_kind(text[start..i])
-                while exact == "" && i > start+1 {
-                    i -= 1
-                    exact = operator_kind(text[start..i])
-                }
-                if exact == "" { fail .InvalidCharacter }
-                tokens.push(Token { kind: "OP", exact: move exact, start: start, end: i })
+        if name_width(text, i, true) != 0 {
+            while i < text.len() {
+                let width = name_width(text, i, false)
+                if width == 0 { break }
+                i += width
             }
+            emit(mut tokens, "NAME", start, i)
+        } else if std.text.is_ascii_digit(c) {
+            while i < text.len() && std.text.is_ascii_digit(text.byte(i)) { i += 1 }
+            if i < text.len() && (text.byte(i) == 46 || name_width(text, i, true) != 0) {
+                fail .Literal
+            }
+            emit(mut tokens, "NUMBER", start, i)
+        } else {
+            if c == 34 || c == 39 || (c == 46 && i+1 < text.len() &&
+                std.text.is_ascii_digit(text.byte(i+1))) { fail .Literal }
+            if c >= 128 { fail .InvalidCharacter }
+            while i < text.len() && i-start < 3 && text.byte(i) < 128 { i += 1 }
+            let exact = operator_kind(text[start..i])
+            while exact == "" && i > start+1 {
+                i -= 1
+                exact = operator_kind(text[start..i])
+            }
+            if exact == "" { fail .InvalidCharacter }
+            tokens.push(Token { kind: "OP", exact: move exact, start: start, end: i })
         }
         assert i > start
-    }
-    if i > 0 && text.byte(i-1) != 10 {
-        emit(mut tokens, if code { "NEWLINE" } else { "NL" }, i, i)
     }
     emit(mut tokens, "ENDMARKER", i, i)
     TokenStream { source: move source, tokens: move tokens }
