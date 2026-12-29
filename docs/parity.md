@@ -14,6 +14,10 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 
 The 115 cases are shared across two execution paths. Count them once per path. The two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python but unsupported by Coral. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
 
+## Frontend reference checks
+
+[M1-01](findings/m1-01.md) checks the [frozen oracle](../tests/frontend/README.md) against isolated CPython. AST and compile each reproduce 11/11 observations. Public tokens reproduce 9/11 with two explicit skips for rejected programs. No Coral adapter was tested. These observations contribute zero Coral matches.
+
 ## Accounting contract
 
 - Inventory features separately from test inputs. Freeze a versioned manifest per area with stable IDs, upstream source, entry point, platform, modes and expected observation. Reconcile against upstream lists at each pin change. Include omitted items as untested until triaged.

@@ -1,0 +1,1988 @@
+{
+  "schema": 1,
+  "producer": "CPython 3.12.16",
+  "seed": 0,
+  "cases": [
+    {
+      "id": "control",
+      "source_b64": "cHJpbnQoMCk=",
+      "mode": "exec",
+      "filename": "<control>",
+      "flags": 0,
+      "optimize": 0,
+      "tokens": {
+        "status": "accepted",
+        "records": [
+          {
+            "type": "ENCODING",
+            "exact_type": "ENCODING",
+            "text": "utf-8",
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              0,
+              0
+            ],
+            "line": ""
+          },
+          {
+            "type": "NAME",
+            "exact_type": "NAME",
+            "text": "print",
+            "start": [
+              1,
+              0
+            ],
+            "end": [
+              1,
+              5
+            ],
+            "line": "print(0)"
+          },
+          {
+            "type": "OP",
+            "exact_type": "LPAR",
+            "text": "(",
+            "start": [
+              1,
+              5
+            ],
+            "end": [
+              1,
+              6
+            ],
+            "line": "print(0)"
+          },
+          {
+            "type": "NUMBER",
+            "exact_type": "NUMBER",
+            "text": "0",
+            "start": [
+              1,
+              6
+            ],
+            "end": [
+              1,
+              7
+            ],
+            "line": "print(0)"
+          },
+          {
+            "type": "OP",
+            "exact_type": "RPAR",
+            "text": ")",
+            "start": [
+              1,
+              7
+            ],
+            "end": [
+              1,
+              8
+            ],
+            "line": "print(0)"
+          },
+          {
+            "type": "NEWLINE",
+            "exact_type": "NEWLINE",
+            "text": "",
+            "start": [
+              1,
+              8
+            ],
+            "end": [
+              1,
+              9
+            ],
+            "line": "print(0)"
+          },
+          {
+            "type": "ENDMARKER",
+            "exact_type": "ENDMARKER",
+            "text": "",
+            "start": [
+              2,
+              0
+            ],
+            "end": [
+              2,
+              0
+            ],
+            "line": ""
+          }
+        ]
+      },
+      "ast": {
+        "status": "accepted",
+        "tree": {
+          "node": "Module",
+          "fields": {
+            "body": [
+              {
+                "node": "Expr",
+                "fields": {
+                  "value": {
+                    "node": "Call",
+                    "fields": {
+                      "func": {
+                        "node": "Name",
+                        "fields": {
+                          "id": "print",
+                          "ctx": {
+                            "node": "Load",
+                            "fields": {},
+                            "attributes": {}
+                          }
+                        },
+                        "attributes": {
+                          "lineno": 1,
+                          "col_offset": 0,
+                          "end_lineno": 1,
+                          "end_col_offset": 5
+                        }
+                      },
+                      "args": [
+                        {
+                          "node": "Constant",
+                          "fields": {
+                            "value": {
+                              "type": "int",
+                              "repr": "0"
+                            },
+                            "kind": null
+                          },
+                          "attributes": {
+                            "lineno": 1,
+                            "col_offset": 6,
+                            "end_lineno": 1,
+                            "end_col_offset": 7
+                          }
+                        }
+                      ],
+                      "keywords": []
+                    },
+                    "attributes": {
+                      "lineno": 1,
+                      "col_offset": 0,
+                      "end_lineno": 1,
+                      "end_col_offset": 8
+                    }
+                  }
+                },
+                "attributes": {
+                  "lineno": 1,
+                  "col_offset": 0,
+                  "end_lineno": 1,
+                  "end_col_offset": 8
+                }
+              }
+            ],
+            "type_ignores": []
+          },
+          "attributes": {}
+        }
+      },
+      "compile": {
+        "status": "accepted"
+      }
+    },
+    {
+      "id": "comment",
+      "source_b64": "cHJpbnQoMSkgIyBvaw==",
+      "mode": "exec",
+      "filename": "<comment>",
+      "flags": 0,
+      "optimize": 0,
+      "tokens": {
+        "status": "accepted",
+        "records": [
+          {
+            "type": "ENCODING",
+            "exact_type": "ENCODING",
+            "text": "utf-8",
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              0,
+              0
+            ],
+            "line": ""
+          },
+          {
+            "type": "NAME",
+            "exact_type": "NAME",
+            "text": "print",
+            "start": [
+              1,
+              0
+            ],
+            "end": [
+              1,
+              5
+            ],
+            "line": "print(1) # ok"
+          },
+          {
+            "type": "OP",
+            "exact_type": "LPAR",
+            "text": "(",
+            "start": [
+              1,
+              5
+            ],
+            "end": [
+              1,
+              6
+            ],
+            "line": "print(1) # ok"
+          },
+          {
+            "type": "NUMBER",
+            "exact_type": "NUMBER",
+            "text": "1",
+            "start": [
+              1,
+              6
+            ],
+            "end": [
+              1,
+              7
+            ],
+            "line": "print(1) # ok"
+          },
+          {
+            "type": "OP",
+            "exact_type": "RPAR",
+            "text": ")",
+            "start": [
+              1,
+              7
+            ],
+            "end": [
+              1,
+              8
+            ],
+            "line": "print(1) # ok"
+          },
+          {
+            "type": "COMMENT",
+            "exact_type": "COMMENT",
+            "text": "# ok",
+            "start": [
+              1,
+              9
+            ],
+            "end": [
+              1,
+              13
+            ],
+            "line": "print(1) # ok"
+          },
+          {
+            "type": "NEWLINE",
+            "exact_type": "NEWLINE",
+            "text": "",
+            "start": [
+              1,
+              13
+            ],
+            "end": [
+              1,
+              14
+            ],
+            "line": "print(1) # ok"
+          },
+          {
+            "type": "ENDMARKER",
+            "exact_type": "ENDMARKER",
+            "text": "",
+            "start": [
+              2,
+              0
+            ],
+            "end": [
+              2,
+              0
+            ],
+            "line": ""
+          }
+        ]
+      },
+      "ast": {
+        "status": "accepted",
+        "tree": {
+          "node": "Module",
+          "fields": {
+            "body": [
+              {
+                "node": "Expr",
+                "fields": {
+                  "value": {
+                    "node": "Call",
+                    "fields": {
+                      "func": {
+                        "node": "Name",
+                        "fields": {
+                          "id": "print",
+                          "ctx": {
+                            "node": "Load",
+                            "fields": {},
+                            "attributes": {}
+                          }
+                        },
+                        "attributes": {
+                          "lineno": 1,
+                          "col_offset": 0,
+                          "end_lineno": 1,
+                          "end_col_offset": 5
+                        }
+                      },
+                      "args": [
+                        {
+                          "node": "Constant",
+                          "fields": {
+                            "value": {
+                              "type": "int",
+                              "repr": "1"
+                            },
+                            "kind": null
+                          },
+                          "attributes": {
+                            "lineno": 1,
+                            "col_offset": 6,
+                            "end_lineno": 1,
+                            "end_col_offset": 7
+                          }
+                        }
+                      ],
+                      "keywords": []
+                    },
+                    "attributes": {
+                      "lineno": 1,
+                      "col_offset": 0,
+                      "end_lineno": 1,
+                      "end_col_offset": 8
+                    }
+                  }
+                },
+                "attributes": {
+                  "lineno": 1,
+                  "col_offset": 0,
+                  "end_lineno": 1,
+                  "end_col_offset": 8
+                }
+              }
+            ],
+            "type_ignores": []
+          },
+          "attributes": {}
+        }
+      },
+      "compile": {
+        "status": "accepted"
+      }
+    },
+    {
+      "id": "assignment",
+      "source_b64": "eCA9IDE=",
+      "mode": "exec",
+      "filename": "<assignment>",
+      "flags": 0,
+      "optimize": 0,
+      "tokens": {
+        "status": "accepted",
+        "records": [
+          {
+            "type": "ENCODING",
+            "exact_type": "ENCODING",
+            "text": "utf-8",
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              0,
+              0
+            ],
+            "line": ""
+          },
+          {
+            "type": "NAME",
+            "exact_type": "NAME",
+            "text": "x",
+            "start": [
+              1,
+              0
+            ],
+            "end": [
+              1,
+              1
+            ],
+            "line": "x = 1"
+          },
+          {
+            "type": "OP",
+            "exact_type": "EQUAL",
+            "text": "=",
+            "start": [
+              1,
+              2
+            ],
+            "end": [
+              1,
+              3
+            ],
+            "line": "x = 1"
+          },
+          {
+            "type": "NUMBER",
+            "exact_type": "NUMBER",
+            "text": "1",
+            "start": [
+              1,
+              4
+            ],
+            "end": [
+              1,
+              5
+            ],
+            "line": "x = 1"
+          },
+          {
+            "type": "NEWLINE",
+            "exact_type": "NEWLINE",
+            "text": "",
+            "start": [
+              1,
+              5
+            ],
+            "end": [
+              1,
+              6
+            ],
+            "line": "x = 1"
+          },
+          {
+            "type": "ENDMARKER",
+            "exact_type": "ENDMARKER",
+            "text": "",
+            "start": [
+              2,
+              0
+            ],
+            "end": [
+              2,
+              0
+            ],
+            "line": ""
+          }
+        ]
+      },
+      "ast": {
+        "status": "accepted",
+        "tree": {
+          "node": "Module",
+          "fields": {
+            "body": [
+              {
+                "node": "Assign",
+                "fields": {
+                  "targets": [
+                    {
+                      "node": "Name",
+                      "fields": {
+                        "id": "x",
+                        "ctx": {
+                          "node": "Store",
+                          "fields": {},
+                          "attributes": {}
+                        }
+                      },
+                      "attributes": {
+                        "lineno": 1,
+                        "col_offset": 0,
+                        "end_lineno": 1,
+                        "end_col_offset": 1
+                      }
+                    }
+                  ],
+                  "value": {
+                    "node": "Constant",
+                    "fields": {
+                      "value": {
+                        "type": "int",
+                        "repr": "1"
+                      },
+                      "kind": null
+                    },
+                    "attributes": {
+                      "lineno": 1,
+                      "col_offset": 4,
+                      "end_lineno": 1,
+                      "end_col_offset": 5
+                    }
+                  },
+                  "type_comment": null
+                },
+                "attributes": {
+                  "lineno": 1,
+                  "col_offset": 0,
+                  "end_lineno": 1,
+                  "end_col_offset": 5
+                }
+              }
+            ],
+            "type_ignores": []
+          },
+          "attributes": {}
+        }
+      },
+      "compile": {
+        "status": "accepted"
+      }
+    },
+    {
+      "id": "power",
+      "source_b64": "cHJpbnQoMTAqKjIp",
+      "mode": "exec",
+      "filename": "<power>",
+      "flags": 0,
+      "optimize": 0,
+      "tokens": {
+        "status": "accepted",
+        "records": [
+          {
+            "type": "ENCODING",
+            "exact_type": "ENCODING",
+            "text": "utf-8",
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              0,
+              0
+            ],
+            "line": ""
+          },
+          {
+            "type": "NAME",
+            "exact_type": "NAME",
+            "text": "print",
+            "start": [
+              1,
+              0
+            ],
+            "end": [
+              1,
+              5
+            ],
+            "line": "print(10**2)"
+          },
+          {
+            "type": "OP",
+            "exact_type": "LPAR",
+            "text": "(",
+            "start": [
+              1,
+              5
+            ],
+            "end": [
+              1,
+              6
+            ],
+            "line": "print(10**2)"
+          },
+          {
+            "type": "NUMBER",
+            "exact_type": "NUMBER",
+            "text": "10",
+            "start": [
+              1,
+              6
+            ],
+            "end": [
+              1,
+              8
+            ],
+            "line": "print(10**2)"
+          },
+          {
+            "type": "OP",
+            "exact_type": "DOUBLESTAR",
+            "text": "**",
+            "start": [
+              1,
+              8
+            ],
+            "end": [
+              1,
+              10
+            ],
+            "line": "print(10**2)"
+          },
+          {
+            "type": "NUMBER",
+            "exact_type": "NUMBER",
+            "text": "2",
+            "start": [
+              1,
+              10
+            ],
+            "end": [
+              1,
+              11
+            ],
+            "line": "print(10**2)"
+          },
+          {
+            "type": "OP",
+            "exact_type": "RPAR",
+            "text": ")",
+            "start": [
+              1,
+              11
+            ],
+            "end": [
+              1,
+              12
+            ],
+            "line": "print(10**2)"
+          },
+          {
+            "type": "NEWLINE",
+            "exact_type": "NEWLINE",
+            "text": "",
+            "start": [
+              1,
+              12
+            ],
+            "end": [
+              1,
+              13
+            ],
+            "line": "print(10**2)"
+          },
+          {
+            "type": "ENDMARKER",
+            "exact_type": "ENDMARKER",
+            "text": "",
+            "start": [
+              2,
+              0
+            ],
+            "end": [
+              2,
+              0
+            ],
+            "line": ""
+          }
+        ]
+      },
+      "ast": {
+        "status": "accepted",
+        "tree": {
+          "node": "Module",
+          "fields": {
+            "body": [
+              {
+                "node": "Expr",
+                "fields": {
+                  "value": {
+                    "node": "Call",
+                    "fields": {
+                      "func": {
+                        "node": "Name",
+                        "fields": {
+                          "id": "print",
+                          "ctx": {
+                            "node": "Load",
+                            "fields": {},
+                            "attributes": {}
+                          }
+                        },
+                        "attributes": {
+                          "lineno": 1,
+                          "col_offset": 0,
+                          "end_lineno": 1,
+                          "end_col_offset": 5
+                        }
+                      },
+                      "args": [
+                        {
+                          "node": "BinOp",
+                          "fields": {
+                            "left": {
+                              "node": "Constant",
+                              "fields": {
+                                "value": {
+                                  "type": "int",
+                                  "repr": "10"
+                                },
+                                "kind": null
+                              },
+                              "attributes": {
+                                "lineno": 1,
+                                "col_offset": 6,
+                                "end_lineno": 1,
+                                "end_col_offset": 8
+                              }
+                            },
+                            "op": {
+                              "node": "Pow",
+                              "fields": {},
+                              "attributes": {}
+                            },
+                            "right": {
+                              "node": "Constant",
+                              "fields": {
+                                "value": {
+                                  "type": "int",
+                                  "repr": "2"
+                                },
+                                "kind": null
+                              },
+                              "attributes": {
+                                "lineno": 1,
+                                "col_offset": 10,
+                                "end_lineno": 1,
+                                "end_col_offset": 11
+                              }
+                            }
+                          },
+                          "attributes": {
+                            "lineno": 1,
+                            "col_offset": 6,
+                            "end_lineno": 1,
+                            "end_col_offset": 11
+                          }
+                        }
+                      ],
+                      "keywords": []
+                    },
+                    "attributes": {
+                      "lineno": 1,
+                      "col_offset": 0,
+                      "end_lineno": 1,
+                      "end_col_offset": 12
+                    }
+                  }
+                },
+                "attributes": {
+                  "lineno": 1,
+                  "col_offset": 0,
+                  "end_lineno": 1,
+                  "end_col_offset": 12
+                }
+              }
+            ],
+            "type_ignores": []
+          },
+          "attributes": {}
+        }
+      },
+      "compile": {
+        "status": "accepted"
+      }
+    },
+    {
+      "id": "intermediate",
+      "source_b64": "cHJpbnQoMTAwMDAwMDAwMCArIDEgLSAxKQ==",
+      "mode": "exec",
+      "filename": "<intermediate>",
+      "flags": 0,
+      "optimize": 0,
+      "tokens": {
+        "status": "accepted",
+        "records": [
+          {
+            "type": "ENCODING",
+            "exact_type": "ENCODING",
+            "text": "utf-8",
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              0,
+              0
+            ],
+            "line": ""
+          },
+          {
+            "type": "NAME",
+            "exact_type": "NAME",
+            "text": "print",
+            "start": [
+              1,
+              0
+            ],
+            "end": [
+              1,
+              5
+            ],
+            "line": "print(1000000000 + 1 - 1)"
+          },
+          {
+            "type": "OP",
+            "exact_type": "LPAR",
+            "text": "(",
+            "start": [
+              1,
+              5
+            ],
+            "end": [
+              1,
+              6
+            ],
+            "line": "print(1000000000 + 1 - 1)"
+          },
+          {
+            "type": "NUMBER",
+            "exact_type": "NUMBER",
+            "text": "1000000000",
+            "start": [
+              1,
+              6
+            ],
+            "end": [
+              1,
+              16
+            ],
+            "line": "print(1000000000 + 1 - 1)"
+          },
+          {
+            "type": "OP",
+            "exact_type": "PLUS",
+            "text": "+",
+            "start": [
+              1,
+              17
+            ],
+            "end": [
+              1,
+              18
+            ],
+            "line": "print(1000000000 + 1 - 1)"
+          },
+          {
+            "type": "NUMBER",
+            "exact_type": "NUMBER",
+            "text": "1",
+            "start": [
+              1,
+              19
+            ],
+            "end": [
+              1,
+              20
+            ],
+            "line": "print(1000000000 + 1 - 1)"
+          },
+          {
+            "type": "OP",
+            "exact_type": "MINUS",
+            "text": "-",
+            "start": [
+              1,
+              21
+            ],
+            "end": [
+              1,
+              22
+            ],
+            "line": "print(1000000000 + 1 - 1)"
+          },
+          {
+            "type": "NUMBER",
+            "exact_type": "NUMBER",
+            "text": "1",
+            "start": [
+              1,
+              23
+            ],
+            "end": [
+              1,
+              24
+            ],
+            "line": "print(1000000000 + 1 - 1)"
+          },
+          {
+            "type": "OP",
+            "exact_type": "RPAR",
+            "text": ")",
+            "start": [
+              1,
+              24
+            ],
+            "end": [
+              1,
+              25
+            ],
+            "line": "print(1000000000 + 1 - 1)"
+          },
+          {
+            "type": "NEWLINE",
+            "exact_type": "NEWLINE",
+            "text": "",
+            "start": [
+              1,
+              25
+            ],
+            "end": [
+              1,
+              26
+            ],
+            "line": "print(1000000000 + 1 - 1)"
+          },
+          {
+            "type": "ENDMARKER",
+            "exact_type": "ENDMARKER",
+            "text": "",
+            "start": [
+              2,
+              0
+            ],
+            "end": [
+              2,
+              0
+            ],
+            "line": ""
+          }
+        ]
+      },
+      "ast": {
+        "status": "accepted",
+        "tree": {
+          "node": "Module",
+          "fields": {
+            "body": [
+              {
+                "node": "Expr",
+                "fields": {
+                  "value": {
+                    "node": "Call",
+                    "fields": {
+                      "func": {
+                        "node": "Name",
+                        "fields": {
+                          "id": "print",
+                          "ctx": {
+                            "node": "Load",
+                            "fields": {},
+                            "attributes": {}
+                          }
+                        },
+                        "attributes": {
+                          "lineno": 1,
+                          "col_offset": 0,
+                          "end_lineno": 1,
+                          "end_col_offset": 5
+                        }
+                      },
+                      "args": [
+                        {
+                          "node": "BinOp",
+                          "fields": {
+                            "left": {
+                              "node": "BinOp",
+                              "fields": {
+                                "left": {
+                                  "node": "Constant",
+                                  "fields": {
+                                    "value": {
+                                      "type": "int",
+                                      "repr": "1000000000"
+                                    },
+                                    "kind": null
+                                  },
+                                  "attributes": {
+                                    "lineno": 1,
+                                    "col_offset": 6,
+                                    "end_lineno": 1,
+                                    "end_col_offset": 16
+                                  }
+                                },
+                                "op": {
+                                  "node": "Add",
+                                  "fields": {},
+                                  "attributes": {}
+                                },
+                                "right": {
+                                  "node": "Constant",
+                                  "fields": {
+                                    "value": {
+                                      "type": "int",
+                                      "repr": "1"
+                                    },
+                                    "kind": null
+                                  },
+                                  "attributes": {
+                                    "lineno": 1,
+                                    "col_offset": 19,
+                                    "end_lineno": 1,
+                                    "end_col_offset": 20
+                                  }
+                                }
+                              },
+                              "attributes": {
+                                "lineno": 1,
+                                "col_offset": 6,
+                                "end_lineno": 1,
+                                "end_col_offset": 20
+                              }
+                            },
+                            "op": {
+                              "node": "Sub",
+                              "fields": {},
+                              "attributes": {}
+                            },
+                            "right": {
+                              "node": "Constant",
+                              "fields": {
+                                "value": {
+                                  "type": "int",
+                                  "repr": "1"
+                                },
+                                "kind": null
+                              },
+                              "attributes": {
+                                "lineno": 1,
+                                "col_offset": 23,
+                                "end_lineno": 1,
+                                "end_col_offset": 24
+                              }
+                            }
+                          },
+                          "attributes": {
+                            "lineno": 1,
+                            "col_offset": 6,
+                            "end_lineno": 1,
+                            "end_col_offset": 24
+                          }
+                        }
+                      ],
+                      "keywords": []
+                    },
+                    "attributes": {
+                      "lineno": 1,
+                      "col_offset": 0,
+                      "end_lineno": 1,
+                      "end_col_offset": 25
+                    }
+                  }
+                },
+                "attributes": {
+                  "lineno": 1,
+                  "col_offset": 0,
+                  "end_lineno": 1,
+                  "end_col_offset": 25
+                }
+              }
+            ],
+            "type_ignores": []
+          },
+          "attributes": {}
+        }
+      },
+      "compile": {
+        "status": "accepted"
+      }
+    },
+    {
+      "id": "leading-zero",
+      "source_b64": "cHJpbnQoMDEp",
+      "mode": "exec",
+      "filename": "<leading-zero>",
+      "flags": 0,
+      "optimize": 0,
+      "tokens": {
+        "status": "skipped",
+        "reason": "compile rejected"
+      },
+      "ast": {
+        "status": "rejected",
+        "error": {
+          "category": "SyntaxError",
+          "msg": "leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers",
+          "filename": "<leading-zero>",
+          "text": "print(01)",
+          "lineno": 1,
+          "offset": 7,
+          "end_lineno": 1,
+          "end_offset": 8
+        }
+      },
+      "compile": {
+        "status": "rejected",
+        "error": {
+          "category": "SyntaxError",
+          "msg": "leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers",
+          "filename": "<leading-zero>",
+          "text": "print(01)",
+          "lineno": 1,
+          "offset": 7,
+          "end_lineno": 1,
+          "end_offset": 8
+        }
+      }
+    },
+    {
+      "id": "unicode",
+      "source_b64": "w6kgPSAxCg==",
+      "mode": "exec",
+      "filename": "<unicode>",
+      "flags": 0,
+      "optimize": 0,
+      "tokens": {
+        "status": "accepted",
+        "records": [
+          {
+            "type": "ENCODING",
+            "exact_type": "ENCODING",
+            "text": "utf-8",
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              0,
+              0
+            ],
+            "line": ""
+          },
+          {
+            "type": "NAME",
+            "exact_type": "NAME",
+            "text": "\u00e9",
+            "start": [
+              1,
+              0
+            ],
+            "end": [
+              1,
+              1
+            ],
+            "line": "\u00e9 = 1\n"
+          },
+          {
+            "type": "OP",
+            "exact_type": "EQUAL",
+            "text": "=",
+            "start": [
+              1,
+              2
+            ],
+            "end": [
+              1,
+              3
+            ],
+            "line": "\u00e9 = 1\n"
+          },
+          {
+            "type": "NUMBER",
+            "exact_type": "NUMBER",
+            "text": "1",
+            "start": [
+              1,
+              4
+            ],
+            "end": [
+              1,
+              5
+            ],
+            "line": "\u00e9 = 1\n"
+          },
+          {
+            "type": "NEWLINE",
+            "exact_type": "NEWLINE",
+            "text": "\n",
+            "start": [
+              1,
+              5
+            ],
+            "end": [
+              1,
+              6
+            ],
+            "line": "\u00e9 = 1\n"
+          },
+          {
+            "type": "ENDMARKER",
+            "exact_type": "ENDMARKER",
+            "text": "",
+            "start": [
+              2,
+              0
+            ],
+            "end": [
+              2,
+              0
+            ],
+            "line": ""
+          }
+        ]
+      },
+      "ast": {
+        "status": "accepted",
+        "tree": {
+          "node": "Module",
+          "fields": {
+            "body": [
+              {
+                "node": "Assign",
+                "fields": {
+                  "targets": [
+                    {
+                      "node": "Name",
+                      "fields": {
+                        "id": "\u00e9",
+                        "ctx": {
+                          "node": "Store",
+                          "fields": {},
+                          "attributes": {}
+                        }
+                      },
+                      "attributes": {
+                        "lineno": 1,
+                        "col_offset": 0,
+                        "end_lineno": 1,
+                        "end_col_offset": 2
+                      }
+                    }
+                  ],
+                  "value": {
+                    "node": "Constant",
+                    "fields": {
+                      "value": {
+                        "type": "int",
+                        "repr": "1"
+                      },
+                      "kind": null
+                    },
+                    "attributes": {
+                      "lineno": 1,
+                      "col_offset": 5,
+                      "end_lineno": 1,
+                      "end_col_offset": 6
+                    }
+                  },
+                  "type_comment": null
+                },
+                "attributes": {
+                  "lineno": 1,
+                  "col_offset": 0,
+                  "end_lineno": 1,
+                  "end_col_offset": 6
+                }
+              }
+            ],
+            "type_ignores": []
+          },
+          "attributes": {}
+        }
+      },
+      "compile": {
+        "status": "accepted"
+      }
+    },
+    {
+      "id": "return-scope",
+      "source_b64": "cmV0dXJuIDE=",
+      "mode": "exec",
+      "filename": "<return-scope>",
+      "flags": 0,
+      "optimize": 0,
+      "tokens": {
+        "status": "skipped",
+        "reason": "compile rejected"
+      },
+      "ast": {
+        "status": "accepted",
+        "tree": {
+          "node": "Module",
+          "fields": {
+            "body": [
+              {
+                "node": "Return",
+                "fields": {
+                  "value": {
+                    "node": "Constant",
+                    "fields": {
+                      "value": {
+                        "type": "int",
+                        "repr": "1"
+                      },
+                      "kind": null
+                    },
+                    "attributes": {
+                      "lineno": 1,
+                      "col_offset": 7,
+                      "end_lineno": 1,
+                      "end_col_offset": 8
+                    }
+                  }
+                },
+                "attributes": {
+                  "lineno": 1,
+                  "col_offset": 0,
+                  "end_lineno": 1,
+                  "end_col_offset": 8
+                }
+              }
+            ],
+            "type_ignores": []
+          },
+          "attributes": {}
+        }
+      },
+      "compile": {
+        "status": "rejected",
+        "error": {
+          "category": "SyntaxError",
+          "msg": "'return' outside function",
+          "filename": "<return-scope>",
+          "text": null,
+          "lineno": 1,
+          "offset": 1,
+          "end_lineno": 1,
+          "end_offset": 9
+        }
+      }
+    },
+    {
+      "id": "empty",
+      "source_b64": "",
+      "mode": "exec",
+      "filename": "<empty>",
+      "flags": 0,
+      "optimize": 0,
+      "tokens": {
+        "status": "accepted",
+        "records": [
+          {
+            "type": "ENCODING",
+            "exact_type": "ENCODING",
+            "text": "utf-8",
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              0,
+              0
+            ],
+            "line": ""
+          },
+          {
+            "type": "ENDMARKER",
+            "exact_type": "ENDMARKER",
+            "text": "",
+            "start": [
+              1,
+              0
+            ],
+            "end": [
+              1,
+              0
+            ],
+            "line": ""
+          }
+        ]
+      },
+      "ast": {
+        "status": "accepted",
+        "tree": {
+          "node": "Module",
+          "fields": {
+            "body": [],
+            "type_ignores": []
+          },
+          "attributes": {}
+        }
+      },
+      "compile": {
+        "status": "accepted"
+      }
+    },
+    {
+      "id": "crlf",
+      "source_b64": "eCA9IDENCnByaW50KHgpDQo=",
+      "mode": "exec",
+      "filename": "<crlf>",
+      "flags": 0,
+      "optimize": 0,
+      "tokens": {
+        "status": "accepted",
+        "records": [
+          {
+            "type": "ENCODING",
+            "exact_type": "ENCODING",
+            "text": "utf-8",
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              0,
+              0
+            ],
+            "line": ""
+          },
+          {
+            "type": "NAME",
+            "exact_type": "NAME",
+            "text": "x",
+            "start": [
+              1,
+              0
+            ],
+            "end": [
+              1,
+              1
+            ],
+            "line": "x = 1\r\n"
+          },
+          {
+            "type": "OP",
+            "exact_type": "EQUAL",
+            "text": "=",
+            "start": [
+              1,
+              2
+            ],
+            "end": [
+              1,
+              3
+            ],
+            "line": "x = 1\r\n"
+          },
+          {
+            "type": "NUMBER",
+            "exact_type": "NUMBER",
+            "text": "1",
+            "start": [
+              1,
+              4
+            ],
+            "end": [
+              1,
+              5
+            ],
+            "line": "x = 1\r\n"
+          },
+          {
+            "type": "NEWLINE",
+            "exact_type": "NEWLINE",
+            "text": "\r\n",
+            "start": [
+              1,
+              5
+            ],
+            "end": [
+              1,
+              7
+            ],
+            "line": "x = 1\r\n"
+          },
+          {
+            "type": "NAME",
+            "exact_type": "NAME",
+            "text": "print",
+            "start": [
+              2,
+              0
+            ],
+            "end": [
+              2,
+              5
+            ],
+            "line": "print(x)\r\n"
+          },
+          {
+            "type": "OP",
+            "exact_type": "LPAR",
+            "text": "(",
+            "start": [
+              2,
+              5
+            ],
+            "end": [
+              2,
+              6
+            ],
+            "line": "print(x)\r\n"
+          },
+          {
+            "type": "NAME",
+            "exact_type": "NAME",
+            "text": "x",
+            "start": [
+              2,
+              6
+            ],
+            "end": [
+              2,
+              7
+            ],
+            "line": "print(x)\r\n"
+          },
+          {
+            "type": "OP",
+            "exact_type": "RPAR",
+            "text": ")",
+            "start": [
+              2,
+              7
+            ],
+            "end": [
+              2,
+              8
+            ],
+            "line": "print(x)\r\n"
+          },
+          {
+            "type": "NEWLINE",
+            "exact_type": "NEWLINE",
+            "text": "\r\n",
+            "start": [
+              2,
+              8
+            ],
+            "end": [
+              2,
+              10
+            ],
+            "line": "print(x)\r\n"
+          },
+          {
+            "type": "ENDMARKER",
+            "exact_type": "ENDMARKER",
+            "text": "",
+            "start": [
+              3,
+              0
+            ],
+            "end": [
+              3,
+              0
+            ],
+            "line": ""
+          }
+        ]
+      },
+      "ast": {
+        "status": "accepted",
+        "tree": {
+          "node": "Module",
+          "fields": {
+            "body": [
+              {
+                "node": "Assign",
+                "fields": {
+                  "targets": [
+                    {
+                      "node": "Name",
+                      "fields": {
+                        "id": "x",
+                        "ctx": {
+                          "node": "Store",
+                          "fields": {},
+                          "attributes": {}
+                        }
+                      },
+                      "attributes": {
+                        "lineno": 1,
+                        "col_offset": 0,
+                        "end_lineno": 1,
+                        "end_col_offset": 1
+                      }
+                    }
+                  ],
+                  "value": {
+                    "node": "Constant",
+                    "fields": {
+                      "value": {
+                        "type": "int",
+                        "repr": "1"
+                      },
+                      "kind": null
+                    },
+                    "attributes": {
+                      "lineno": 1,
+                      "col_offset": 4,
+                      "end_lineno": 1,
+                      "end_col_offset": 5
+                    }
+                  },
+                  "type_comment": null
+                },
+                "attributes": {
+                  "lineno": 1,
+                  "col_offset": 0,
+                  "end_lineno": 1,
+                  "end_col_offset": 5
+                }
+              },
+              {
+                "node": "Expr",
+                "fields": {
+                  "value": {
+                    "node": "Call",
+                    "fields": {
+                      "func": {
+                        "node": "Name",
+                        "fields": {
+                          "id": "print",
+                          "ctx": {
+                            "node": "Load",
+                            "fields": {},
+                            "attributes": {}
+                          }
+                        },
+                        "attributes": {
+                          "lineno": 2,
+                          "col_offset": 0,
+                          "end_lineno": 2,
+                          "end_col_offset": 5
+                        }
+                      },
+                      "args": [
+                        {
+                          "node": "Name",
+                          "fields": {
+                            "id": "x",
+                            "ctx": {
+                              "node": "Load",
+                              "fields": {},
+                              "attributes": {}
+                            }
+                          },
+                          "attributes": {
+                            "lineno": 2,
+                            "col_offset": 6,
+                            "end_lineno": 2,
+                            "end_col_offset": 7
+                          }
+                        }
+                      ],
+                      "keywords": []
+                    },
+                    "attributes": {
+                      "lineno": 2,
+                      "col_offset": 0,
+                      "end_lineno": 2,
+                      "end_col_offset": 8
+                    }
+                  }
+                },
+                "attributes": {
+                  "lineno": 2,
+                  "col_offset": 0,
+                  "end_lineno": 2,
+                  "end_col_offset": 8
+                }
+              }
+            ],
+            "type_ignores": []
+          },
+          "attributes": {}
+        }
+      },
+      "compile": {
+        "status": "accepted"
+      }
+    },
+    {
+      "id": "no-final-newline",
+      "source_b64": "eCA9IDEKcHJpbnQoeCk=",
+      "mode": "exec",
+      "filename": "<no-final-newline>",
+      "flags": 0,
+      "optimize": 0,
+      "tokens": {
+        "status": "accepted",
+        "records": [
+          {
+            "type": "ENCODING",
+            "exact_type": "ENCODING",
+            "text": "utf-8",
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              0,
+              0
+            ],
+            "line": ""
+          },
+          {
+            "type": "NAME",
+            "exact_type": "NAME",
+            "text": "x",
+            "start": [
+              1,
+              0
+            ],
+            "end": [
+              1,
+              1
+            ],
+            "line": "x = 1\n"
+          },
+          {
+            "type": "OP",
+            "exact_type": "EQUAL",
+            "text": "=",
+            "start": [
+              1,
+              2
+            ],
+            "end": [
+              1,
+              3
+            ],
+            "line": "x = 1\n"
+          },
+          {
+            "type": "NUMBER",
+            "exact_type": "NUMBER",
+            "text": "1",
+            "start": [
+              1,
+              4
+            ],
+            "end": [
+              1,
+              5
+            ],
+            "line": "x = 1\n"
+          },
+          {
+            "type": "NEWLINE",
+            "exact_type": "NEWLINE",
+            "text": "\n",
+            "start": [
+              1,
+              5
+            ],
+            "end": [
+              1,
+              6
+            ],
+            "line": "x = 1\n"
+          },
+          {
+            "type": "NAME",
+            "exact_type": "NAME",
+            "text": "print",
+            "start": [
+              2,
+              0
+            ],
+            "end": [
+              2,
+              5
+            ],
+            "line": "print(x)"
+          },
+          {
+            "type": "OP",
+            "exact_type": "LPAR",
+            "text": "(",
+            "start": [
+              2,
+              5
+            ],
+            "end": [
+              2,
+              6
+            ],
+            "line": "print(x)"
+          },
+          {
+            "type": "NAME",
+            "exact_type": "NAME",
+            "text": "x",
+            "start": [
+              2,
+              6
+            ],
+            "end": [
+              2,
+              7
+            ],
+            "line": "print(x)"
+          },
+          {
+            "type": "OP",
+            "exact_type": "RPAR",
+            "text": ")",
+            "start": [
+              2,
+              7
+            ],
+            "end": [
+              2,
+              8
+            ],
+            "line": "print(x)"
+          },
+          {
+            "type": "NEWLINE",
+            "exact_type": "NEWLINE",
+            "text": "",
+            "start": [
+              2,
+              8
+            ],
+            "end": [
+              2,
+              9
+            ],
+            "line": "print(x)"
+          },
+          {
+            "type": "ENDMARKER",
+            "exact_type": "ENDMARKER",
+            "text": "",
+            "start": [
+              3,
+              0
+            ],
+            "end": [
+              3,
+              0
+            ],
+            "line": ""
+          }
+        ]
+      },
+      "ast": {
+        "status": "accepted",
+        "tree": {
+          "node": "Module",
+          "fields": {
+            "body": [
+              {
+                "node": "Assign",
+                "fields": {
+                  "targets": [
+                    {
+                      "node": "Name",
+                      "fields": {
+                        "id": "x",
+                        "ctx": {
+                          "node": "Store",
+                          "fields": {},
+                          "attributes": {}
+                        }
+                      },
+                      "attributes": {
+                        "lineno": 1,
+                        "col_offset": 0,
+                        "end_lineno": 1,
+                        "end_col_offset": 1
+                      }
+                    }
+                  ],
+                  "value": {
+                    "node": "Constant",
+                    "fields": {
+                      "value": {
+                        "type": "int",
+                        "repr": "1"
+                      },
+                      "kind": null
+                    },
+                    "attributes": {
+                      "lineno": 1,
+                      "col_offset": 4,
+                      "end_lineno": 1,
+                      "end_col_offset": 5
+                    }
+                  },
+                  "type_comment": null
+                },
+                "attributes": {
+                  "lineno": 1,
+                  "col_offset": 0,
+                  "end_lineno": 1,
+                  "end_col_offset": 5
+                }
+              },
+              {
+                "node": "Expr",
+                "fields": {
+                  "value": {
+                    "node": "Call",
+                    "fields": {
+                      "func": {
+                        "node": "Name",
+                        "fields": {
+                          "id": "print",
+                          "ctx": {
+                            "node": "Load",
+                            "fields": {},
+                            "attributes": {}
+                          }
+                        },
+                        "attributes": {
+                          "lineno": 2,
+                          "col_offset": 0,
+                          "end_lineno": 2,
+                          "end_col_offset": 5
+                        }
+                      },
+                      "args": [
+                        {
+                          "node": "Name",
+                          "fields": {
+                            "id": "x",
+                            "ctx": {
+                              "node": "Load",
+                              "fields": {},
+                              "attributes": {}
+                            }
+                          },
+                          "attributes": {
+                            "lineno": 2,
+                            "col_offset": 6,
+                            "end_lineno": 2,
+                            "end_col_offset": 7
+                          }
+                        }
+                      ],
+                      "keywords": []
+                    },
+                    "attributes": {
+                      "lineno": 2,
+                      "col_offset": 0,
+                      "end_lineno": 2,
+                      "end_col_offset": 8
+                    }
+                  }
+                },
+                "attributes": {
+                  "lineno": 2,
+                  "col_offset": 0,
+                  "end_lineno": 2,
+                  "end_col_offset": 8
+                }
+              }
+            ],
+            "type_ignores": []
+          },
+          "attributes": {}
+        }
+      },
+      "compile": {
+        "status": "accepted"
+      }
+    }
+  ]
+}

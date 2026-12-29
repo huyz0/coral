@@ -154,6 +154,23 @@ def bench():
     return results
 
 
+def frontend_tests():
+    _, err = run(sys.executable, "-I", "tests/frontend/test_oracle.py")
+    summary = re.search(rb"Ran (\d+) tests? in .*?s\s+OK\s*\Z", err)
+    if not summary or int(summary[1]) < 12:
+        raise ValueError(f"incomplete frontend tests: {err[-500:]!r}")
+    return {"passed": int(summary[1]), "failed": 0, "skipped": 0}
+
+
+def frontend_reference():
+    report = json.loads(output(sys.executable, "-I", "scripts/frontend_oracle.py"))
+    for lane, skipped in (("tokens", 2), ("ast", 0), ("compile", 0)):
+        if report[lane] != dict(total=11, matched=11-skipped, skipped=skipped,
+                                different=0, unsupported=0, untested=0):
+            raise ValueError(f"incomplete v1 reference: {report}")
+    return report
+
+
 def steps(command):
     if command != "docs":
         yield "toolchain", lambda: tools(command != "check")
@@ -161,6 +178,8 @@ def steps(command):
         yield "docs", lambda: output(sys.executable, "scripts/check_docs.py")
     if command in ("check", "verify"):
         yield "runner-tests", self_tests
+        yield "frontend-tests", frontend_tests
+        yield "frontend-reference-v1", frontend_reference
         yield "blood-check", lambda: output(BLOOD, "check")
         yield "authored-vm", lambda: authored("vm")
     if command == "verify":
