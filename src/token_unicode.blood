@@ -1,0 +1,142 @@
+namespace coral
+
+// Unicode 15.0, packed six-digit hex fields. No table parsing at startup.
+fn field_at(data: str, i: u64) -> u64 {
+    let x: u64 = 0
+    for j in 0..6 {
+        let b = data.byte(i+j)
+        x = x * 16 + (if b <= 57 { b - 48 } else { b - 87 }).to_u64()
+    }
+    x
+}
+
+// Last row with key <= cp, or row zero for a key below the table.
+fn row_at(data: str, cp: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = data.len() / 12
+    while hi - lo > 1 {
+        let mid = lo + (hi-lo)/2
+        if field_at(data, mid*12) <= cp { lo = mid } else { hi = mid }
+    }
+    lo * 12
+}
+
+fn xid(cp: u64, first: bool) -> bool {
+    let data = xid_ranges()
+    let flags = field_at(data, row_at(data, cp) + 6)
+    if first { flags == 3 } else { flags != 0 }
+}
+
+fn combining(cp: u64) -> u64 {
+    if cp < 768 { return 0 }
+    let data = combining_classes()
+    let row = row_at(data, cp)
+    if field_at(data, row) == cp { field_at(data, row+6) } else { 0 }
+}
+
+// UAX #15. Hangul decomposition and composition are algorithmic.
+fn decompose(mut out: Vec<u64>, cp: u64) {
+    if cp >= 44032 && cp < 55204 {
+        let n = cp - 44032
+        out.push(4352 + n/588)
+        out.push(4449 + n%588/28)
+        if n%28 != 0 { out.push(4519 + n%28) }
+        return
+    }
+    let index = decomposition_index()
+    let row = row_at(index, cp)
+    if field_at(index, row) != cp {
+        out.push(cp)
+        return
+    }
+    let data = decomposition_data()
+    for i in field_at(index, row+6)..field_at(index, row+18) {
+        out.push(field_at(data, i*6))
+    }
+}
+
+fn composite(a: u64, b: u64) -> u64 {
+    if a >= 4352 && a < 4371 && b >= 4449 && b < 4470 {
+        return 44032 + (a-4352)*588 + (b-4449)*28
+    }
+    if a >= 44032 && a < 55204 && (a-44032)%28 == 0 && b > 4519 && b < 4547 {
+        return a + (b-4519)
+    }
+    let data = composition_pairs()
+    let lo: u64 = 0
+    let hi = data.len()/18
+    while lo < hi {
+        let mid = lo + (hi-lo)/2
+        let x = field_at(data, mid*18)
+        let y = field_at(data, mid*18+6)
+        if x == a && y == b { return field_at(data, mid*18+12) }
+        if x < a || (x == a && y < b) { lo = mid+1 } else { hi = mid }
+    }
+    0
+}
+
+// Stable counting sort only for non-canonical runs of combining marks.
+fn order_marks(mut points: Vec<u64>, start: u64, end: u64) fails { NotFound } {
+    let counts: Vec<u64> = []
+    for _ in 0..256 { counts.push(0) }
+    let saved: Vec<u64> = []
+    for i in start..end {
+        let k = combining(points[i])
+        counts.set(k, counts[k]+1)?
+        saved.push(points[i])
+    }
+    let pos = start
+    for k in 0..256 {
+        let n = counts[k]
+        counts.set(k, pos)?
+        pos += n
+    }
+    for cp in saved {
+        let k = combining(cp)
+        points.set(counts[k], cp)?
+        counts.set(k, counts[k]+1)?
+    }
+}
+
+// Called only on a validated NAME. The decomposition table is restricted
+// to XID characters, so this is not a general-purpose string normalizer.
+fn identifier_nfkc(name: str) -> str fails { NotFound } {
+    let ascii = for i in 0..name.len() {
+        if name.byte(i) >= 128 { break false }
+    } else { true }
+    if ascii { return name.clone() }
+    let points: Vec<u64> = []
+    for c in std.text.chars(name) { decompose(mut points, c.to_u64()) }
+    let start: u64 = 0
+    let last: u64 = 0
+    let unordered = false
+    for i in 0..points.len() {
+        let k = combining(points[i])
+        if k == 0 {
+            if unordered { order_marks(mut points, start, i)? }
+            start = i+1
+            unordered = false
+        } else if k < last { unordered = true }
+        last = k
+    }
+    if unordered { order_marks(mut points, start, points.len())? }
+    let result: Vec<u64> = []
+    let starter: u64 = 0
+    last = 0
+    for cp in points {
+        let k = combining(cp)
+        if result.len() != 0 && (last == 0 || last < k) {
+            let joined = composite(result[starter], cp)
+            if joined != 0 {
+                result.set(starter, joined)?
+                continue
+            }
+        }
+        if k == 0 { starter = result.len() }
+        result.push(cp)
+        last = k
+    }
+    let text = ""
+    for cp in result { text.push_scalar(cp.to_u32()) }
+    text
+}

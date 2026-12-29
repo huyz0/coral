@@ -1,0 +1,59 @@
+namespace coral
+
+test "token cursor skips trivia and saturates at EOF" {
+    let stream = scan(source_bytes(std.bytes.of_str("# A\nmatch >>= 2 # ok"))?)?
+    let cursor = stream.cursor()
+    assert stream.spelling(cursor.index)? == "match"
+    cursor.bump(stream)
+    assert stream.tokens[cursor.index].exact == "RIGHTSHIFTEQUAL"
+    cursor.bump(stream)
+    assert stream.spelling(cursor.index)? == "2"
+    cursor.bump(stream)
+    assert stream.tokens[cursor.index].kind == "NEWLINE"
+    cursor.bump(stream)
+    cursor.bump(stream)
+    assert cursor.index + 1 == stream.tokens.len()
+}
+
+test "token normalization" {
+    assert identifier_nfkc("é")? == "é"
+    assert identifier_nfkc("ﬀ_K_Ａ")? == "ff_K_A"
+    assert identifier_nfkc("각")? == "각"
+    assert identifier_nfkc("a\u{315}\u{300}")? == "à\u{315}"
+}
+
+test "token physical ranges and identifier identity" {
+    let s = scan(source_text("é = é\r\n")?)?
+    assert s.tokens.len() == 5
+    assert s.spelling(0)? != s.spelling(2)?
+    assert s.identity(0)? == s.identity(2)?
+    assert s.record(0)?.end_column == 2 && s.tokens[0].end == 3
+    assert s.spelling(3)? == "\r\n"
+    assert s.record(3)?.end_column == 8
+    assert s.source.at_normalized(s.tokens[3].end)?.line == 2
+    let invalid: Option<str> = try s.identity(1)
+    assert invalid is .None
+}
+
+test "token progress and reset" {
+    for _ in 0..8 {
+        assert (try scan(source_text("a🌊")?)) is .Err(.InvalidCharacter)
+        assert (try scan(source_text("́x")?)) is .Err(.InvalidCharacter)
+        assert (try scan(source_text("x = \\")?)) is .Err(.Layout)
+        let s = scan(source_text(" # no code")?)?
+        assert s.cursor().index == 2
+    }
+    let s = scan(source_text("a+".repeat(512))?)?
+    assert s.tokens.len() == 1026
+    for i in 0..1024 { assert s.tokens[i].end == i+1 && s.tokens[i].start == i }
+}
+
+test "token Kelvin sign retains bytes independently of binding identity" {
+    let stream = scan(source_bytes(std.bytes.of_str("K=1"))?)?
+    let i = stream.cursor().index
+    let t = stream.tokens[i]
+    let span = stream.source.span(t.start, t.end)?
+    assert stream.spelling(i)? == "K" && stream.identity(i)? == "K"
+    assert span.start.original == 0 && span.end.original == 3
+    assert span.end.utf8_column == 3 && stream.record(i)?.end_column == 1
+}

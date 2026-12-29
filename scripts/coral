@@ -197,6 +197,19 @@ def native_ast():
     return report
 
 
+def token_inventory(native, mutate=False):
+    args = [] if native else ["--vm"]
+    if mutate:
+        args.append("--mutate")
+    report = json.loads(output(sys.executable, "-I", "tests/tokens.py", *args, timeout=420))
+    expected = ({"caught": "shift records[2].exact_type"} if mutate else
+                dict(total=107, matched=91, records=649, unsupported=13,
+                     skipped=3, different=0, untested=0))
+    if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
+        raise ValueError(f"incomplete tokenizer verification: {report}")
+    return report
+
+
 def steps(command):
     if command != "docs":
         yield "toolchain", lambda: tools(command != "check")
@@ -209,6 +222,8 @@ def steps(command):
         yield "blood-check", lambda: output(BLOOD, "check")
         yield "authored-vm", lambda: authored("vm")
         yield "source-maps-v1", lambda: source_maps(command == "verify")
+        yield "tokens-v1", lambda: token_inventory(command == "verify")
+        yield "token-mutation", lambda: token_inventory(command == "verify", mutate=True)
     if command == "verify":
         yield "authored-native", lambda: authored("native")
         yield "native-ast-model", native_ast
