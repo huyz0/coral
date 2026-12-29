@@ -1,18 +1,31 @@
 namespace coral
 
-fn parameter(mut p: Parser) -> coral.ast.Arg fails { EvalError } {
+@derive(Copy, Eq)
+enum SignatureKind { Lambda, Function }
+
+fn parameter(mut p: Parser, depth: u64, kind: SignatureKind, variadic: bool)
+    -> coral.ast.Arg fails { EvalError } {
     let start = p.start()
     let arg = p.identifier()?
+    let annotation: Option<coral.ast.ExprId> = .None
+    if kind == .Function && p.at("COLON") {
+        p.advance()?
+        if variadic && p.at("STAR") {
+            annotation = .Some(starred(mut p, depth, true)?)
+        } else {
+            annotation = .Some(eval_expression(mut p, depth)?)
+        }
+    }
     let span = p.location(start)
-    coral.ast.Arg { arg: move arg, span }
+    coral.ast.Arg { arg: move arg, annotation, span }
 }
 
-fn lambda_expression(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
-    p.advance()?
+fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.ArgumentsId fails { EvalError } {
+    let end = if kind == .Lambda { "COLON" } else { "RPAR" }
     let signature = coral.ast.Arguments {}
     let keyword_only = false
     let bare_star = false
-    while !p.at("COLON") {
+    while !p.at(end) {
         if p.at("SLASH") {
             if keyword_only || signature.args.is_empty() || !signature.posonlyargs.is_empty() {
                 fail .Unsupported
@@ -21,7 +34,7 @@ fn lambda_expression(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId
             p.advance()?
         } else if p.at("DOUBLESTAR") {
             p.advance()?
-            signature.kwarg = .Some(parameter(mut p)?)
+            signature.kwarg = .Some(parameter(mut p, depth, kind, false)?)
             if p.at("COMMA") { p.advance()? }
             break
         } else if p.at("STAR") {
@@ -29,9 +42,9 @@ fn lambda_expression(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId
             keyword_only = true
             p.advance()?
             bare_star = p.at("COMMA")
-            if !bare_star { signature.vararg = .Some(parameter(mut p)?) }
+            if !bare_star { signature.vararg = .Some(parameter(mut p, depth, kind, true)?) }
         } else {
-            let arg = parameter(mut p)?
+            let arg = parameter(mut p, depth, kind, false)?
             let default_value: Option<coral.ast.ExprId> = .None
             if p.at("EQUAL") {
                 p.advance()?
@@ -53,8 +66,13 @@ fn lambda_expression(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId
         p.advance()?
     }
     if bare_star && signature.kwonlyargs.is_empty() { fail .Unsupported }
-    p.expect("COLON")?
-    let args = p.arena.signature(move signature)
+    p.expect(end)?
+    p.arena.signature(move signature)
+}
+
+fn lambda_expression(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
+    p.advance()?
+    let args = parameters(mut p, depth, .Lambda)?
     let body = eval_expression(mut p, depth)?
     let span = p.location(start)
     p.arena.expr(.Lambda { args, body }, span)

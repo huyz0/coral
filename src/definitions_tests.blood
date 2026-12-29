@@ -1,0 +1,26 @@
+namespace coral
+
+test "definition headers preserve parse and context boundaries" {
+    let text = "@d\nasync def f[T](x: T, /, *, flag=True) -> T:\n return await g(x)"
+    let tree = parse_input(source_text(text)?, .Single)?
+    assert tree.valid_context()
+    let .Interactive(body) = tree.root else { assert false; return }
+    let .Some(stmt) = tree.arena.statement(body[0]) else { assert false; return }
+    assert stmt.span.lineno == 2 && stmt.span.end_lineno is .Some(3)
+    for bad in ["def f(x=1, y): pass", "class C[*T: A]: pass", "@d\nx=1"] {
+        assert (try parse_input(source_text(bad)?, .Exec)) is .Err(.Unsupported)
+    }
+    assert (try execute("print(1)\ndef f(): pass")) is .Err(.Unsupported)
+}
+
+test "nested scopes isolate flow and permit later nonlocal bindings" {
+    let text = "def outer():\n def inner(): nonlocal x\n x=1"
+    let tree = parse_input(source_text(text)?, .Exec)?
+    assert tree.valid_context()
+    for bad in ["while x:\n def f(): break", "def f(x, /, x): pass",
+        "async def f():\n return 1\n yield x", "def f(): nonlocal x",
+        "class C[T,T]: pass", "type A = (x:=int)"] {
+        let invalid = parse_input(source_text(bad)?, .Exec)?
+        assert !invalid.valid_context()
+    }
+}

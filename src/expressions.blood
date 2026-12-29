@@ -200,8 +200,9 @@ fn Parser.name_followed(mut p: Parser, exact: str) -> bool fails { EvalError } {
     p.stream.tokens[next.index].exact == exact
 }
 
-fn trailer_call(mut p: Parser, depth: u64, start: Mark, func: coral.ast.ExprId)
-    -> coral.ast.ExprId fails { EvalError } {
+struct CallArguments { args: Vec<coral.ast.ExprId> = [], keywords: Vec<coral.ast.Keyword> = [] }
+
+fn call_arguments(mut p: Parser, depth: u64, allow_generator: bool) -> CallArguments fails { EvalError } {
     let opening = p.start()
     p.advance()?
     let args: Vec<coral.ast.ExprId> = []
@@ -227,10 +228,9 @@ fn trailer_call(mut p: Parser, depth: u64, start: Mark, func: coral.ast.ExprId)
         } else {
             if !keywords.is_empty() { fail .Unsupported }
             let item = named_expression(mut p, depth)?
-            if args.is_empty() && p.for_clause() {
+            if allow_generator && args.is_empty() && p.for_clause() {
                 args.push(sequence_comp(mut p, depth, opening, item, true)?)
-                let span = p.location(start)
-                return p.arena.expr(.Call { func, args: move args, keywords: [] }, span)
+                return CallArguments { args: move args }
             }
             args.push(item)
         }
@@ -238,8 +238,14 @@ fn trailer_call(mut p: Parser, depth: u64, start: Mark, func: coral.ast.ExprId)
         p.advance()?
     }
     p.expect("RPAR")?
+    CallArguments { args: move args, keywords: move keywords }
+}
+
+fn trailer_call(mut p: Parser, depth: u64, start: Mark, func: coral.ast.ExprId)
+    -> coral.ast.ExprId fails { EvalError } {
+    let parts = call_arguments(mut p, depth, true)?
     let span = p.location(start)
-    p.arena.expr(.Call { func, args: move args, keywords: move keywords }, span)
+    p.arena.expr(.Call { func, args: move parts.args, keywords: move parts.keywords }, span)
 }
 
 fn slice_bound(mut p: Parser, depth: u64) -> Option<coral.ast.ExprId> fails { EvalError } {
@@ -321,13 +327,18 @@ namespace coral.ast
 pub fn Arena.valid_call_keywords(arena: Arena) -> bool {
     for located in arena.expressions {
         if located.node is .Call { func: _, args: _, keywords } {
-            let seen = Set.new<str>()
-            for keyword in keywords {
-                if keyword.arg is .Some(name) {
-                    if name == "__debug__" || seen.contains(name) { return false }
-                    seen.insert(name.clone())
-                }
-            }
+            if !valid_keywords(keywords) { return false }
+        }
+    }
+    true
+}
+
+fn valid_keywords(keywords: Vec<Keyword>) -> bool {
+    let seen = Set.new<str>()
+    for keyword in keywords {
+        if keyword.arg is .Some(name) {
+            if name == "__debug__" || seen.contains(name) { return false }
+            seen.insert(name.clone())
         }
     }
     true

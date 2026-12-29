@@ -5,7 +5,7 @@ namespace coral.ast
 // does not consume the host stack during validation.
 @derive(Copy)
 struct Scope {
-    yields: bool = false, awaits: bool = false, iterable: bool = false,
+    lambda_body: bool = false, yields: bool = false, awaits: bool = false, iterable: bool = false,
     target: bool = false, binding: Option<u64> = .None
 }
 
@@ -33,25 +33,26 @@ fn Checks.bound(c: Checks, scope: Scope, name: str) -> bool {
     false
 }
 
-fn add_parameter(mut names: Set<str>, arg: Arg) -> bool {
-    if arg.arg == "__debug__" || names.contains(arg.arg) { return false }
-    names.insert(arg.arg.clone())
+fn add_parameter(mut names: Set<str>, arg: Arg, context: Symbols) -> bool {
+    let key = context.key(arg.arg)
+    if arg.arg == "__debug__" || names.contains(key) { return false }
+    names.insert(move key)
     true
 }
 
-fn valid_parameters(args: Arguments) -> bool {
+fn valid_parameters(args: Arguments, context: Symbols) -> bool {
     let names = Set.new<str>()
-    for arg in args.posonlyargs { if !add_parameter(mut names, arg) { return false } }
-    for arg in args.args { if !add_parameter(mut names, arg) { return false } }
-    if args.vararg is .Some(arg) && !add_parameter(mut names, arg) { return false }
-    for arg in args.kwonlyargs { if !add_parameter(mut names, arg) { return false } }
-    if args.kwarg is .Some(arg) && !add_parameter(mut names, arg) { return false }
+    for arg in args.posonlyargs { if !add_parameter(mut names, arg, context) { return false } }
+    for arg in args.args { if !add_parameter(mut names, arg, context) { return false } }
+    if args.vararg is .Some(arg) && !add_parameter(mut names, arg, context) { return false }
+    for arg in args.kwonlyargs { if !add_parameter(mut names, arg, context) { return false } }
+    if args.kwarg is .Some(arg) && !add_parameter(mut names, arg, context) { return false }
     true
 }
 
 // Only direct binding names participate in walrus conflicts. An attribute
 // receiver or subscript index is evaluated, not bound by the for clause.
-fn Arena.collect_target(a: Arena, root: ExprId, mut names: Set<str>) -> bool {
+fn Arena.collect_target(a: Arena, root: ExprId, prefix: str, mut names: Set<str>) -> bool {
     if a.expressions[root.index].node is .Starred { .. } { return false }
     let pending: Vec<ExprId> = [root]
     while !pending.is_empty() {
@@ -59,7 +60,7 @@ fn Arena.collect_target(a: Arena, root: ExprId, mut names: Set<str>) -> bool {
         match a.expressions[id.index].node {
             .Name { id: name, .. } => {
                 if name == "__debug__" { return false }
-                names.insert(name.clone())
+                names.insert(private_key(prefix, name))
             }
             .Attribute { attr, .. } => { if attr == "__debug__" { return false } }
             .Subscript { .. } => {}
@@ -81,15 +82,15 @@ fn Arena.collect_target(a: Arena, root: ExprId, mut names: Set<str>) -> bool {
 }
 
 fn Checks.comprehension(mut c: Checks, arena: Arena, scope: Scope, generators: Vec<Comprehension>,
-    elt: ExprId, key: Option<ExprId>, generator: bool) -> bool {
+    elt: ExprId, key: Option<ExprId>, generator: bool, prefix: str) -> bool {
     let names = Set.new<str>()
     for clause in generators {
-        if !arena.collect_target(clause.target, mut names) { return false }
+        if !arena.collect_target(clause.target, prefix, mut names) { return false }
         if clause.is_async != 0 && !generator && !scope.awaits { return false }
     }
     let index = c.bindings.len()
     c.bindings.push(Binding { names: move names, parent: scope.binding })
-    let inner = Scope { binding: .Some(index), awaits: generator || scope.awaits, iterable: scope.iterable }
+    let inner = Scope { lambda_body: scope.lambda_body, binding: .Some(index), awaits: generator || scope.awaits, iterable: scope.iterable }
     c.push(elt, inner)
     c.optional(key, inner)
     for i in 0..generators.len() {
@@ -107,13 +108,13 @@ fn Checks.comprehension(mut c: Checks, arena: Arena, scope: Scope, generators: V
 }
 
 pub fn Arena.valid_eval_context(a: Arena, root: ExprId) -> bool {
-    let names = Set.new<str>()
+    let names = symbols(.Eval)
     a.check_expression(root, mut names, false)
 }
 
-fn Arena.check_expression(a: Arena, root: ExprId, mut names: Set<str>, track: bool) -> bool {
+fn Arena.check_expression(a: Arena, root: ExprId, mut names: Symbols, track: bool) -> bool {
     let c = Checks {}
-    c.push(root, Scope {})
+    c.push(root, Scope { yields: names.function(), awaits: names.kind == .Coroutine || names.local_annotation })
     while !c.pending.is_empty() {
         let visit = c.pending.pop() catch { NotFound => return false }
         let scope = visit.scope
@@ -125,42 +126,57 @@ fn Arena.check_expression(a: Arena, root: ExprId, mut names: Set<str>, track: bo
                 c.optional(format_spec, scope)
             }
             .Lambda { args, body } => {
+                if names.class_annotation { return false }
                 let signature = a.arguments[args.index]
-                if !valid_parameters(signature) { return false }
+                if !valid_parameters(signature, names) { return false }
                 for value in signature.defaults { c.push(value, scope) }
                 for value in signature.kw_defaults { c.optional(value, scope) }
-                c.push(body, Scope { yields: true, iterable: scope.iterable })
+                c.push(body, Scope { lambda_body: true, yields: true, iterable: scope.iterable })
             }
             .NamedExpr { target, value } => {
                 if scope.iterable || scope.target { return false }
                 let .Name { id, .. } = a.expressions[target.index].node else { return false }
-                if id == "__debug__" || c.bound(scope, id) { return false }
-                if track && !scope.yields && scope.binding.is_none() { names.insert(id.clone()) }
+                if id == "__debug__" || c.bound(scope, names.key(id)) { return false }
+                if !scope.lambda_body {
+                    if names.kind == .Annotation || (names.kind == .Class && scope.binding.is_some()) {
+                        return false
+                    }
+                    if track {
+                        // Comprehension assignments bind in the enclosing function.
+                        // At module level they imply global scope without making
+                        // a subsequent global directive a late declaration.
+                        if scope.binding.is_none() || names.function() { names.bind(id) }
+                        else { let key = names.key(id); names.locals.insert(move key) }
+                    }
+                }
                 c.push(value, scope)
             }
             .Yield(value) => {
                 if !scope.yields { return false }
+                if !scope.lambda_body { names.generator = true }
                 if value is .Some(item) && a.expressions[item.index].node is .Starred { .. } { return false }
                 c.optional(value, scope)
             }
             .YieldFrom(value) => {
-                if !scope.yields { return false }
+                if !scope.yields || (scope.awaits && !names.local_annotation) { return false }
+                if !scope.lambda_body { names.generator = true }
                 c.push(value, scope)
             }
             .Await(value) => {
-                if !scope.awaits { return false }
+                if !scope.awaits && !names.local_annotation { return false }
                 c.push(value, scope)
             }
             .ListComp { elt, generators } | .SetComp { elt, generators } => {
-                if !c.comprehension(a, scope, generators, elt, .None, false) { return false }
+                if names.class_annotation || !c.comprehension(a, scope, generators, elt, .None, false, names.private_prefix) { return false }
             }
             .GeneratorExp { elt, generators } => {
-                if !c.comprehension(a, scope, generators, elt, .None, true) { return false }
+                if names.class_annotation || !c.comprehension(a, scope, generators, elt, .None, true, names.private_prefix) { return false }
             }
             .DictComp { key, value, generators } => {
-                if !c.comprehension(a, scope, generators, value, .Some(key), false) { return false }
+                if names.class_annotation || !c.comprehension(a, scope, generators, value, .Some(key), false, names.private_prefix) { return false }
             }
             .Call { func, args, keywords } => {
+                if names.kind != .Eval && !names.local_annotation && !valid_keywords(keywords) { return false }
                 c.push(func, scope)
                 for item in args { c.push(item, scope) }
                 for kw in keywords { c.push(kw.value, scope) }
@@ -199,7 +215,10 @@ fn Arena.check_expression(a: Arena, root: ExprId, mut names: Set<str>, track: bo
             }
             .Name { id, ctx } => {
                 if ctx != .Load && id == "__debug__" { return false }
-                if track && !scope.yields && scope.binding.is_none() { names.insert(id.clone()) }
+                if track && !scope.lambda_body && scope.binding.is_none() {
+                    if ctx == .Load { let key = names.key(id); names.seen.insert(move key) }
+                    else { names.bind(id) }
+                }
             }
             .Constant { .. } => {}
         }
@@ -207,31 +226,30 @@ fn Arena.check_expression(a: Arena, root: ExprId, mut names: Set<str>, track: bo
     true
 }
 
-// Module-level checks only, after successful parsing. Names used by a
-// lambda body or comprehension-local scope do not precede a module global.
-fn Arena.check_value(a: Arena, id: ExprId, mut names: Set<str>) -> bool {
+// Classify a statement value after parsing. An uncontained star is invalid here.
+fn Arena.check_value(a: Arena, id: ExprId, mut names: Symbols) -> bool {
     if a.expressions[id.index].node is .Starred { .. } { return false }
     a.check_expression(id, mut names, true)
 }
 
 pub fn Arena.valid_statements(a: Arena, body: Vec<StmtId>) -> bool {
-    let names = Set.new<str>()
-    a.check_suite(body, mut names, Flow {})
+    let names = symbols(.Module)
+    a.check_suite(body, mut names, Flow {}) && names.required.is_empty()
 }
 
 // Static compiler blocks are separate from indentation and AST depth.
 @derive(Copy)
-struct Flow { blocks: u64 = 0, in_loop: bool = false }
+struct Flow { blocks: u64 = 0, in_loop: bool = false, star_handler: bool = false }
 
 fn Flow.nested(flow: Flow, count: u64) -> Flow {
-    Flow { blocks: flow.blocks+count, in_loop: flow.in_loop }
+    Flow { blocks: flow.blocks+count, in_loop: flow.in_loop, star_handler: flow.star_handler }
 }
 
 fn Flow.loop_body(flow: Flow) -> Flow {
-    Flow { blocks: flow.blocks+1, in_loop: true }
+    Flow { blocks: flow.blocks+1, in_loop: true, star_handler: flow.star_handler }
 }
 
-fn Arena.check_suite(a: Arena, body: Vec<StmtId>, mut names: Set<str>, flow: Flow) -> bool {
+fn Arena.check_suite(a: Arena, body: Vec<StmtId>, mut names: Symbols, flow: Flow) -> bool {
     if flow.blocks > 21 { return false }
     for stmt in body {
         match a.statements[stmt.index].node {
@@ -243,9 +261,28 @@ fn Arena.check_suite(a: Arena, body: Vec<StmtId>, mut names: Set<str>, flow: Flo
                 match a.simple[index] {
                     .Pass => {}
                     .Break | .Continue => { if !flow.in_loop { return false } }
-                    .Nonlocal(_) | .Return(_) => return false,
+                    .Return(value) => {
+                        if !names.function() || flow.star_handler { return false }
+                        if value is .Some(id) {
+                            names.returns_value = true
+                            if !a.check_value(id, mut names) { return false }
+                        }
+                    }
+                    .Nonlocal(ids) => {
+                        if names.kind == .Module { return false }
+                        for raw in ids {
+                            let id = names.key(raw)
+                            if names.seen.contains(id) || names.globals.contains(id) { return false }
+                            names.nonlocals.insert(id.clone())
+                            names.required.push(id.clone())
+                        }
+                    }
                     .Global(ids) => {
-                        for id in ids { if names.contains(id) { return false } }
+                        for raw in ids {
+                            let id = names.key(raw)
+                            if names.seen.contains(id) || names.nonlocals.contains(id) { return false }
+                            names.globals.insert(id.clone())
+                        }
                     }
                     .Delete(targets) => {
                         for item in targets { if !a.check_value(item, mut names) { return false } }
@@ -260,21 +297,30 @@ fn Arena.check_suite(a: Arena, body: Vec<StmtId>, mut names: Set<str>, flow: Flo
                     }
                     .Assign { targets, value, .. } => {
                         for target in targets {
-                            if !a.collect_target(target, mut names) || !a.check_value(target, mut names) {
+                            if !a.collect_target(target, names.private_prefix, mut names.seen) || !a.check_value(target, mut names) {
                                 return false
                             }
                         }
                         if !a.check_value(value, mut names) { return false }
                     }
                     .AnnAssign { target, annotation, value, simple } => {
+                        if simple != 0 && names.kind != .Module &&
+                            a.expressions[target.index].node is .Name { id, .. } {
+                            let key = names.key(id)
+                            if names.globals.contains(key) || names.nonlocals.contains(key) { return false }
+                        }
                         // An uninitialized grouped name is neither bound nor read.
                         // Target legality and annotation uses still matter.
                         if simple == 0 && value.is_none() && a.expressions[target.index].node is .Name { .. } {
                             if !a.check_expression(target, mut names, false) { return false }
-                        } else if !a.collect_target(target, mut names) || !a.check_value(target, mut names) {
+                        } else if !a.collect_target(target, names.private_prefix, mut names.seen) || !a.check_value(target, mut names) {
                             return false
                         }
+                        // Function-local annotations are visited for symbols
+                        // but do not emit code for calls or awaits.
+                        names.local_annotation = names.function()
                         if !a.check_value(annotation, mut names) { return false }
+                        names.local_annotation = false
                         if value is .Some(v) && !a.check_value(v, mut names) { return false }
                     }
                     .AugAssign { target, value, .. } => {
@@ -289,26 +335,29 @@ fn Arena.check_suite(a: Arena, body: Vec<StmtId>, mut names: Set<str>, flow: Flo
 
 // A loop's else suite inherits the enclosing jump context. A starred
 // handler blocks jumps across its boundary but may contain its own loops.
-fn Arena.check_compound(a: Arena, index: u64, mut names: Set<str>, flow: Flow) -> bool {
+fn Arena.check_compound(a: Arena, index: u64, mut names: Symbols, flow: Flow) -> bool {
     let node = a.compounds[index]
     match node {
+        .TypeAlias { .. } | .FunctionDef { .. } | .AsyncFunctionDef { .. } | .ClassDef { .. } =>
+            a.check_definition(node, mut names),
         .If { .. } => a.check_branches(index, mut names, flow),
         .While { r#test: condition, body, orelse } => {
             a.check_value(condition, mut names) &&
                 a.check_suite(body, mut names, flow.loop_body()) &&
                 a.check_suite(orelse, mut names, flow)
         }
-        .For { target, iter, body, orelse, .. } => {
-            a.collect_target(target, mut names) && a.check_value(target, mut names) &&
+        .For { target, iter, body, orelse, .. } | .AsyncFor { target, iter, body, orelse, .. } => {
+            if node is .AsyncFor { .. } && names.kind != .Coroutine { return false }
+            a.collect_target(target, names.private_prefix, mut names.seen) && a.check_value(target, mut names) &&
                 a.check_value(iter, mut names) && a.check_suite(body, mut names, flow.loop_body()) &&
                 a.check_suite(orelse, mut names, flow)
         }
-        .AsyncFor { .. } | .AsyncWith { .. } => false,
-        .With { items, body, .. } => {
+        .With { items, body, .. } | .AsyncWith { items, body, .. } => {
+            if node is .AsyncWith { .. } && names.kind != .Coroutine { return false }
             for item in items {
                 if !a.check_value(item.context_expr, mut names) { return false }
                 if item.optional_vars is .Some(target) {
-                    if !a.collect_target(target, mut names) || !a.check_value(target, mut names) {
+                    if !a.collect_target(target, names.private_prefix, mut names.seen) || !a.check_value(target, mut names) {
                         return false
                     }
                 }
@@ -322,7 +371,7 @@ fn Arena.check_compound(a: Arena, index: u64, mut names: Set<str>, flow: Flow) -
             if !a.check_suite(body, mut names, protected) ||
                 !a.check_suite(orelse, mut names, outer) { return false }
             let caught = outer.nested(2)
-            if node is .TryStar { .. } { caught.in_loop = false }
+            if node is .TryStar { .. } { caught.in_loop = false; caught.star_handler = true }
             for i in 0..handlers.len() {
                 let handler = handlers[i]
                 if handler.r#type is .Some(exception) {
@@ -330,7 +379,7 @@ fn Arena.check_compound(a: Arena, index: u64, mut names: Set<str>, flow: Flow) -
                 } else if i+1 != handlers.len() { return false }
                 if handler.name is .Some(name) {
                     if name == "__debug__" { return false }
-                    names.insert(name.clone())
+                    names.bind(name)
                 }
                 if !a.check_suite(handler.body, mut names, caught) {
                     return false
@@ -342,7 +391,7 @@ fn Arena.check_compound(a: Arena, index: u64, mut names: Set<str>, flow: Flow) -
 }
 
 // Mirror the parser's iterative elif construction during validation.
-fn Arena.check_branches(a: Arena, index: u64, mut names: Set<str>, flow: Flow) -> bool {
+fn Arena.check_branches(a: Arena, index: u64, mut names: Symbols, flow: Flow) -> bool {
     let current = index
     loop {
         let .If { r#test: condition, body, orelse } = a.compounds[current] else { return false }

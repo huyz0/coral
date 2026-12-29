@@ -1,0 +1,155 @@
+namespace coral.ast
+
+@derive(Copy, Eq)
+enum BlockKind { Eval, Module, Function, Coroutine, Class, Annotation }
+
+// A nested nonlocal can refer to a later assignment. Propagate unresolved
+// names only after the entire enclosing suite has been visited.
+struct Symbols {
+    kind: BlockKind, private_prefix: str = "",
+    class_annotation: bool = false, local_annotation: bool = false,
+    seen: Set<str>, locals: Set<str>, globals: Set<str>, nonlocals: Set<str>,
+    required: Vec<str> = [], generator: bool = false, returns_value: bool = false
+}
+
+fn symbols(kind: BlockKind) -> Symbols {
+    Symbols { kind, seen: Set.new<str>(), locals: Set.new<str>(),
+        globals: Set.new<str>(), nonlocals: Set.new<str>() }
+}
+
+fn Symbols.function(s: Symbols) -> bool { s.kind == .Function || s.kind == .Coroutine }
+
+// Keep source identifiers unchanged in the AST. Only symbol-table keys
+// use the closest class name, with leading underscores stripped.
+fn class_prefix(name: str) -> str {
+    let i: u64 = 0
+    while i < name.len() && name.byte(i) == 95 { i += 1 }
+    if i == name.len() { return "" }
+    let prefix = "_"
+    prefix.push(name[i..])
+    prefix
+}
+
+fn Symbols.key(s: Symbols, id: str) -> str {
+    private_key(s.private_prefix, id)
+}
+
+fn private_key(prefix: str, id: str) -> str {
+    if prefix.is_empty() || !id.starts_with("__") || id.ends_with("__") { return id.clone() }
+    let name = prefix.clone()
+    name.push(id)
+    name
+}
+
+fn Symbols.bind(mut s: Symbols, id: str) {
+    let name = s.key(id)
+    s.seen.insert(name.clone())
+    let _ = s.locals.insert(name.clone())
+}
+
+fn Symbols.finish(s: Symbols, mut outer: Symbols, types: Set<str>) -> bool {
+    if s.kind == .Coroutine && s.generator && s.returns_value { return false }
+    for id in s.required {
+        if s.function() && !s.nonlocals.contains(id) {
+            if s.globals.contains(id) { return false }
+            if s.locals.contains(id) { continue }
+        }
+        // Nested scopes may close over either implicit class cell in 3.12.
+        // A directive in the class suite itself still needs an outer binding.
+        if s.kind == .Class && (id == "__class__" || id == "__classdict__") &&
+            !s.nonlocals.contains(id) { continue }
+        if types.contains(id) { return false }
+        outer.required.push(id.clone())
+    }
+    true
+}
+
+fn Arena.check_types(a: Arena, params: Vec<LocatedParameter>, mut types: Set<str>, mut annotation: Symbols) -> bool {
+    for param in params {
+        match param.node {
+            .TypeVar { name, bound } => {
+                let key = annotation.key(name)
+                if name == "__debug__" || types.contains(key) { return false }
+                types.insert(move key)
+                if bound is .Some(value) && !a.check_value(value, mut annotation) { return false }
+            }
+            .ParamSpec(name) | .TypeVarTuple(name) => {
+                let key = annotation.key(name)
+                if name == "__debug__" || types.contains(key) { return false }
+                types.insert(move key)
+            }
+        }
+    }
+    true
+}
+
+fn Arena.formal(a: Arena, arg: Arg, mut child: Symbols, mut annotations: Symbols) -> bool {
+    let key = child.key(arg.arg)
+    if arg.arg == "__debug__" || child.locals.contains(key) { return false }
+    child.bind(arg.arg)
+    if arg.annotation is .Some(id) && !a.check_expression(id, mut annotations, true) { return false }
+    true
+}
+
+fn Arena.check_formals(a: Arena, signature: Arguments, returns: Option<ExprId>,
+    mut child: Symbols, mut annotations: Symbols) -> bool {
+    for arg in signature.posonlyargs { if !a.formal(arg, mut child, mut annotations) { return false } }
+    for arg in signature.args { if !a.formal(arg, mut child, mut annotations) { return false } }
+    if signature.vararg is .Some(arg) && !a.formal(arg, mut child, mut annotations) { return false }
+    for arg in signature.kwonlyargs { if !a.formal(arg, mut child, mut annotations) { return false } }
+    if signature.kwarg is .Some(arg) && !a.formal(arg, mut child, mut annotations) { return false }
+    if returns is .Some(id) && !a.check_value(id, mut annotations) { return false }
+    true
+}
+
+fn Arena.check_bases(a: Arena, bases: Vec<ExprId>, keywords: Vec<Keyword>, mut context: Symbols) -> bool {
+    if !valid_keywords(keywords) { return false }
+    for base in bases { if !a.check_expression(base, mut context, true) { return false } }
+    for kw in keywords {
+        if !a.check_value(kw.value, mut context) { return false }
+    }
+    true
+}
+
+fn Arena.check_definition(a: Arena, node: Compound, mut outer: Symbols) -> bool {
+    let types = Set.new<str>()
+    let annotation = symbols(.Annotation)
+    annotation.class_annotation = outer.kind == .Class
+    annotation.private_prefix = outer.private_prefix.clone()
+    match node {
+        .TypeAlias { name, type_params, value } => {
+            a.check_value(name, mut outer) && a.check_types(type_params, mut types, mut annotation) &&
+                a.check_value(value, mut annotation)
+        }
+        .FunctionDef { name, args, body, decorator_list, returns, type_params, .. } |
+        .AsyncFunctionDef { name, args, body, decorator_list, returns, type_params, .. } => {
+            if name == "__debug__" || !a.check_types(type_params, mut types, mut annotation) { return false }
+            outer.bind(name)
+            for d in decorator_list { if !a.check_value(d, mut outer) { return false } }
+            let child = symbols(if node is .AsyncFunctionDef { .. } { .Coroutine } else { .Function })
+            child.private_prefix = outer.private_prefix.clone()
+            let signature = a.arguments[args.index]
+            for value in signature.defaults { if !a.check_value(value, mut outer) { return false } }
+            for item in signature.kw_defaults {
+                if item is .Some(value) && !a.check_value(value, mut outer) { return false }
+            }
+            if type_params.is_empty() {
+                if !a.check_formals(signature, returns, mut child, mut outer) { return false }
+            } else if !a.check_formals(signature, returns, mut child, mut annotation) { return false }
+            a.check_suite(body, mut child, Flow {}) && child.finish(mut outer, types)
+        }
+        .ClassDef { name, bases, keywords, body, decorator_list, type_params } => {
+            annotation.private_prefix = class_prefix(name)
+            if name == "__debug__" || !a.check_types(type_params, mut types, mut annotation) { return false }
+            outer.bind(name)
+            for d in decorator_list { if !a.check_value(d, mut outer) { return false } }
+            if type_params.is_empty() {
+                if !a.check_bases(bases, keywords, mut outer) { return false }
+            } else if !a.check_bases(bases, keywords, mut annotation) { return false }
+            let child = symbols(.Class)
+            child.private_prefix = class_prefix(name)
+            a.check_suite(body, mut child, Flow {}) && child.finish(mut outer, types)
+        }
+        _ => false
+    }
+}

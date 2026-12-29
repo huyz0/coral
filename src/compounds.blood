@@ -1,9 +1,14 @@
 namespace coral.ast
 
 pub fn Arena.compound(mut a: Arena, move node: Compound, span: Span) -> StmtId {
+    let stmt = a.compound_node(move node)
+    a.stmt(stmt, span)
+}
+
+pub fn Arena.compound_node(mut a: Arena, move node: Compound) -> Stmt {
     let index = a.compounds.len()
     a.compounds.push(move node)
-    a.stmt(.Compound(index), span)
+    .Compound(index)
 }
 
 namespace coral
@@ -41,7 +46,8 @@ fn simple_line(mut p: Parser, mut body: Vec<coral.ast.StmtId>, interactive: bool
 }
 
 fn statement(mut p: Parser, mut body: Vec<coral.ast.StmtId>, nesting: Nesting) fails { EvalError } {
-    if p.at_word("if") || p.at_word("for") || p.at_word("while") ||
+    if p.at("AT") || p.at_word("def") || p.at_word("class") ||
+        p.at_word("if") || p.at_word("for") || p.at_word("while") ||
         p.at_word("try") || p.at_word("with") || p.at_word("async") {
         body.push(compound_statement(mut p, nesting)?)
     } else {
@@ -81,9 +87,19 @@ fn else_suite(mut p: Parser, nesting: Nesting) -> Vec<coral.ast.StmtId> fails { 
 
 fn compound_statement(mut p: Parser, nesting: Nesting) -> coral.ast.StmtId fails { EvalError } {
     if nesting.depth >= 100 { fail .Limit }
+    let decorators: Vec<coral.ast.ExprId> = []
+    while p.at("AT") {
+        p.advance()?
+        decorators.push(named_expression(mut p, 0)?)
+        p.expect("NEWLINE")?
+    }
     let start = p.start()
     let asynchronous = p.at_word("async")
     if asynchronous { p.advance()? }
+    if p.at_word("def") || (!asynchronous && p.at_word("class")) {
+        return definition(mut p, nesting, start, asynchronous, move decorators)?
+    }
+    if !decorators.is_empty() { fail .Unsupported }
     if p.at_word("with") { return with_statement(mut p, nesting, start, asynchronous)? }
     if p.at_word("for") {
         p.advance()?

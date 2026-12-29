@@ -8,6 +8,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from statements.sources import PAIRED
 from compound_cases import inventory as compounds
+from definition_cases import inventory as definitions
 from test_parser import ROOT, FAILURE, build_adapter, run, expand, compare, oracle
 from test_eval_vm import run_vm
 
@@ -52,8 +53,10 @@ def inventory():
     yield "exec", "x = 1\n" * 100 + "del x\n", False
     yield "exec", "pass;" * 140 + "a =\n", False
     yield "exec", "if x: pass", False
-    for text in ("def f(): pass", "import x", "type A = int", "match x:\n case _: pass"):
-        yield "exec", text, True
+    yield "exec", "def f(): pass", False
+    yield "exec", "import x", True
+    yield "exec", "type A = int", False
+    yield "exec", "match x:\n case _: pass", True
     # Preserve previous IDs. Vary the grouped primary independently of its
     # trailers and contrast a group enclosing the complete target.
     for mode in ("exec", "single"):
@@ -147,6 +150,25 @@ def check(stage, adapter, cases, groups):
                 (node["fields"], "finalbody", []),
             ))
             counts["controls"] += 4
+        if key == "stmt-decorated-single":
+            definition = actual["fields"]["body"][0]
+            fields = definition["fields"]
+            arg = fields["args"]["fields"]["posonlyargs"][0]
+            reject_changes(key, ref["ast"]["tree"], actual, (
+                (definition["attributes"], "lineno", 1),
+                (fields, "decorator_list", []),
+                (arg["fields"], "annotation", None),
+                (arg["attributes"], "end_col_offset", 1),
+                (fields["type_params"][0]["fields"], "name", "Other"),
+                (fields, "returns", None),
+            ))
+            counts["controls"] += 6
+        if key == "stmt-alias-pair-exec":
+            name = actual["fields"]["body"][0]["fields"]["name"]
+            reject_changes(key, ref["ast"]["tree"], actual, (
+                (name["fields"]["ctx"], "node", "Load"),
+            ))
+            counts["controls"] += 1
     return counts
 
 
@@ -155,7 +177,9 @@ def cli_check(stage):
     checked = 0
     for suffix in ("x=1", "pass", "x+=1", "a =", "return 1", "if x: pass",
                    "while x: break", "for a in b: pass", "try: pass\nexcept* E: pass",
-                   "try: pass\nexcept: pass\nexcept E: pass", "if x:\n pass\nelse:"):
+                   "try: pass\nexcept: pass\nexcept E: pass", "if x:\n pass\nelse:",
+                   "def f(): pass", "class C[T]: pass", "type A = int", "@d\ndef g(): pass",
+                   "async def g(): await f()", "def f(x=1,y): pass", "def g(x,x): pass"):
         raw = "print(1)\n" + suffix
         path.write_text(raw)
         for args in (("-c", raw), (path,)):
@@ -196,6 +220,7 @@ if __name__ == "__main__":
         groups = defaultdict(list)
         counts = dict(simple=check(stage, adapter, simple_cases(), groups),
                       compound=check(stage, adapter, compounds(), groups),
+                      definitions=check(stage, adapter, definitions(), groups),
                       cli_refused=cli_check(stage))
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         vm(Path(folder), groups)

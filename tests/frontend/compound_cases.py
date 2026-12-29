@@ -6,10 +6,8 @@ from statements.sources import PAIRED
 
 def inventory():
     for name, text in sources():
-        deferred = name in {"plain-nested-return", "star-nested-return", "inner-def",
-                            "star-tail-return", "nonlocal", "async-handler"}
         for mode in ("exec", "single"):
-            yield f"handler-{name}-{mode}", mode, text, deferred
+            yield f"handler-{name}-{mode}", mode, text, False
     for name, _, text in inputs():
         if name in {"break-else", "continue-else", "break-outer", "continue-outer",
                     "group-local", "group-jump"}:

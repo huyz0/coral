@@ -1,0 +1,88 @@
+namespace coral
+
+fn type_parameters(mut p: Parser) -> Vec<coral.ast.LocatedParameter> fails { EvalError } {
+    let result: Vec<coral.ast.LocatedParameter> = []
+    if !p.at("LSQB") { return result }
+    p.advance()?
+    while true {
+        let start = p.start()
+        let pack = p.at("STAR")
+        let spec = p.at("DOUBLESTAR")
+        if pack || spec { p.advance()? }
+        let name = p.identifier()?
+        let bound: Option<coral.ast.ExprId> = .None
+        if !pack && !spec && p.at("COLON") {
+            p.advance()?
+            bound = .Some(eval_expression(mut p, 0)?)
+        }
+        let span = p.location(start)
+        let node: coral.ast.TypeParameter = if pack {
+            .TypeVarTuple(move name)
+        } else if spec {
+            .ParamSpec(move name)
+        } else {
+            .TypeVar { name: move name, bound }
+        }
+        result.push(coral.ast.LocatedParameter { node: move node, span })
+        if !p.at("COMMA") { break }
+        p.advance()?
+        if p.at("RSQB") { break }
+    }
+    p.expect("RSQB")?
+    result
+}
+
+// "type" remains a soft keyword in comparisons, conditionals and
+// boolean expressions. Only an adjacent identifier starts an alias.
+fn alias_prefix(mut p: Parser) -> bool fails { EvalError } {
+    if !p.name_followed("NAME")? { return false }
+    let cursor = TokenCursor { index: p.cursor.index }
+    cursor.bump(p.stream)
+    let token = p.stream.tokens[cursor.index]
+    let word = p.stream.source.normalized[token.start..token.end]
+    word != "is" && word != "in" && word != "not" && word != "and" && word != "or" && word != "if"
+}
+
+fn type_alias(mut p: Parser) -> coral.ast.Stmt fails { EvalError } {
+    p.advance()?
+    let start = p.start()
+    let id = p.identifier()?
+    let span = p.location(start)
+    let name = p.arena.expr(.Name { id: move id, ctx: .Store }, span)
+    let params = type_parameters(mut p)?
+    p.expect("EQUAL")?
+    let value = eval_expression(mut p, 0)?
+    p.arena.compound_node(.TypeAlias { name, type_params: move params, value })
+}
+
+fn definition(mut p: Parser, nesting: Nesting, start: Mark, asynchronous: bool,
+    move decorators: Vec<coral.ast.ExprId>) -> coral.ast.StmtId fails { EvalError } {
+    let class_def = p.at_word("class")
+    p.advance()?
+    let name = p.identifier()?
+    let params = type_parameters(mut p)?
+    if class_def {
+        let bases = CallArguments {}
+        if p.at("LPAR") { bases = call_arguments(mut p, 0, false)? }
+        let body = suite(mut p, nesting)?
+        let span = p.location(start)
+        return p.arena.compound(.ClassDef { name: move name, bases: move bases.args,
+            keywords: move bases.keywords, body: move body, decorator_list: move decorators,
+            type_params: move params }, span)
+    }
+    p.expect("LPAR")?
+    let args = parameters(mut p, 0, .Function)?
+    let returns: Option<coral.ast.ExprId> = .None
+    if p.at("RARROW") {
+        p.advance()?
+        returns = .Some(eval_expression(mut p, 0)?)
+    }
+    let body = suite(mut p, nesting)?
+    let span = p.location(start)
+    if asynchronous {
+        return p.arena.compound(.AsyncFunctionDef { name: move name, args, body: move body,
+            decorator_list: move decorators, returns, type_comment: .None, type_params: move params }, span)
+    }
+    p.arena.compound(.FunctionDef { name: move name, args, body: move body,
+        decorator_list: move decorators, returns, type_comment: .None, type_params: move params }, span)
+}

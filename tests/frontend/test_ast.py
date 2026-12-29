@@ -105,8 +105,12 @@ def expand(sample):
         for key, value in fields.items():
             if key in ("body", "orelse", "finalbody") and tag in (
                     "Module", "Interactive", "If", "For", "AsyncFor", "While", "Try", "TryStar",
-                    "ExceptHandler", "With", "AsyncWith"):
+                    "ExceptHandler", "With", "AsyncWith", "ClassDef", "FunctionDef", "AsyncFunctionDef"):
                 value = [lookup(i, "statements") for i in value]
+            elif key == "type_params":
+                value = [unpack(i["node"], i["span"]) for i in value]
+            elif tag == "TypeAlias" and key == "name":
+                value = lookup(value)
             elif key == "handlers":
                 value = [product("ExceptHandler", i) for i in value]
             elif key == "items":
@@ -115,7 +119,7 @@ def expand(sample):
                 value = [product("TypeIgnore", i) for i in value]
             elif key == "keywords":
                 value = [product("keyword", i) for i in value]
-            elif tag == "Lambda" and key == "args":
+            elif tag in ("Lambda", "FunctionDef", "AsyncFunctionDef") and key == "args":
                 index = value["index"]
                 if type(index) is not int or index < 0:
                     raise ValueError(f"bad arguments index {index}")
@@ -127,7 +131,7 @@ def expand(sample):
                     value = product("arg", value)
             elif key == "generators":
                 value = [product("comprehension", i) for i in value]
-            elif key in ("args", "targets", "elts", "values", "comparators", "ifs", "defaults"):
+            elif key in ("bases", "decorator_list", "args", "targets", "elts", "values", "comparators", "ifs", "defaults"):
                 value = [lookup(i) for i in value]
             elif key == "ops":
                 value = [unpack({op: {}}, {}) for op in value]
@@ -135,7 +139,7 @@ def expand(sample):
                 value = [None if i is None else lookup(i) for i in value]
             elif key in ("lower", "upper", "step", "slice", "annotation", "format_spec") or (
                     tag in ("Yield", "Return", "AnnAssign") and key == "value"
-                    or key in ("exc", "cause", "msg", "optional_vars", "type")):
+                    or key in ("returns", "bound", "exc", "cause", "msg", "optional_vars", "type")):
                 if value is not None:
                     value = lookup(value)
             elif key in ("ctx", "op"):

@@ -129,7 +129,24 @@ pub struct Handler {
 pub struct WithItem { context_expr: ExprId, optional_vars: Option<ExprId> }
 
 @derive(std.Json)
+pub enum TypeParameter {
+    TypeVar { name: str, bound: Option<ExprId> },
+    TypeVarTuple { name: str },
+    ParamSpec { name: str }
+}
+
+@derive(std.Json)
+pub struct LocatedParameter { node: TypeParameter, span: Span }
+
+@derive(std.Json)
 pub enum Compound {
+    FunctionDef { name: str, args: ArgumentsId, body: Vec<StmtId>, decorator_list: Vec<ExprId>,
+        returns: Option<ExprId>, type_comment: Option<str>, type_params: Vec<LocatedParameter> },
+    AsyncFunctionDef { name: str, args: ArgumentsId, body: Vec<StmtId>, decorator_list: Vec<ExprId>,
+        returns: Option<ExprId>, type_comment: Option<str>, type_params: Vec<LocatedParameter> },
+    ClassDef { name: str, bases: Vec<ExprId>, keywords: Vec<Keyword>, body: Vec<StmtId>,
+        decorator_list: Vec<ExprId>, type_params: Vec<LocatedParameter> },
+    TypeAlias { name: ExprId, type_params: Vec<LocatedParameter>, value: ExprId },
     If { r#test: ExprId, body: Vec<StmtId>, orelse: Vec<StmtId> },
     While { r#test: ExprId, body: Vec<StmtId>, orelse: Vec<StmtId> },
     For { target: ExprId, iter: ExprId, body: Vec<StmtId>, orelse: Vec<StmtId>, type_comment: Option<str> },

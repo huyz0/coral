@@ -24,10 +24,12 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native parser file | includes two byte-only cases | 129 / 143 | 8 | 6 | 0 | 0 |
 | Native [eval AST](findings/m1-09.md) | expressions through strings, 176 invalid skipped | 1287 / 1466 | 0 | 3 | 176 | 0 |
 | VM [eval classification](findings/m1-09.md) | parse acceptance and context checks, 176 generic refusals excluded | 1287 / 1466 | 0 | 3 | 176 | 0 |
-| Native [simple statements](findings/m1-10.md) | full AST and context, 104 generic refusals excluded | 288 / 396 | 0 | 4 | 104 | 0 |
-| VM [simple statements](findings/m1-10.md) | same inputs, parse and context classification only | 288 / 396 | 0 | 4 | 104 | 0 |
-| Native [compound statements](findings/m1-10.md) | AST and context, 111 generic refusals excluded | 190 / 313 | 0 | 12 | 111 | 0 |
-| VM [compound statements](findings/m1-10.md) | same inputs, parse and context classification only | 190 / 313 | 0 | 12 | 111 | 0 |
+| Native [simple statements](findings/m1-10.md) | full AST and context, 104 generic refusals excluded | 290 / 396 | 0 | 2 | 104 | 0 |
+| VM [simple statements](findings/m1-10.md) | same inputs, parse and context classification only | 290 / 396 | 0 | 2 | 104 | 0 |
+| Native [compound statements](findings/m1-10.md) | AST and context, 111 generic refusals excluded | 202 / 313 | 0 | 0 | 111 | 0 |
+| VM [compound statements](findings/m1-10.md) | same inputs, parse and context classification only | 202 / 313 | 0 | 0 | 111 | 0 |
+| Native [definitions](findings/m1-10.md) | full AST and context, 83 generic refusals excluded | 337 / 425 | 0 | 5 | 83 | 0 |
+| VM [definitions](findings/m1-10.md) | same inputs, parse and context classification only | 337 / 425 | 0 | 5 | 83 | 0 |
 | General syntax and diagnostics | partial, bounded expressions and statements | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |

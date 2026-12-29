@@ -26,6 +26,7 @@ fn parse_input(move source: Source, mode: InputMode) -> ParsedModule fails { Eva
 fn Parser.line_end(p: Parser) -> bool { p.at("SEMI") || p.at("NEWLINE") }
 
 fn simple_statement(mut p: Parser) -> coral.ast.Stmt fails { EvalError } {
+    if p.at_word("type") && alias_prefix(mut p)? { return type_alias(mut p)? }
     if p.at_word("pass") { p.advance()?; return p.arena.simple_node(.Pass) }
     if p.at_word("break") { p.advance()?; return p.arena.simple_node(.Break) }
     if p.at_word("continue") { p.advance()?; return p.arena.simple_node(.Continue) }
@@ -181,9 +182,8 @@ pub fn Arena.simple_node(mut a: Arena, move node: SimpleStmt) -> Stmt {
 namespace coral
 
 fn ParsedModule.valid_context(tree: ParsedModule) -> bool {
-    if !tree.arena.valid_call_keywords() { return false }
     match tree.root {
-        .Expression(root) => tree.arena.valid_eval_context(root),
+        .Expression(root) => tree.arena.valid_call_keywords() && tree.arena.valid_eval_context(root),
         .Module { body, .. } | .Interactive(body) => tree.arena.valid_statements(body)
     }
 }
