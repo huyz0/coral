@@ -5,7 +5,7 @@
 ## Start here
 
 1. Read the [baseline findings](findings/bootstrap.md), [coverage ledger](parity.md) and [frontend research](research/frontend.md). Run `scripts/coral doctor` and `scripts/coral verify`.
-2. Use the [worker workflow](workflow.md) and [queue](queue.json). Dispatch ready tasks from the published queue. Dispatch [independent preparation](plans/parallel.md) in parallel while keeping one owner per feature and file.
+2. Use the [worker workflow](workflow.md) and [queue](queue.json). Dispatch ready tasks from the published queue. Reuse [persistent threads](plans/parallel.md) for related work with one owner per feature and file.
 3. Bring the existing arithmetic corpus through the AST before expanding execution. Keep both VM and release CLI checks. Do not silently reinterpret syntax success as executable support.
 
 ## Compatibility contract
@@ -20,7 +20,7 @@ Apply [the accounting contract](parity.md) independently to every area. Require 
 
 The proposed execution path is bytes → decoded source and locations → tokens → AST → scope analysis → verified instructions → frames and values → host services. Keep the frontend usable without the evaluator. Preserve source locations through instructions, exception tables and frames. Isolate OS access and native extension entry points. Reference generation belongs only in development tooling. Test the compiled executable in a minimal environment without a host Python installation or libpython fallback.
 
-Numbers describe delivery areas. Parallel design and evidence work can begin earlier. Hold a milestone open when it depends on a later component, such as M1 codec coverage or M3 generator finalization. Expand each area into reviewed work packages like [M1](plans/m1.md) before assigning implementation. Require a named owner per shared interface, negative evidence for new gates, a benchmark baseline, a fresh reviewer and a ledger update for each change.
+Numbers describe delivery areas. Parallel design and evidence work can begin earlier. Hold a milestone open when it depends on a later component, such as M1 codec coverage or M3 generator finalization. Expand each area into reviewed work packages like [M1](plans/m1.md) before assigning implementation. Require a named owner per shared interface, negative evidence for new gates, a benchmark baseline, independent review with fresh probes and a ledger update for each change.
 
 ### M0 • Protect the bootstrap
 

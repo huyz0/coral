@@ -1,17 +1,34 @@
-# Parallel work during M1
+# M1 thread assignments
 
-At each handoff or queue check, compare [implementation dependencies](../queue.json)
-with active cloud threads and completed evidence. Ask Dot to start all useful
-independent work that has a clear input, exclusive output paths and a consumer.
-Reuse a running owner for corrections. Reserve capacity for independent review.
-Keep a dispatch record in the coordinator thread with the cloud link, brief ID,
-base SHA, paths, owner and status. These briefs are preparation only. Their
-completion changes no implementation prerequisite or Coral match count.
+Keep the coordinator and two persistent visible Coral cloud threads.
+Dot checks the [queue](../queue.json), current turns and pending handoffs
+before resuming either owner. Preserve any review already in progress.
 
-## Independent dispatch briefs
+- The implementation owner carries statement grammar through modes and
+  continues into M1-11 diagnostics and M1-12 qualification support where
+  expertise and ownership fit. Start each ready task from verified main.
+- The independent reviewer owns private probes and qualification, including
+  M1-12 held-out evaluation. The reviewer never implements the candidate.
+  Keep the same reviewer across related tasks while independence holds.
+- The dedicated performance reviewer stays only through resolution of the
+  [M1-10 tail latency follow-up](../findings/m1-10.md).
 
-All four can start from the same verified main while M1-09 owns expression
-grammar. Check for an existing assignment or accepted artifact before starting.
+Keep handoffs short. Record thread link, brief, base and candidate SHAs,
+paths, status, evidence links and outstanding risks. Reuse recorded results
+instead of copying logs. Keep separate verdicts and gates for each change.
+Resume the same owners after corrections or publication. Keep them open
+between slices until their full assignments and follow-ups are complete.
+
+Fold small research and fixture work into existing assignments. Add another
+thread only when necessary and clearly advantageous. Record why, its
+exclusive paths and consumer, and check capacity first. Replace a conflicted
+reviewer with an independent one. Give parser builds priority.
+
+## Completed preparation briefs
+
+The following briefs document existing artifacts. Reuse their evidence
+without dispatching duplicate work. Preparation alone clears no dependency
+and earns no Coral match credit.
 Each brief includes a self-contained reproduction command, exact versions,
 source provenance, stable case IDs where relevant, limitations and a local
 commit plus verified bundle. Return raw logs and checksums separately.
@@ -67,12 +84,12 @@ after profiling and buffer support. Do not assume this candidate wins priority.
 
 ## Shared boundaries
 
-The active parser owner alone changes expression grammar and its AST adapter.
+The active parser owner alone changes parser grammar and its AST adapter.
 Preparation threads may read published interfaces. They never edit `src/`,
 `scripts/`, shared fixtures, plans, the ledger or queue. Hand integration
 suggestions to the coordinator. Public regression fixtures remain separate
-from the private qualification corpus. Each new implementation slice gets
-a fresh reviewer after the candidate is frozen. A preparation author cannot
+from the private qualification corpus. For each frozen candidate,
+the reviewer freezes fresh probes before inspecting its changes. A preparation author cannot
 independently accept their own work.
 
 Use separate checkout, temporary output, generated tests and compiler cache
