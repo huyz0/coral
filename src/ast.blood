@@ -106,10 +106,15 @@ pub enum Expr {
 @derive(Copy, std.Json)
 pub enum Stmt { Expr { value: ExprId }, Simple { index: u64 }, Compound { index: u64 } }
 
+@derive(std.Json)
+pub struct Alias { name: str, asname: Option<str>, span: Span }
+
 // Keep variable-size fields out of the hot expression-statement vector.
 @derive(std.Json)
 pub enum SimpleStmt {
     Pass, Break, Continue,
+    Import { names: Vec<Alias> },
+    ImportFrom { module: Option<str>, names: Vec<Alias>, level: u64 },
     Return { value: Option<ExprId> },
     Raise { exc: Option<ExprId>, cause: Option<ExprId> },
     Assert { r#test: ExprId, msg: Option<ExprId> },

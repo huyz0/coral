@@ -8,6 +8,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from statements.sources import PAIRED
 from compound_cases import inventory as compounds
+from import_cases import inventory as imports, BARRY, ANNOTATIONS
 from definition_cases import inventory as definitions
 from test_parser import ROOT, FAILURE, build_adapter, run, expand, compare, oracle
 from test_eval_vm import run_vm
@@ -54,7 +55,7 @@ def inventory():
     yield "exec", "pass;" * 140 + "a =\n", False
     yield "exec", "if x: pass", False
     yield "exec", "def f(): pass", False
-    yield "exec", "import x", True
+    yield "exec", "import x", False
     yield "exec", "type A = int", False
     yield "exec", "match x:\n case _: pass", True
     # Preserve previous IDs. Vary the grouped primary independently of its
@@ -108,17 +109,18 @@ def check(stage, adapter, cases, groups):
     path = stage / "statement.py"
     counts = Counter()
     seen = set()
-    for key, mode, text, deferred in cases:
-        if (mode, text) in seen:
+    for key, mode, text, deferred, *initial in cases:
+        flags = initial[0] if initial else 0
+        if (mode, text, flags) in seen:
             raise ValueError(f"duplicate observation {key}")
-        seen.add((mode, text))
+        seen.add((mode, text, flags))
         raw = text.encode()
         path.write_bytes(raw)
-        ref = oracle.case(key, raw, mode)
+        ref = oracle.case(key, raw, mode, flags)
         parsed = ref["ast"]["status"] == "accepted"
         compiled = ref["compile"]["status"] == "accepted"
-        groups[mode, parsed and not deferred, compiled and not deferred].append(raw)
-        result = run(adapter, path, "input", mode)
+        groups[mode, flags, parsed and not deferred, compiled and not deferred].append(raw)
+        result = run(adapter, path, "input", mode, str(flags))
         if deferred or not parsed:
             if result != FAILURE or (deferred and not parsed):
                 raise ValueError((key, text, result))
@@ -134,6 +136,12 @@ def check(stage, adapter, cases, groups):
         compare(key, ref["ast"]["tree"], actual)
         if sample["valid_context"] is not compiled:
             raise ValueError((key, text, compiled))
+        if compiled and initial:
+            code = compile(raw, "<flags>", mode, flags, dont_inherit=True, optimize=0)
+            expected = dict(barry=bool(code.co_flags & BARRY), annotations=bool(code.co_flags & ANNOTATIONS))
+            if sample["tree"]["flags"] != expected:
+                raise ValueError((key, text, expected, sample["tree"]["flags"]))
+            counts["flags"] += 1
         counts["matched"] += 1
         if not compiled:
             counts["compile_only"] += 1
@@ -150,6 +158,17 @@ def check(stage, adapter, cases, groups):
                 (node["fields"], "finalbody", []),
             ))
             counts["controls"] += 4
+        if key == "import-relative-single":
+            node = actual["fields"]["body"][0]
+            fields = node["fields"]
+            alias = fields["names"][0]
+            reject_changes(key, ref["ast"]["tree"], actual, (
+                (fields, "level", 1), (fields, "module", None),
+                (alias["fields"], "name", "e"), (alias["fields"], "asname", None),
+                (alias["attributes"], "end_col_offset", 1),
+                (node["attributes"], "end_lineno", 2),
+            ))
+            counts["controls"] += 6
         if key == "stmt-decorated-single":
             definition = actual["fields"]["body"][0]
             fields = definition["fields"]
@@ -179,7 +198,9 @@ def cli_check(stage):
                    "while x: break", "for a in b: pass", "try: pass\nexcept* E: pass",
                    "try: pass\nexcept: pass\nexcept E: pass", "if x:\n pass\nelse:",
                    "def f(): pass", "class C[T]: pass", "type A = int", "@d\ndef g(): pass",
-                   "async def g(): await f()", "def f(x=1,y): pass", "def g(x,x): pass"):
+                   "async def g(): await f()", "def f(x=1,y): pass", "def g(x,x): pass",
+                   "import x", "from . import *", "from p import (x as y,)", "import a,",
+                   "from __future__ import annotations", "from __future__ import barry_as_FLUFL; a<>b"):
         raw = "print(1)\n" + suffix
         path.write_text(raw)
         for args in (("-c", raw), (path,)):
@@ -191,17 +212,19 @@ def cli_check(stage):
 
 def vm(stage, groups):
     tests = ["namespace coral"]
-    for (mode, parsed, compiled), rows in groups.items():
+    for (mode, flags, parsed, compiled), rows in groups.items():
         data = bytearray()
         offsets = [0]
         for row in rows:
             data.extend(row)
             offsets.append(len(data))
-        call = f"parse_input(source_bytes(raw)?, .{mode.title()})"
+        initial = ("FutureFlags { barry: " + str(bool(flags & BARRY)).lower()
+                   + ", annotations: " + str(bool(flags & ANNOTATIONS)).lower() + " }")
+        call = f"parse_configured(source_bytes(raw)?, .{mode.title()}, {initial})"
         check = (f"let tree = {call}?\n        assert tree.valid_context() == {str(compiled).lower()}"
                  if parsed else f"assert (try {call}) is .Err(_)")
         tests.append(f'''
-test "statement {mode} parse {parsed} compile {compiled}" {{
+test "statement {mode} {flags} parse {parsed} compile {compiled}" {{
     let data = std.enc.hex_decode_vec("{data.hex()}")?
     let offsets: Vec<u64> = {offsets}
     for i in 0..{len(rows)} {{
@@ -221,6 +244,7 @@ if __name__ == "__main__":
         counts = dict(simple=check(stage, adapter, simple_cases(), groups),
                       compound=check(stage, adapter, compounds(), groups),
                       definitions=check(stage, adapter, definitions(), groups),
+                      imports=check(stage, adapter, imports(), groups),
                       cli_refused=cli_check(stage))
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         vm(Path(folder), groups)

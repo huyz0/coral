@@ -216,11 +216,12 @@ def native_expressions():
 def statements():
     report = json.loads(output(sys.executable, "-I", "tests/frontend/test_statements.py", timeout=420))
     expected = dict(
-        simple=dict(matched=290, refused=104, compile_only=74, unsupported=2, controls=3),
+        simple=dict(matched=291, refused=104, compile_only=74, unsupported=1, controls=3),
         compound=dict(matched=202, refused=111, compile_only=59, controls=4),
-        definitions=dict(matched=337, refused=83, compile_only=153, unsupported=5,
-                         unsupported_compile_only=4, controls=7),
-        cli_refused=36, vm=1134,
+        definitions=dict(matched=339, refused=83, compile_only=154, unsupported=3,
+                         unsupported_compile_only=3, controls=7),
+        imports=dict(matched=254, refused=92, compile_only=97, flags=157, controls=6),
+        cli_refused=48, vm=1480,
     )
     if report != expected:
         raise ValueError(f"incomplete statement verification: {report}")

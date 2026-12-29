@@ -1,0 +1,124 @@
+namespace coral
+
+// These are the two future features still setting code flags in 3.12.
+// The grammar consults Barry immediately, before compiler placement checks.
+@derive(Copy, std.Json)
+struct FutureFlags { barry: bool = false, annotations: bool = false }
+
+fn dotted_name(mut p: Parser) -> str fails { EvalError } {
+    let name = p.identifier()?
+    while p.at("DOT") {
+        p.advance()?
+        name.push(".")
+        name.push(p.identifier()?)
+    }
+    name
+}
+
+fn import_names(mut p: Parser, dotted: bool, grouped: bool) -> Vec<coral.ast.Alias> fails { EvalError } {
+    let names: Vec<coral.ast.Alias> = []
+    loop {
+        let start = p.start()
+        let name = if dotted { dotted_name(mut p)? } else { p.identifier()? }
+        let asname: Option<str> = .None
+        if p.at_word("as") {
+            p.advance()?
+            asname = .Some(p.identifier()?)
+        }
+        let span = p.location(start)
+        names.push(coral.ast.Alias { name: move name, asname: move asname, span })
+        if !p.at("COMMA") { break }
+        p.advance()?
+        if grouped && p.at("RPAR") { break }
+    }
+    names
+}
+
+fn import_statement(mut p: Parser) -> coral.ast.Stmt fails { EvalError } {
+    let direct = p.at_word("import")
+    p.advance()?
+    if direct {
+        let names = import_names(mut p, true, false)?
+        return p.arena.simple_node(.Import(move names))
+    }
+    let level: u64 = 0
+    while p.at("DOT") || p.at("ELLIPSIS") {
+        level += if p.at("DOT") { 1 } else { 3 }
+        p.advance()?
+    }
+    let module: Option<str> = .None
+    if level == 0 || !p.at_word("import") { module = .Some(dotted_name(mut p)?) }
+    if !p.at_word("import") { fail .Unsupported }
+    p.advance()?
+    let names: Vec<coral.ast.Alias> = []
+    if p.at("STAR") {
+        let start = p.start()
+        p.advance()?
+        let span = p.location(start)
+        names.push(coral.ast.Alias { name: "*", asname: .None, span })
+    } else {
+        let grouped = p.at("LPAR")
+        if grouped { p.advance()? }
+        names = import_names(mut p, false, grouped)?
+        if grouped { p.expect("RPAR")? }
+    }
+    if module is .Some("__future__") {
+        for alias in names {
+            // Relative imports participate in compiler future processing,
+            // but only absolute ones switch the parser's comparison syntax.
+            if alias.name == "barry_as_FLUFL" {
+                p.flags.barry = true
+                if level == 0 { p.barry = true }
+            }
+            if alias.name == "annotations" { p.flags.annotations = true }
+        }
+    }
+    p.arena.simple_node(.ImportFrom { module: move module, names: move names, level })
+}
+
+namespace coral.ast
+
+fn valid_feature(name: str) -> bool {
+    match name {
+        "nested_scopes" | "generators" | "division" | "absolute_import" |
+        "with_statement" | "print_function" | "unicode_literals" | "barry_as_FLUFL" |
+        "generator_stop" | "annotations" => true,
+        _ => false,
+    }
+}
+
+// Count the contiguous prefix once. Its entries are consumed in source
+// order, so nested suites cannot start a new prefix.
+fn Arena.future_prefix(a: Arena, body: Vec<StmtId>) -> u64 {
+    let count: u64 = 0
+    for i in 0..body.len() {
+        let node = a.statements[body[i].index].node
+        if i == 0 && node is .Expr(value) &&
+            a.expressions[value.index].node is .Constant { value: .Text(_), .. } { continue }
+        let .Simple(index) = node else { break }
+        if a.simple[index] is .ImportFrom { module: .Some("__future__"), .. } {
+            count += 1
+        } else { break }
+    }
+    count
+}
+
+fn Symbols.import_aliases(mut s: Symbols, aliases: Vec<Alias>, future: bool) -> bool {
+    if future {
+        if s.remaining_futures == 0 { return false }
+        s.remaining_futures -= 1
+    }
+    for alias in aliases {
+        if future && !valid_feature(alias.name) { return false }
+        if alias.name == "*" { return s.kind == .Module }
+        let end: u64 = 0
+        while end < alias.name.len() && alias.name.byte(end) != 46 { end += 1 }
+        let name = if alias.asname is .Some(id) { id.clone() } else { alias.name[0..end].clone() }
+        if name == "__debug__" { return false }
+        // DEF_IMPORT supplies a closure binding, but does not by itself
+        // count as a use or assignment before a global/nonlocal directive.
+        let key = s.key(name)
+        s.locals.insert(move key)
+    }
+    true
+}

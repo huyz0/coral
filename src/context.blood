@@ -14,7 +14,7 @@ struct Binding { names: Set<str>, parent: Option<u64> }
 @derive(Copy)
 struct Visit { id: ExprId, scope: Scope }
 
-struct Checks { pending: Vec<Visit> = [], bindings: Vec<Binding> = [] }
+struct Checks { postponed: bool = false, pending: Vec<Visit> = [], bindings: Vec<Binding> = [] }
 
 fn Checks.push(mut c: Checks, id: ExprId, scope: Scope) {
     c.pending.push(Visit { id, scope })
@@ -86,7 +86,7 @@ fn Checks.comprehension(mut c: Checks, arena: Arena, scope: Scope, generators: V
     let names = Set.new<str>()
     for clause in generators {
         if !arena.collect_target(clause.target, prefix, mut names) { return false }
-        if clause.is_async != 0 && !generator && !scope.awaits { return false }
+        if clause.is_async != 0 && !generator && !scope.awaits && !c.postponed { return false }
     }
     let index = c.bindings.len()
     c.bindings.push(Binding { names: move names, parent: scope.binding })
@@ -113,8 +113,8 @@ pub fn Arena.valid_eval_context(a: Arena, root: ExprId) -> bool {
 }
 
 fn Arena.check_expression(a: Arena, root: ExprId, mut names: Symbols, track: bool) -> bool {
-    let c = Checks {}
-    c.push(root, Scope { yields: names.function(), awaits: names.kind == .Coroutine || names.local_annotation })
+    let c = Checks { postponed: names.deferring }
+    c.push(root, Scope { yields: names.function() && !c.postponed, awaits: names.kind == .Coroutine || names.local_annotation })
     while !c.pending.is_empty() {
         let visit = c.pending.pop() catch { NotFound => return false }
         let scope = visit.scope
@@ -138,7 +138,8 @@ fn Arena.check_expression(a: Arena, root: ExprId, mut names: Symbols, track: boo
                 let .Name { id, .. } = a.expressions[target.index].node else { return false }
                 if id == "__debug__" || c.bound(scope, names.key(id)) { return false }
                 if !scope.lambda_body {
-                    if names.kind == .Annotation || (names.kind == .Class && scope.binding.is_some()) {
+                    if names.kind == .Annotation || (c.postponed && scope.binding.is_none()) ||
+                        (names.kind == .Class && scope.binding.is_some()) {
                         return false
                     }
                     if track {
@@ -163,7 +164,9 @@ fn Arena.check_expression(a: Arena, root: ExprId, mut names: Symbols, track: boo
                 c.push(value, scope)
             }
             .Await(value) => {
-                if !scope.awaits && !names.local_annotation { return false }
+                if c.postponed {
+                    if !scope.lambda_body && scope.binding.is_none() { return false }
+                } else if !scope.awaits && !names.local_annotation { return false }
                 c.push(value, scope)
             }
             .ListComp { elt, generators } | .SetComp { elt, generators } => {
@@ -176,7 +179,7 @@ fn Arena.check_expression(a: Arena, root: ExprId, mut names: Symbols, track: boo
                 if names.class_annotation || !c.comprehension(a, scope, generators, value, .Some(key), false, names.private_prefix) { return false }
             }
             .Call { func, args, keywords } => {
-                if names.kind != .Eval && !names.local_annotation && !valid_keywords(keywords) { return false }
+                if names.kind != .Eval && !c.postponed && !names.local_annotation && !valid_keywords(keywords) { return false }
                 c.push(func, scope)
                 for item in args { c.push(item, scope) }
                 for kw in keywords { c.push(kw.value, scope) }
@@ -215,7 +218,7 @@ fn Arena.check_expression(a: Arena, root: ExprId, mut names: Symbols, track: boo
             }
             .Name { id, ctx } => {
                 if ctx != .Load && id == "__debug__" { return false }
-                if track && !scope.lambda_body && scope.binding.is_none() {
+                if track && !c.postponed && !scope.lambda_body && scope.binding.is_none() {
                     if ctx == .Load { let key = names.key(id); names.seen.insert(move key) }
                     else { names.bind(id) }
                 }
@@ -232,8 +235,10 @@ fn Arena.check_value(a: Arena, id: ExprId, mut names: Symbols) -> bool {
     a.check_expression(id, mut names, true)
 }
 
-pub fn Arena.valid_statements(a: Arena, body: Vec<StmtId>) -> bool {
+pub fn Arena.valid_statements(a: Arena, body: Vec<StmtId>, postponed: bool) -> bool {
     let names = symbols(.Module)
+    names.remaining_futures = a.future_prefix(body)
+    names.postponed = postponed
     a.check_suite(body, mut names, Flow {}) && names.required.is_empty()
 }
 
@@ -260,6 +265,12 @@ fn Arena.check_suite(a: Arena, body: Vec<StmtId>, mut names: Symbols, flow: Flow
             .Simple(index) => {
                 match a.simple[index] {
                     .Pass => {}
+                    .Import(aliases) => {
+                        if !names.import_aliases(aliases, false) { return false }
+                    }
+                    .ImportFrom { module, names: aliases, .. } => {
+                        if !names.import_aliases(aliases, module is .Some("__future__")) { return false }
+                    }
                     .Break | .Continue => { if !flow.in_loop { return false } }
                     .Return(value) => {
                         if !names.function() || flow.star_handler { return false }
@@ -318,9 +329,13 @@ fn Arena.check_suite(a: Arena, body: Vec<StmtId>, mut names: Symbols, flow: Flow
                         }
                         // Function-local annotations are visited for symbols
                         // but do not emit code for calls or awaits.
+                        // Postponement isolates ordinary uses, but an assignment
+                        // inside a comprehension still reaches its enclosing scope.
+                        names.deferring = names.postponed
                         names.local_annotation = names.function()
                         if !a.check_value(annotation, mut names) { return false }
                         names.local_annotation = false
+                        names.deferring = false
                         if value is .Some(v) && !a.check_value(v, mut names) { return false }
                     }
                     .AugAssign { target, value, .. } => {

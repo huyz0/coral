@@ -1,0 +1,27 @@
+namespace coral
+
+test "imports preserve syntax before context checks" {
+    for text in ["import a.b as b, c", "from ....pkg import (é as x, y,)", "from . import *",
+        "def f():\n import a.b\n def g(): nonlocal a\n"] {
+        let tree = parse_input(source_text(text)?, .Exec)?
+        assert tree.valid_context()
+    }
+    for text in ["import a,", "from pkg import (* )", "from . import x,", "import a..b"] {
+        assert (try parse_input(source_text(text)?, .Exec)) is .Err(.Unsupported)
+    }
+    assert (try execute("print(1)\nimport x")) is .Err(.Unsupported)
+}
+
+test "future prefix and comparison grammar are independent" {
+    let source = "'doc'; from __future__ import annotations, barry_as_FLUFL; a <> b"
+    let tree = parse_input(source_text(source)?, .Single)?
+    assert tree.valid_context() && tree.flags.barry && tree.flags.annotations
+    for text in ["def f(): from m import *", "from __future__ import braces",
+        "pass; from __future__ import barry_as_FLUFL; a<>b",
+        "from __future__ import annotations; x: (y:=1)"] {
+        let invalid = parse_input(source_text(text)?, .Exec)?
+        assert !invalid.valid_context()
+    }
+    let bad = "from __future__ import barry_as_FLUFL; a!=b"
+    assert (try parse_input(source_text(bad)?, .Exec)) is .Err(.Unsupported)
+}

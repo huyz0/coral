@@ -19,7 +19,7 @@ def inventory():
         if name in {"break-else", "continue-else", "break-outer", "continue-outer",
                     "group-local", "group-jump"}:
             continue  # already exercised by compound_cases
-        deferred = name in {"import", "star-import", "global-capture", "nonlocal-capture",
+        deferred = name in {"global-capture", "nonlocal-capture",
                             "duplicate-pattern"}
         yield f"scope-{name}", "exec", text, deferred
     for name, text, mode, options in cases():

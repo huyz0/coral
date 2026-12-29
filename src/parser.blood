@@ -1,7 +1,7 @@
 namespace coral
 
 @derive(std.Json)
-struct ParsedModule { arena: coral.ast.Arena, root: coral.ast.Root }
+struct ParsedModule { arena: coral.ast.Arena, root: coral.ast.Root, flags: FutureFlags = FutureFlags {} }
 
 @derive(Copy)
 struct Mark { offset: u64, line: u64, column: u64 }
@@ -11,6 +11,8 @@ struct Parser {
     stream: TokenStream,
     cursor: TokenCursor,
     arena: coral.ast.Arena,
+    flags: FutureFlags = FutureFlags {},
+    barry: bool = false,
     end: u64 = 0,
     line: u64 = 1,
     line_start: u64 = 0

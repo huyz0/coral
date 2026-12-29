@@ -75,6 +75,17 @@ fn comparison_operator(mut p: Parser) -> Option<coral.ast.Comparison> fails { Ev
         p.advance()?
         return .Some(.NotIn)
     }
+    if p.barry {
+        if p.at("NOTEQUAL") { fail .Unsupported }
+        if p.at("LESS") {
+            p.advance()?
+            if p.at("GREATER") && p.end == p.stream.tokens[p.cursor.index].start {
+                p.advance()?
+                return .Some(.NotEq)
+            }
+            return .Some(.Lt)
+        }
+    }
     let op: coral.ast.Comparison = match p.stream.tokens[p.cursor.index].exact {
         "EQEQUAL" => .Eq, "NOTEQUAL" => .NotEq,
         "LESS" => .Lt, "LESSEQUAL" => .LtE,

@@ -6,9 +6,13 @@ namespace coral
 enum InputMode { Exec, Single, Eval }
 
 fn parse_input(move source: Source, mode: InputMode) -> ParsedModule fails { EvalError } {
-    if mode == .Eval { return parse_eval(move source)? }
+    parse_configured(move source, mode, FutureFlags {})?
+}
+
+fn parse_configured(move source: Source, mode: InputMode, flags: FutureFlags) -> ParsedModule fails { EvalError } {
+    if mode == .Eval { return eval_configured(move source, flags)? }
     let stream = start_stream(move source) catch { _ => fail .Unsupported }
-    let p = Parser { stream: move stream, cursor: TokenCursor { index: 0 },
+    let p = Parser { flags, barry: flags.barry, stream: move stream, cursor: TokenCursor { index: 0 },
         scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
     p.refill()?
     let body: Vec<coral.ast.StmtId> = []
@@ -18,14 +22,15 @@ fn parse_input(move source: Source, mode: InputMode) -> ParsedModule fails { Eva
     }
     if mode == .Single {
         if body.is_empty() { fail .Unsupported }
-        return ParsedModule { arena: move p.arena, root: .Interactive { body: move body } }
+        return ParsedModule { flags: p.flags, arena: move p.arena, root: .Interactive { body: move body } }
     }
-    ParsedModule { arena: move p.arena, root: .Module { body: move body, type_ignores: [] } }
+    ParsedModule { flags: p.flags, arena: move p.arena, root: .Module { body: move body, type_ignores: [] } }
 }
 
 fn Parser.line_end(p: Parser) -> bool { p.at("SEMI") || p.at("NEWLINE") }
 
 fn simple_statement(mut p: Parser) -> coral.ast.Stmt fails { EvalError } {
+    if p.at_word("import") || p.at_word("from") { return import_statement(mut p)? }
     if p.at_word("type") && alias_prefix(mut p)? { return type_alias(mut p)? }
     if p.at_word("pass") { p.advance()?; return p.arena.simple_node(.Pass) }
     if p.at_word("break") { p.advance()?; return p.arena.simple_node(.Break) }
@@ -184,6 +189,6 @@ namespace coral
 fn ParsedModule.valid_context(tree: ParsedModule) -> bool {
     match tree.root {
         .Expression(root) => tree.arena.valid_call_keywords() && tree.arena.valid_eval_context(root),
-        .Module { body, .. } | .Interactive(body) => tree.arena.valid_statements(body)
+        .Module { body, .. } | .Interactive(body) => tree.arena.valid_statements(body, tree.flags.annotations)
     }
 }

@@ -6,6 +6,7 @@ enum BlockKind { Eval, Module, Function, Coroutine, Class, Annotation }
 // A nested nonlocal can refer to a later assignment. Propagate unresolved
 // names only after the entire enclosing suite has been visited.
 struct Symbols {
+    remaining_futures: u64 = 0, postponed: bool = false, deferring: bool = false,
     kind: BlockKind, private_prefix: str = "",
     class_annotation: bool = false, local_annotation: bool = false,
     seen: Set<str>, locals: Set<str>, globals: Set<str>, nonlocals: Set<str>,
@@ -127,6 +128,7 @@ fn Arena.check_definition(a: Arena, node: Compound, mut outer: Symbols) -> bool 
             outer.bind(name)
             for d in decorator_list { if !a.check_value(d, mut outer) { return false } }
             let child = symbols(if node is .AsyncFunctionDef { .. } { .Coroutine } else { .Function })
+            child.postponed = outer.postponed
             child.private_prefix = outer.private_prefix.clone()
             let signature = a.arguments[args.index]
             for value in signature.defaults { if !a.check_value(value, mut outer) { return false } }
@@ -134,8 +136,14 @@ fn Arena.check_definition(a: Arena, node: Compound, mut outer: Symbols) -> bool 
                 if item is .Some(value) && !a.check_value(value, mut outer) { return false }
             }
             if type_params.is_empty() {
+                outer.deferring = outer.postponed
                 if !a.check_formals(signature, returns, mut child, mut outer) { return false }
-            } else if !a.check_formals(signature, returns, mut child, mut annotation) { return false }
+                outer.deferring = false
+            } else {
+                annotation.deferring = outer.postponed
+                if outer.postponed { annotation.class_annotation = false }
+                if !a.check_formals(signature, returns, mut child, mut annotation) { return false }
+            }
             a.check_suite(body, mut child, Flow {}) && child.finish(mut outer, types)
         }
         .ClassDef { name, bases, keywords, body, decorator_list, type_params } => {
@@ -147,6 +155,7 @@ fn Arena.check_definition(a: Arena, node: Compound, mut outer: Symbols) -> bool 
                 if !a.check_bases(bases, keywords, mut outer) { return false }
             } else if !a.check_bases(bases, keywords, mut annotation) { return false }
             let child = symbols(.Class)
+            child.postponed = outer.postponed
             child.private_prefix = class_prefix(name)
             a.check_suite(body, mut child, Flow {}) && child.finish(mut outer, types)
         }

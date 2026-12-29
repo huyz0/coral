@@ -111,6 +111,8 @@ def expand(sample):
                 value = [unpack(i["node"], i["span"]) for i in value]
             elif tag == "TypeAlias" and key == "name":
                 value = lookup(value)
+            elif tag in ("Import", "ImportFrom") and key == "names":
+                value = [product("alias", i) for i in value]
             elif key == "handlers":
                 value = [product("ExceptHandler", i) for i in value]
             elif key == "items":

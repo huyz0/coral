@@ -3,8 +3,12 @@ namespace coral
 // Eval has a distinct grammar root. The executable module entry point
 // keeps its M0 restrictions, including the spelling of decimal integers.
 fn parse_eval(move source: Source) -> ParsedModule fails { EvalError } {
+    eval_configured(move source, FutureFlags {})?
+}
+
+fn eval_configured(move source: Source, flags: FutureFlags) -> ParsedModule fails { EvalError } {
     let stream = start_stream(move source) catch { _ => fail .Unsupported }
-    let p = Parser { stream: move stream, cursor: TokenCursor { index: 0 },
+    let p = Parser { flags, barry: flags.barry, stream: move stream, cursor: TokenCursor { index: 0 },
         scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
     p.refill()?
     let start = p.start()
@@ -21,7 +25,7 @@ fn parse_eval(move source: Source) -> ParsedModule fails { EvalError } {
     }
     while p.at("NEWLINE") { p.advance()? }
     if !p.at("ENDMARKER") { fail .Unsupported }
-    ParsedModule { arena: move p.arena, root: .Expression(body) }
+    ParsedModule { flags, arena: move p.arena, root: .Expression(body) }
 }
 
 fn Parser.word(p: Parser) -> str {
