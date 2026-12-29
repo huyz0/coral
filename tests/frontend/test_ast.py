@@ -46,6 +46,14 @@ def inventory():
     return len(classes)
 
 
+def decimal_integer(digits):
+    # int(str) applies the limit even to all-zero strings. The parser
+    # accepts them without requiring a decimal conversion.
+    if digits and not digits.strip("0"):
+        return 0
+    return int(digits)
+
+
 def literal(encoded):
     if encoded in ("Null", "Ellipsis"):
         value = None if encoded == "Null" else Ellipsis
@@ -53,7 +61,8 @@ def literal(encoded):
         (tag, data), = encoded.items()
         value = {
             "Bool": lambda: data["value"],
-            "Int": lambda: int(data["digits"]),
+            "Int": lambda: decimal_integer(data["digits"]),
+            "RadixInt": lambda: int(data["spelling"], 0),
             "Float": lambda: float(data["decimal"]),
             "Imaginary": lambda: complex(0, float(data["decimal"])),
             "Text": lambda: data["value"],
@@ -86,8 +95,13 @@ def expand(sample):
                 value = [product("TypeIgnore", i) for i in value]
             elif key == "keywords":
                 value = [product("keyword", i) for i in value]
-            elif key == "args":
+            elif key in ("args", "elts", "values"):
                 value = [lookup(i) for i in value]
+            elif key == "keys":
+                value = [None if i is None else lookup(i) for i in value]
+            elif key in ("lower", "upper", "step", "slice"):
+                if value is not None:
+                    value = lookup(value)
             elif key in ("ctx", "op"):
                 value = unpack({value: {}}, {})
             elif tag == "Constant" and key == "value":

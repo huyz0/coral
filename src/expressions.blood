@@ -1,0 +1,333 @@
+namespace coral
+
+// Eval has a distinct grammar root. The executable module entry point
+// keeps its M0 restrictions, including the spelling of decimal integers.
+fn parse_eval(move source: Source) -> ParsedModule fails { EvalError } {
+    let stream = start_stream(move source) catch { _ => fail .Unsupported }
+    let p = Parser { stream: move stream, cursor: TokenCursor { index: 0 },
+        scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
+    p.refill()?
+    let start = p.start()
+    let body = eval_expression(mut p, 0)?
+    if p.at("COMMA") {
+        let elts: Vec<coral.ast.ExprId> = [body]
+        while p.at("COMMA") {
+            p.advance()?
+            if p.at("NEWLINE") { break }
+            elts.push(eval_expression(mut p, 0)?)
+        }
+        let span = p.location(start)
+        body = p.arena.expr(.Tuple { elts: move elts, ctx: .Load }, span)
+    }
+    while p.at("NEWLINE") { p.advance()? }
+    if !p.at("ENDMARKER") { fail .Unsupported }
+    ParsedModule { arena: move p.arena, root: .Expression(body) }
+}
+
+// Keep the eval precedence ladder separate from the fixed M0 grammar.
+// A higher minimum binds more tightly. Left-associative binary operators
+// raise the minimum on the right, so flat chains do not grow the stack.
+fn eval_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+    eval_binary(mut p, depth, 0)?
+}
+
+fn eval_binary(mut p: Parser, depth: u64, minimum: u64) -> coral.ast.ExprId fails { EvalError } {
+    if depth > 128 { fail .Limit }
+    let start = p.start()
+    let left = if p.at("PLUS") || p.at("MINUS") {
+        let op: coral.ast.Unary = if p.at("PLUS") { .UAdd } else { .USub }
+        p.advance()?
+        let operand = eval_binary(mut p, depth+1, 3)?
+        let span = p.location(start)
+        p.arena.expr(.UnaryOp { op, operand }, span)
+    } else {
+        primary(mut p, depth, start)?
+    }
+    loop {
+        let precedence: u64 = if p.at("STAR") { 2 } else if p.at("PLUS") || p.at("MINUS") { 1 } else { 0 }
+        if precedence == 0 || precedence < minimum { break }
+        let op: coral.ast.Binary = if p.at("STAR") { .Mult } else if p.at("PLUS") { .Add } else { .Sub }
+        p.advance()?
+        let right = eval_binary(mut p, depth, precedence+1)?
+        let span = p.location(start)
+        left = p.arena.expr(.BinOp { left, op, right }, span)
+    }
+    left
+}
+
+fn Parser.word(p: Parser) -> str {
+    let t = p.stream.tokens[p.cursor.index]
+    p.stream.source.normalized[t.start..t.end].clone()
+}
+
+fn Parser.identifier(mut p: Parser) -> str fails { EvalError } {
+    if !p.at("NAME") { fail .Unsupported }
+    // Hard keywords are recognized before NFKC. Soft keywords are names here.
+    let raw = p.word()
+    for reserved in ["False", "None", "True", "and", "as", "assert", "async",
+        "await", "break", "class", "continue", "def", "del", "elif",
+        "else", "except", "finally", "for", "from", "global", "if",
+        "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass",
+        "raise", "return", "try", "while", "with", "yield"] {
+        if raw == reserved { fail .Unsupported }
+    }
+    let name = p.stream.identity(p.cursor.index) catch { _ => fail .Unsupported }
+    p.advance()?
+    name
+}
+
+fn atom_literal(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalError } {
+    let kind: Option<str> = .None
+    let value: coral.ast.Literal = .Null
+    if p.at("NUMBER") || p.at("STRING") {
+        let text = p.stream.source.normalized
+        let extent = literal_extent(text, start.offset)
+        let data = decode_literal(text, extent)
+        if data.deferred || data.message != "" { fail .Unsupported }
+        if data.form == "int" {
+            if data.radix == 10 {
+                // lit_number rejects decimal leading zeros unless every
+                // digit is zero. CPython accepts that form at any length.
+                if data.digits.len() > 4300 && data.digits.byte(0) != 48 { fail .Unsupported }
+                value = .Int(move data.digits)
+            } else {
+                // Keep the radix prefix in one string so the literal union stays compact.
+                value = .RadixInt(text[start.offset..extent.end].clone())
+            }
+        } else if data.form == "float" {
+            value = .Float(move data.digits)
+        } else if data.form == "imaginary" {
+            value = .Imaginary(data.digits[0..data.digits.len()-1].clone())
+        } else if data.form == "bytes" {
+            let bytes: Vec<u8> = []
+            for unit in data.units { bytes.push(unit.to_u8()) }
+            value = .Bytes(move bytes)
+        } else {
+            if text.byte(start.offset) == 117 { kind = .Some("u") }
+            let s = ""
+            for unit in data.units {
+                if unit >= 55296 && unit <= 57343 { fail .Unsupported }
+                s.push_char(std.text.Char(unit.to_u32()))
+            }
+            value = .Text(move s)
+        }
+    } else if p.at("ELLIPSIS") {
+        value = .Ellipsis
+    } else {
+        match p.word() {
+            "None" => {}
+            "True" => value = .Bool(true),
+            "False" => value = .Bool(false),
+            _ => {
+                let id = p.identifier()?
+                let span = p.location(start)
+                return p.arena.expr(.Name { id: move id, ctx: .Load }, span)
+            }
+        }
+    }
+    p.advance()?
+    let span = p.location(start)
+    p.arena.expr(.Constant { value: move value, kind: move kind }, span)
+}
+
+fn starred(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+    let start = p.start()
+    p.expect("STAR")?
+    let value = eval_expression(mut p, depth)?
+    let span = p.location(start)
+    p.arena.expr(.Starred { value, ctx: .Load }, span)
+}
+
+fn sequence_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
+    let parens = p.at("LPAR")
+    let close = if parens { "RPAR" } else { "RSQB" }
+    p.advance()?
+    let elts: Vec<coral.ast.ExprId> = []
+    while !p.at(close) {
+        let star = p.at("STAR")
+        let item = if star { starred(mut p, depth)? } else { eval_expression(mut p, depth)? }
+        if parens && elts.is_empty() && !p.at("COMMA") {
+            if star { fail .Unsupported }
+            p.expect(close)?
+            return item
+        }
+        elts.push(item)
+        if !p.at("COMMA") { break }
+        p.advance()?
+    }
+    p.expect(close)?
+    let span = p.location(start)
+    if parens { return p.arena.expr(.Tuple { elts: move elts, ctx: .Load }, span) }
+    p.arena.expr(.List { elts: move elts, ctx: .Load }, span)
+}
+
+fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
+    p.advance()?
+    let keys: Vec<Option<coral.ast.ExprId>> = []
+    let values: Vec<coral.ast.ExprId> = []
+    while !p.at("RBRACE") {
+        let key: Option<coral.ast.ExprId> = .None
+        let unpack = p.at("DOUBLESTAR")
+        let star = p.at("STAR")
+        if unpack {
+            p.advance()?
+        } else if star {
+            key = .Some(starred(mut p, depth)?)
+        } else {
+            key = .Some(eval_expression(mut p, depth)?)
+        }
+        if unpack || (!star && p.at("COLON")) {
+            if keys.len() != values.len() { fail .Unsupported }
+            if !unpack { p.advance()? }
+            keys.push(key)
+            values.push(eval_expression(mut p, depth)?)
+        } else {
+            if !keys.is_empty() { fail .Unsupported }
+            let .Some(item) = key else { fail .Unsupported }
+            values.push(item)
+        }
+        if !p.at("COMMA") { break }
+        p.advance()?
+    }
+    p.expect("RBRACE")?
+    let span = p.location(start)
+    if keys.is_empty() && !values.is_empty() {
+        return p.arena.expr(.Set { elts: move values }, span)
+    }
+    p.arena.expr(.Dict { keys: move keys, values: move values }, span)
+}
+
+// Extend a window only when a name can begin a keyword argument. Keep
+// the original cursor in place, including across comments and NL tokens.
+fn Parser.keyword_argument(mut p: Parser) -> bool fails { EvalError } {
+    if !p.at("NAME") { return false }
+    if p.cursor.index+1 == p.stream.tokens.len() {
+        let target = p.stream.tokens.len()+256
+        p.scanner.fill(p.stream.source.normalized, mut p.stream.tokens, target) catch { _ => fail .Unsupported }
+    }
+    let next = TokenCursor { index: p.cursor.index }
+    next.bump(p.stream)
+    p.stream.tokens[next.index].exact == "EQUAL"
+}
+
+fn trailer_call(mut p: Parser, depth: u64, start: Mark, func: coral.ast.ExprId)
+    -> coral.ast.ExprId fails { EvalError } {
+    p.advance()?
+    let args: Vec<coral.ast.ExprId> = []
+    let keywords: Vec<coral.ast.Keyword> = []
+    let mapping = false
+    while !p.at("RPAR") {
+        let arg_start = p.start()
+        if p.at("DOUBLESTAR") || p.keyword_argument()? {
+            let arg: Option<str> = .None
+            if p.at("DOUBLESTAR") {
+                mapping = true
+                p.advance()?
+            } else {
+                arg = .Some(p.identifier()?)
+                p.expect("EQUAL")?
+            }
+            let value = eval_expression(mut p, depth)?
+            let span = p.location(arg_start)
+            keywords.push(coral.ast.Keyword { arg: move arg, value, span })
+        } else if p.at("STAR") {
+            if mapping { fail .Unsupported }
+            args.push(starred(mut p, depth)?)
+        } else {
+            if !keywords.is_empty() { fail .Unsupported }
+            args.push(eval_expression(mut p, depth)?)
+        }
+        if !p.at("COMMA") { break }
+        p.advance()?
+    }
+    p.expect("RPAR")?
+    let span = p.location(start)
+    p.arena.expr(.Call { func, args: move args, keywords: move keywords }, span)
+}
+
+fn slice_bound(mut p: Parser, depth: u64) -> Option<coral.ast.ExprId> fails { EvalError } {
+    if p.at("COLON") || p.at("COMMA") || p.at("RSQB") { return .None }
+    .Some(eval_expression(mut p, depth)?)
+}
+
+fn slice_item(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+    if p.at("STAR") { return starred(mut p, depth)? }
+    let start = p.start()
+    let lower = slice_bound(mut p, depth)?
+    if !p.at("COLON") {
+        let .Some(item) = lower else { fail .Unsupported }
+        return item
+    }
+    p.advance()?
+    let upper = slice_bound(mut p, depth)?
+    let step: Option<coral.ast.ExprId> = .None
+    if p.at("COLON") {
+        p.advance()?
+        step = slice_bound(mut p, depth)?
+    }
+    let span = p.location(start)
+    p.arena.expr(.Slice { lower, upper, step }, span)
+}
+
+fn subscription(mut p: Parser, depth: u64, start: Mark, value: coral.ast.ExprId)
+    -> coral.ast.ExprId fails { EvalError } {
+    p.advance()?
+    let first = p.start()
+    let star = p.at("STAR")
+    let slice = slice_item(mut p, depth)?
+    if star || p.at("COMMA") {
+        let elts: Vec<coral.ast.ExprId> = [slice]
+        while p.at("COMMA") {
+            p.advance()?
+            if p.at("RSQB") { break }
+            elts.push(slice_item(mut p, depth)?)
+        }
+        let span = p.location(first)
+        slice = p.arena.expr(.Tuple { elts: move elts, ctx: .Load }, span)
+    }
+    p.expect("RSQB")?
+    let span = p.location(start)
+    p.arena.expr(.Subscript { value, slice, ctx: .Load }, span)
+}
+
+fn primary(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
+    let value = if p.at("LPAR") || p.at("LSQB") {
+        sequence_atom(mut p, depth+1, start)?
+    } else if p.at("LBRACE") {
+        brace_atom(mut p, depth+1, start)?
+    } else {
+        atom_literal(mut p, start)?
+    }
+    loop {
+        if p.at("DOT") {
+            p.advance()?
+            let attr = p.identifier()?
+            let span = p.location(start)
+            value = p.arena.expr(.Attribute { value, attr: move attr, ctx: .Load }, span)
+        } else if p.at("LPAR") {
+            value = trailer_call(mut p, depth+1, start, value)?
+        } else if p.at("LSQB") {
+            value = subscription(mut p, depth+1, start, value)?
+        } else { break }
+    }
+    value
+}
+
+namespace coral.ast
+
+// AST-only mode permits these calls. Check after constructing the tree,
+// independently of parsing. This is only the call keyword subset of scope checks.
+pub fn Arena.valid_call_keywords(arena: Arena) -> bool {
+    for located in arena.expressions {
+        if located.node is .Call { func: _, args: _, keywords } {
+            let seen = Set.new<str>()
+            for keyword in keywords {
+                if keyword.arg is .Some(name) {
+                    if name == "__debug__" || seen.contains(name) { return false }
+                    seen.insert(name.clone())
+                }
+            }
+        }
+    }
+    true
+}

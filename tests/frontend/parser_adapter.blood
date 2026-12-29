@@ -5,12 +5,26 @@ pub fn parsed_json(move source: Source) -> str fails { EvalError } {
     std.json.encode(parse_module(move source)?)
 }
 
+@derive(std.Json)
+struct EvalSample { tree: ParsedModule, valid_keywords: bool }
+
+pub fn eval_json(move source: Source) -> str fails { EvalError } {
+    let tree = parse_eval(move source)?
+    let valid_keywords = tree.arena.valid_call_keywords()
+    std.json.encode(EvalSample { tree: move tree, valid_keywords })
+}
+
 namespace coral.parser_test
 
 pub fn main() fails { coral.EvalError, coral.SourceError, std.sys.IoError } {
     provide { std.sys.Host } {
         let args = std.os.args()
-        let module = coral.parsed_json(coral.source_bytes(std.sys.Fs.read(args[0])?)?)?
+        let source = coral.source_bytes(std.sys.Fs.read(args[0])?)?
+        let module = if args.len() == 2 && args[1] == "eval" {
+            coral.eval_json(move source)?
+        } else {
+            coral.parsed_json(move source)?
+        }
         std.sys.Stdio.write_out(std.bytes.of_str(module))?
     }
 }

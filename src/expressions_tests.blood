@@ -1,0 +1,56 @@
+namespace coral
+
+test "eval distinguishes grouping, tuple, unpack and UTF-8 slice locations" {
+    let group = parse_eval(source_text("(x)")?)?
+    let .Expression(id) = group.root else { assert false; return }
+    let .Some(g) = group.arena.expression(id) else { assert false; return }
+    assert g.node is .Name { id: name, ctx } && name == "x" && ctx == .Load
+    assert g.span.col_offset == 1 && g.span.end_col_offset is .Some(2)
+    let tuple = parse_eval(source_text("(x,)")?)?
+    let .Expression(t) = tuple.root else { assert false; return }
+    let .Some(e) = tuple.arena.expression(t) else { assert false; return }
+    assert e.node is .Tuple { elts, ctx } && elts.len() == 1 && ctx == .Load
+    let tree = parse_eval(source_text("é[::2]")?)?
+    let .Expression(s) = tree.root else { assert false; return }
+    let .Some(sub) = tree.arena.expression(s) else { assert false; return }
+    let .Subscript { value, slice, ctx } = sub.node else { assert false; return }
+    assert ctx == .Load && value.index == 0
+    let .Some(item) = tree.arena.expression(slice) else { assert false; return }
+    assert item.span.col_offset == 3 && item.span.end_col_offset is .Some(6)
+    assert item.node is .Slice { lower, upper, step } && lower.is_none() && upper.is_none() && step.is_some()
+}
+
+test "eval complete input and M0 boundary" {
+    for text in ["f(*xs,k=1,**kw)", "a[b,c:d,::,]", "x,", "[*x]", "{**x,1:y}", "{x,*y}", "True", "0x_ff", "2j", "b'hi'"] {
+        let _ = parse_eval(source_text(text)?)?
+        assert (try execute("print(${text})")) is .Err(.Unsupported)
+    }
+    for text in ["", "if", "(x)y", "x\ny", "x;", "(*x)", "x[]", "x[:::]", "f(**x,*y)", "f(a=2,b)", "{x:y,z}", "f((a)=1)"] {
+        assert (try parse_eval(source_text(text)?)) is .Err(.Unsupported)
+    }
+}
+
+test "eval defers duplicate normalized keyword checks" {
+    let tree = parse_eval(source_text("f(g(K=1,K=2))")?)?
+    assert !tree.arena.valid_call_keywords()
+    let ok = parse_eval(source_text("f(**x,**x)")?)?
+    assert ok.arena.valid_call_keywords()
+}
+
+test "decimal digit limit excludes zero and counts digits without separators" {
+    let short_zero = "0_".repeat(4299)
+    let long_zero = "0_".repeat(4300)
+    let ones = "1_".repeat(4299)
+    for zeros in ["0".repeat(4300), "0".repeat(4301), "${short_zero}0", "${long_zero}0"] {
+        let tree = parse_eval(source_text(zeros)?)?
+        let .Expression(id) = tree.root else { assert false; return }
+        let .Some(item) = tree.arena.expression(id) else { assert false; return }
+        assert item.span.end_col_offset is .Some(end) && end == zeros.len()
+        let .Constant { value, kind } = item.node else { assert false; return }
+        assert kind.is_none() && value is .Int(digits) && digits == zeros.replace("_", "")
+    }
+    for valid in ["1".repeat(4300), "${ones}1"] {
+        let _ = parse_eval(source_text(valid)?)?
+        assert (try parse_eval(source_text("${valid}1")?)) is .Err(.Unsupported)
+    }
+}

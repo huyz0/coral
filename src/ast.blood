@@ -34,6 +34,7 @@ pub enum Binary {
 @derive(std.Json)
 pub enum Literal {
     Null, Ellipsis, Bool { value: bool }, Int { digits: str },
+    RadixInt { spelling: str },
     Float { decimal: str }, Imaginary { decimal: str },
     Text { value: str }, Bytes { value: Vec<u8> }
 }
@@ -43,6 +44,14 @@ pub struct Keyword { arg: Option<str>, value: ExprId, span: Span }
 
 @derive(std.Json)
 pub enum Expr {
+    Tuple { elts: Vec<ExprId>, ctx: Context },
+    List { elts: Vec<ExprId>, ctx: Context },
+    Set { elts: Vec<ExprId> },
+    Dict { keys: Vec<Option<ExprId>>, values: Vec<ExprId> },
+    Starred { value: ExprId, ctx: Context },
+    Attribute { value: ExprId, attr: str, ctx: Context },
+    Subscript { value: ExprId, slice: ExprId, ctx: Context },
+    Slice { lower: Option<ExprId>, upper: Option<ExprId>, step: Option<ExprId> },
     Name { id: str, ctx: Context },
     Call { func: ExprId, args: Vec<ExprId>, keywords: Vec<Keyword> },
     Constant { value: Literal, kind: Option<str> },
