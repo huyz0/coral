@@ -88,6 +88,11 @@ pub fn TokenStream.record(s: TokenStream, i: u64) -> TokenRecord fails { SourceE
         }
     } else {
         row.line = s.source.physical_line(a.line)?
+        if t.kind == "STRING" && b.line > a.line {
+            for line in a.line+1..b.line+1 {
+                row.line.push(s.source.physical_line(line)?)
+            }
+        }
         if t.kind == "NEWLINE" || t.kind == "NL" {
             row.end_line = a.line
             row.end_column = a.column + (if row.text.len() == 2 { 2 } else { 1 })
@@ -150,22 +155,20 @@ pub fn scan(move source: Source) -> TokenStream fails { ScanError } {
         if i == text.len() { break }
         let start = i
         let c = text.byte(i)
-        if name_width(text, i, true) != 0 {
+        let lit = literal_extent(text, i)
+        if lit.kind == "NUMBER" || lit.kind == "STRING" {
+            i = lit.end
+            emit(mut tokens, lit.kind, start, i)
+        } else if lit.kind != "" {
+            fail .Literal
+        } else if name_width(text, i, true) != 0 {
             while i < text.len() {
                 let width = name_width(text, i, false)
                 if width == 0 { break }
                 i += width
             }
             emit(mut tokens, "NAME", start, i)
-        } else if std.text.is_ascii_digit(c) {
-            while i < text.len() && std.text.is_ascii_digit(text.byte(i)) { i += 1 }
-            if i < text.len() && (text.byte(i) == 46 || name_width(text, i, true) != 0) {
-                fail .Literal
-            }
-            emit(mut tokens, "NUMBER", start, i)
         } else {
-            if c == 34 || c == 39 || (c == 46 && i+1 < text.len() &&
-                std.text.is_ascii_digit(text.byte(i+1))) { fail .Literal }
             if c >= 128 { fail .InvalidCharacter }
             while i < text.len() && i-start < 3 && text.byte(i) < 128 { i += 1 }
             let exact = operator_kind(text[start..i])

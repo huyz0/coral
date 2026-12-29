@@ -1,0 +1,32 @@
+namespace coral
+
+test "literal extent stops before operators and leaves names alone" {
+    assert literal_extent("x=.5e-2+2j", 2).end == 7
+    assert literal_extent("0x_FF.real", 0).end == 5
+    assert literal_extent("bravo", 0).kind == ""
+    assert literal_extent("...", 0).kind == ""
+    assert literal_extent("fR'{}'", 0).kind == "FSTRING"
+    assert literal_extent("", 0).kind == ""
+}
+
+test "literal digits survive without M0 conversion" {
+    let s = "9".repeat(4096)
+    let t = literal_extent(s, 0)
+    assert t.end == 4096 && decode_literal(s, t).digits == s
+    let b = "0b_10_01"
+    let n = decode_literal(b, literal_extent(b, 0))
+    assert n.digits == "1001" && n.radix == 2
+}
+
+test "literal errors are local and reset" {
+    for _ in 0..8 {
+        for bad in ["1_", "01", "0x", "1e+", "1.2_", "r'abc\\'", "'''"] {
+            assert literal_extent(bad, 0).kind == "ERROR"
+        }
+        for bad in [r#"'\x'"#, r#"'\u00'"#, r#"'\U00110000'"#, r#"b'\xg0'"#] {
+            assert decode_literal(bad, literal_extent(bad, 0)).message != ""
+        }
+        assert literal_extent("9if x else 0", 0).warning == "invalid decimal literal"
+        assert literal_extent("2j", 0).warning == ""
+    }
+}

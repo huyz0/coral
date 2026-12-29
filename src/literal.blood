@@ -1,0 +1,316 @@
+namespace coral
+
+// Call before NAME and OP on a normalized UTF-8 boundary. Empty kind leaves
+// the cursor alone. FSTRING transfers control at start to the mode scanner.
+// Only NUMBER and STRING may be emitted. ERROR carries a lexical diagnostic.
+pub struct LiteralExtent {
+    pub kind: str, pub start: u64, pub end: u64,
+    pub form: str, pub radix: u64, pub raw: bool,
+    pub body: u64, pub limit: u64,
+    pub message: str, pub at: u64, pub warning: str,
+}
+
+fn lit_byte(s: str, i: u64) -> u8 {
+    if i < s.len() { s.byte(i) } else { 0 }
+}
+
+fn lit_digit(c: u8) -> u64 {
+    if c >= 48 && c <= 57 { return c.to_u64()-48 }
+    if c >= 65 && c <= 70 { return c.to_u64()-55 }
+    if c >= 97 && c <= 102 { return c.to_u64()-87 }
+    16
+}
+
+fn lit_error(mut t: LiteralExtent, at: u64, message: str) {
+    t.kind = "ERROR"
+    t.at = at
+    t.message = message.clone()
+}
+
+// Runs start at a required digit. Only radix prefixes permit a leading '_'.
+fn lit_digits(s: str, mut t: LiteralExtent, label: str) {
+    loop {
+        let c = lit_byte(s, t.end)
+        if lit_digit(c) >= t.radix {
+            if std.text.is_ascii_digit(c) {
+                lit_error(mut t, t.end, "invalid digit '${s[t.end..t.end+1]}' in $label literal")
+            } else {
+                lit_error(mut t, t.end-1, "invalid $label literal")
+            }
+            return
+        }
+        t.end += 1
+        if lit_byte(s, t.end) == 95 { t.end += 1 }
+        else if lit_digit(lit_byte(s, t.end)) >= t.radix { return }
+    }
+}
+
+// A keyword touching a number can be legal with a SyntaxWarning.
+fn lit_keyword(s: str, i: u64) -> bool {
+    for word in ["and", "else", "for", "if", "in", "is", "not", "or"] {
+        if s[i..].starts_with(word) {
+            let c = lit_byte(s, i+word.len())
+            return c < 128 && !std.text.is_ascii_alpha(c) && !std.text.is_ascii_digit(c) && c != 95
+        }
+    }
+    false
+}
+
+fn lit_number(s: str, mut t: LiteralExtent) {
+    t.kind = "NUMBER"
+    t.form = "int"
+    t.radix = 10
+    let label = "decimal"
+    let first = s.byte(t.start)
+    if first == 48 {
+        let c = lit_byte(s, t.start+1)
+        if c == 120 || c == 88 { t.radix = 16; label = "hexadecimal" }
+        if c == 111 || c == 79 { t.radix = 8; label = "octal" }
+        if c == 98 || c == 66 { t.radix = 2; label = "binary" }
+    }
+    if t.radix != 10 {
+        t.end += 2
+        if lit_byte(s, t.end) == 95 { t.end += 1 }
+        t.body = t.end
+        lit_digits(s, mut t, label)
+    } else {
+        if first != 46 {
+            lit_digits(s, mut t, label)
+            if t.kind == "ERROR" { return }
+        }
+        if lit_byte(s, t.end) == 46 {
+            t.form = "float"
+            t.end += 1
+            if std.text.is_ascii_digit(lit_byte(s, t.end)) {
+                lit_digits(s, mut t, label)
+                if t.kind == "ERROR" { return }
+            }
+        }
+        let e = lit_byte(s, t.end)
+        if (e == 101 || e == 69) && !lit_keyword(s, t.end) {
+            t.form = "float"
+            t.end += 1
+            let sign = lit_byte(s, t.end)
+            if sign == 43 || sign == 45 { t.end += 1 }
+            else if !std.text.is_ascii_digit(sign) {
+                lit_error(mut t, t.end-2, "invalid decimal literal")
+                return
+            }
+            lit_digits(s, mut t, label)
+            if t.kind == "ERROR" { return }
+        }
+        let j = lit_byte(s, t.end)
+        if j == 106 || j == 74 {
+            t.form = "imaginary"
+            label = "imaginary"
+            t.end += 1
+        }
+        if first == 48 && t.form == "int" {
+            for i in t.start+1..t.end {
+                if s.byte(i) != 48 && s.byte(i) != 95 {
+                    lit_error(mut t, t.start, "leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers")
+                    return
+                }
+            }
+        }
+    }
+    if t.kind == "ERROR" { return }
+    t.limit = t.end
+    let next = lit_byte(s, t.end)
+    if std.text.is_ascii_digit(next) && t.radix != 10 {
+        lit_error(mut t, t.end, "invalid digit '${s[t.end..t.end+1]}' in $label literal")
+    } else if next == 95 || std.text.is_ascii_alpha(next) || std.text.is_ascii_digit(next) {
+        if lit_keyword(s, t.end) { t.warning = "invalid $label literal" }
+        else { lit_error(mut t, t.end-1, "invalid $label literal") }
+    }
+}
+
+fn lit_quote(c: u8) -> bool { c == 34 || c == 39 }
+
+pub fn literal_extent(s: str, start: u64) -> LiteralExtent {
+    let t = LiteralExtent { kind: "", start: start, end: start, form: "", radix: 0,
+        raw: false, body: start, limit: start, message: "", at: start, warning: "" }
+    let c = lit_byte(s, start)
+    if std.text.is_ascii_digit(c) || (c == 46 && std.text.is_ascii_digit(lit_byte(s, start+1))) {
+        lit_number(s, mut t)
+        return t
+    }
+    let q = start
+    if !lit_quote(c) {
+        if !std.text.is_ascii_alpha(c) { return t }
+        q += 1
+        if std.text.is_ascii_alpha(lit_byte(s, q)) { q += 1 }
+        if !lit_quote(lit_byte(s, q)) { return t }
+        let prefix = std.text.ascii_lower_str(s[start..q].clone())
+        if prefix == "f" || prefix == "rf" || prefix == "fr" {
+            t.kind = "FSTRING"
+            return t
+        }
+        if prefix != "r" && prefix != "u" && prefix != "b" && prefix != "br" && prefix != "rb" { return t }
+        t.raw = prefix.contains("r")
+        if prefix.contains("b") { t.form = "bytes" }
+    }
+    if t.form == "" { t.form = "text" }
+    let quote = s.byte(q)
+    let triple = lit_byte(s, q+1) == quote && lit_byte(s, q+2) == quote
+    let width: u64 = if triple { 3 } else { 1 }
+    t.body = q + width
+    let i = t.body
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == quote && (!triple || (lit_byte(s, i+1) == quote && lit_byte(s, i+2) == quote)) {
+            t.kind = "STRING"
+            t.limit = i
+            t.end = i + width
+            return t
+        }
+        if !triple && b == 10 { break }
+        if b == 92 && i+1 < s.len() { i += 1 }
+        i += 1
+    }
+    let line = 1 + s[0..i].count("\n")
+    if i == s.len() && s.byte(i-1) == 10 { line -= 1 }
+    let what = if triple { "triple-quoted string" } else { "string" }
+    lit_error(mut t, start, "unterminated $what literal (detected at line $line)")
+    t
+}
+
+// Frontend data only. Text units include escaped surrogates, which cannot
+// round-trip through a UTF-8 str. Byte units are always in 0..255. Numeric
+// digits omit separators and radix prefixes, with no machine-integer bound.
+pub struct LiteralData {
+    pub form: str, pub radix: u64, pub digits: str, pub units: Vec<u64>,
+    pub warning: str, pub message: str, pub deferred: bool,
+}
+
+fn lit_simple(c: u8) -> u64 {
+    match c {
+        92 => 92, 34 => 34, 39 => 39, 97 => 7, 98 => 8, 102 => 12,
+        110 => 10, 114 => 13, 116 => 9, 118 => 11, _ => 256,
+    }
+}
+
+// CPython feeds non-ASCII scalars to the Unicode escape codec as ten
+// ASCII bytes each. Compute these diagnostic offsets only on failure.
+fn lit_codec_offset(s: str, body: u64, end: u64) -> u64 {
+    let i = body
+    let n: u64 = 0
+    while i < end {
+        if s.byte(i) < 128 { n += 1; i += 1 }
+        else { n += 10; i += std.text.decode_char(s, i).len }
+    }
+    n
+}
+
+fn lit_unicode_error(s: str, body: u64, slash: u64, end: u64, detail: str) -> str {
+    let a = lit_codec_offset(s, body, slash)
+    let b = lit_codec_offset(s, body, end)-1
+    "(unicode error) 'unicodeescape' codec can't decode bytes in position $a-$b: $detail"
+}
+
+// t must be a successful extent from this same normalized buffer.
+pub fn decode_literal(s: str, t: LiteralExtent) -> LiteralData {
+    assert t.kind == "STRING" || t.kind == "NUMBER"
+    let data = LiteralData { form: t.form.clone(), radix: t.radix, digits: "", units: [],
+        warning: t.warning.clone(), message: "", deferred: false }
+    if t.kind == "NUMBER" {
+        data.digits = s[t.body..t.limit].clone().replace("_", "")
+        return data
+    }
+    let bytes = t.form == "bytes"
+    if bytes {
+        for j in t.body..t.limit {
+            if s.byte(j) >= 128 {
+                data.message = "bytes can only contain ASCII literal characters"
+                return data
+            }
+        }
+    }
+    let i = t.body
+    while i < t.limit {
+        if t.raw || s.byte(i) != 92 {
+            let scalar = std.text.decode_char(s, i)
+            data.units.push(scalar.c.to_u64())
+            i += scalar.len
+            continue
+        }
+        let slash = i
+        i += 1
+        let c = s.byte(i)
+        if c >= 128 {
+            data.units.push(92)
+            continue
+        }
+        i += 1
+        if c == 10 { continue }
+        let simple = lit_simple(c)
+        if simple < 256 {
+            data.units.push(simple)
+        } else if lit_digit(c) < 8 {
+            let value = lit_digit(c)
+            while i < t.limit && i-slash < 4 && lit_digit(s.byte(i)) < 8 {
+                value = value*8 + lit_digit(s.byte(i))
+                i += 1
+            }
+            if value > 255 && data.warning == "" {
+                data.warning = "invalid octal escape sequence '${s[slash..i]}'"
+            }
+            data.units.push(if bytes { value%256 } else { value })
+        } else if c == 120 || (!bytes && (c == 117 || c == 85)) {
+            let width: u64 = if c == 120 { 2 } else if c == 117 { 4 } else { 8 }
+            let value: u64 = 0
+            for _ in 0..width {
+                if i == t.limit || lit_digit(s.byte(i)) >= 16 {
+                    if bytes {
+                        let pos = slash-t.body
+                        data.message = "(value error) invalid \\x escape at position $pos"
+                    } else {
+                        let code = if width == 2 { "\\xXX" } else if width == 4 { "\\uXXXX" } else { "\\UXXXXXXXX" }
+                        data.message = lit_unicode_error(s, t.body, slash, i, "truncated $code escape")
+                    }
+                    return data
+                }
+                value = value*16 + lit_digit(s.byte(i))
+                i += 1
+            }
+            if value > 1114111 {
+                data.message = lit_unicode_error(s, t.body, slash, i, "illegal Unicode character")
+                return data
+            }
+            data.units.push(value)
+        } else if !bytes && c == 78 {
+            // Named escapes need a Unicode name database, including aliases.
+            if i < t.limit && s.byte(i) == 123 {
+                i += 1
+                let first = i
+                while i < t.limit && s.byte(i) != 125 { i += 1 }
+                if i > first && i < t.limit {
+                    data.deferred = true
+                    return data
+                }
+            }
+            data.message = lit_unicode_error(s, t.body, slash, i, "malformed \\N character escape")
+            return data
+        } else {
+            if data.warning == "" {
+                data.warning = "invalid escape sequence '${s[slash..i]}'"
+            }
+            data.units.push(92)
+            data.units.push(c.to_u64())
+        }
+    }
+    data
+}
+
+// Called by the grammar only for adjacent, successfully decoded strings.
+// The caller retains per-token warnings and spans before folding.
+pub fn append_literal(mut left: LiteralData, right: LiteralData) {
+    assert (left.form == "text" || left.form == "bytes") &&
+        (right.form == "text" || right.form == "bytes")
+    assert !left.deferred && !right.deferred && right.message == ""
+    if left.form != right.form {
+        left.message = "cannot mix bytes and nonbytes literals"
+        return
+    }
+    for unit in right.units { left.units.push(unit) }
+}

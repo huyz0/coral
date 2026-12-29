@@ -25,3 +25,16 @@ Keep complete parsing, byte locations and empty stdout on syntax failure.
 Rerun against the integrated scanner and quantify residual costs under the
 [performance protocol](../plans/performance.md). Sampling can miss peaks.
 These exploratory measurements do not establish release throughput.
+
+## Combined scanner check
+
+With [layout](m1-04.md) and [literals](m1-05.md) in an isolated build,
+the native inventories stayed unchanged. Both CLI modes accepted implicit
+and explicit joins, refused float and hexadecimal arguments, and produced
+no stdout on trailing syntax or indentation errors. For 300,000-byte files
+of 20,000 identical lines, one warmup and ten runs gave median wall times
+of 8.87 ms for `#1234567890123`, 39.48 ms for `x=1+2+3+4+5+6 ` and
+69.63 ms for `print((2+3)*4)`, each line LF-terminated. The assignment
+fails on the first name after scanning the entire file. Investigate token
+allocation first. These workloads differ in token counts and output and
+cannot isolate phase costs.

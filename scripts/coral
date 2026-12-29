@@ -197,6 +197,22 @@ def native_ast():
     return report
 
 
+def literal_inventory(native, mutate=False):
+    args = ["--integrated"]
+    if not native:
+        args.append("--vm")
+    if mutate:
+        args.append("--mutate")
+    report = json.loads(output(sys.executable, "-I", "tests/literals.py", *args, timeout=540))
+    expected = ({"caught": "bytes units[2]"} if mutate else
+                dict(total=118, matched=116, valid=92, rejected=24, unsupported=2,
+                     skipped=0, different=0, untested=0, literals=96, warnings=6,
+                     public_records=372))
+    if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
+        raise ValueError(f"incomplete literal verification: {report}")
+    return report
+
+
 def layout_inventory(native, mutate=False):
     args = [] if native else ["--vm"]
     if mutate:
@@ -216,7 +232,7 @@ def token_inventory(native, mutate=False):
         args.append("--mutate")
     report = json.loads(output(sys.executable, "-I", "tests/tokens.py", *args, timeout=420))
     expected = ({"caught": "shift records[2].exact_type"} if mutate else
-                dict(total=107, matched=94, records=678, unsupported=10,
+                dict(total=107, matched=97, records=690, unsupported=7,
                      skipped=3, different=0, untested=0))
     if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
         raise ValueError(f"incomplete tokenizer verification: {report}")
@@ -237,6 +253,8 @@ def steps(command):
         yield "source-maps-v1", lambda: source_maps(command == "verify")
         yield "layout-v1", lambda: layout_inventory(command == "verify")
         yield "layout-mutation", lambda: layout_inventory(command == "verify", mutate=True)
+        yield "literals-v1", lambda: literal_inventory(command == "verify")
+        yield "literal-mutation", lambda: literal_inventory(command == "verify", mutate=True)
         yield "tokens-v1", lambda: token_inventory(command == "verify")
         yield "token-mutation", lambda: token_inventory(command == "verify", mutate=True)
     if command == "verify":
