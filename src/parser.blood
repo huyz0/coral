@@ -1,0 +1,167 @@
+namespace coral
+
+@derive(std.Json)
+struct ParsedModule { arena: coral.ast.Arena, root: coral.ast.Root }
+
+@derive(Copy)
+struct Mark { offset: u64, line: u64, column: u64 }
+
+struct Parser {
+    scanner: Scanner,
+    stream: TokenStream,
+    cursor: TokenCursor,
+    arena: coral.ast.Arena,
+    end: u64 = 0,
+    line: u64 = 1,
+    line_start: u64 = 0
+}
+
+fn Parser.at(p: Parser, exact: str) -> bool {
+    p.stream.tokens[p.cursor.index].exact == exact
+}
+
+// Input is consumed monotonically. Advance once per crossed physical
+// line, including lines skipped by the cursor and explicit joins. Subtract
+// normalized offsets directly for AST byte columns, even for non-ASCII.
+fn Parser.mark(mut p: Parser, offset: u64) -> Mark {
+    let s = p.stream.source
+    while p.line < s.lines.len() {
+        let next = s.checkpoints[s.lines[p.line]].normalized
+        if next > offset { break }
+        p.line += 1
+        p.line_start = next
+    }
+    Mark { offset, line: p.line, column: offset - p.line_start }
+}
+
+fn Parser.start(mut p: Parser) -> Mark {
+    let offset = p.stream.tokens[p.cursor.index].start
+    p.mark(offset)
+}
+
+// fill always leaves a non-trivia token or ENDMARKER last. Only
+// offsets and node IDs can survive advance, never a borrowed token.
+fn Parser.refill(mut p: Parser) fails { EvalError } {
+    p.scanner.fill(p.stream.source.normalized, mut p.stream.tokens, 256) catch { _ => fail .Unsupported }
+    p.cursor = p.stream.cursor()
+}
+
+fn Parser.advance(mut p: Parser) fails { EvalError } {
+    p.end = p.stream.tokens[p.cursor.index].end
+    if p.cursor.index + 1 == p.stream.tokens.len() {
+        p.stream.tokens.clear()
+        p.refill()?
+    } else {
+        p.cursor.bump(p.stream)
+    }
+}
+
+fn Parser.expect(mut p: Parser, exact: str) fails { EvalError } {
+    if !p.at(exact) { fail .Unsupported }
+    p.advance()?
+}
+
+// Only consumed grammar tokens contribute to a span, never skipped trivia.
+// Grouping changes the enclosing production's extent, not the inner node's.
+fn Parser.location(mut p: Parser, start: Mark) -> coral.ast.Span {
+    let offset = p.end
+    let end = p.mark(offset)
+    coral.ast.Span { lineno: start.line, col_offset: start.column,
+        end_lineno: .Some(end.line), end_col_offset: .Some(end.column) }
+}
+
+fn factor(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+    if depth > 128 { fail .Limit }
+    let start = p.start()
+    if p.at("LPAR") {
+        p.advance()?
+        let inner = expression(mut p, depth + 1)?
+        p.expect("RPAR")?
+        return inner
+    }
+    if p.at("PLUS") || p.at("MINUS") {
+        let op: coral.ast.Unary = if p.at("PLUS") { .UAdd } else { .USub }
+        p.advance()?
+        let operand = factor(mut p, depth + 1)?
+        let span = p.location(start)
+        return p.arena.expr(.UnaryOp { op, operand }, span)
+    }
+    p.expect("NUMBER")?
+    let digits = p.stream.source.normalized[start.offset..p.end].clone()
+    // The scanner also emits NUMBER for forms outside M0.
+    for i in 0..digits.len() {
+        if !std.text.is_ascii_digit(digits.byte(i)) ||
+            (digits.byte(0) == 48 && digits.byte(i) != 48) { fail .Unsupported }
+    }
+    let span = p.location(start)
+    p.arena.expr(.Constant { value: .Int(move digits), kind: .None }, span)
+}
+
+fn product(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+    let start = p.start()
+    let left = factor(mut p, depth)?
+    while p.at("STAR") {
+        p.advance()?
+        let right = factor(mut p, depth)?
+        let span = p.location(start)
+        left = p.arena.expr(.BinOp { left, op: .Mult, right }, span)
+    }
+    left
+}
+
+fn expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+    let start = p.start()
+    let left = product(mut p, depth)?
+    while p.at("PLUS") || p.at("MINUS") {
+        let op: coral.ast.Binary = if p.at("PLUS") { .Add } else { .Sub }
+        p.advance()?
+        let right = product(mut p, depth)?
+        let span = p.location(start)
+        left = p.arena.expr(.BinOp { left, op, right }, span)
+    }
+    left
+}
+
+fn parse_module(move source: Source) -> ParsedModule fails { EvalError } {
+    let stream = start_stream(move source) catch { _ => fail .Unsupported }
+    let p = Parser { stream: move stream, cursor: TokenCursor { index: 0 },
+        scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
+    p.refill()?
+    // Size for short statements. Eight bytes is the shortest print(0).
+    // Cap speculative storage, especially on comment-heavy files. All
+    // vectors continue growing as needed, including on a single long line.
+    let estimate = p.stream.source.normalized.len() / 8
+    if estimate > p.stream.source.lines.len() { estimate = p.stream.source.lines.len() }
+    if estimate > 32768 { estimate = 32768 }
+    if !p.at("ENDMARKER") && estimate > 1 {
+        p.arena.reserve_prints(estimate)
+    }
+    let body: Vec<coral.ast.StmtId> = []
+    while !p.at("ENDMARKER") {
+        let start = p.start()
+        if !p.at("NAME") { fail .Unsupported }
+        let id = p.stream.identity(p.cursor.index) catch { _ => fail .Unsupported }
+        if id != "print" { fail .Unsupported }
+        p.advance()?
+        let name = p.location(start)
+        let func = p.arena.expr(.Name { id: move id, ctx: .Load }, name)
+        p.expect("LPAR")?
+        let arg = expression(mut p, 0)?
+        p.expect("RPAR")?
+        let span = p.location(start)
+        let call = p.arena.expr(.Call { func, args: [arg], keywords: [] }, span)
+        body.push(p.arena.stmt(.Expr(call), span))
+        p.expect("NEWLINE")?
+    }
+    ParsedModule { arena: move p.arena, root: .Module { body: move body, type_ignores: [] } }
+}
+
+namespace coral.ast
+
+pub fn new_arena() -> Arena { Arena {} }
+
+// An initial budget for the callee, call and a short arithmetic expression.
+pub fn Arena.reserve_prints(mut a: Arena, count: u64) {
+    a.statements.reserve(count)
+    a.expressions.reserve(count * 8)
+}

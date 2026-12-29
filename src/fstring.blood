@@ -1,0 +1,148 @@
+namespace coral
+
+// File-local stack. A literal frame saves its quote across fields. A field
+// frame changes mode in place and saves the opener's layout depth so that
+// delimiters inside e.g. a dict or subscript cannot terminate the field.
+@derive(Copy)
+enum FMode { Literal, Expression, Debug, Conversion, Spec, SpecTail, SpecEnd }
+
+@derive(Copy)
+struct FFrame {
+    mode: FMode, quote: u8, width: u64, raw: bool,
+    depth: u64, fields: u64, seen: bool,
+}
+
+struct FStack { frames: Vec<FFrame>, strings: u64 }
+
+fn FStack.open(mut f: FStack, text: str, start: u64, mut tokens: Vec<Token>)
+    -> u64 fails { ScanError } {
+    if f.strings >= 149 { fail .TooDeep }
+    let q = start+1
+    if !lit_quote(text.byte(q)) { q += 1 }
+    let quote = text.byte(q)
+    let width: u64 = if lit_byte(text, q+1) == quote && lit_byte(text, q+2) == quote { 3 } else { 1 }
+    f.frames.push(FFrame { mode: .Literal, quote: quote, width: width, raw: q == start+2,
+        depth: 0, fields: 0, seen: false })
+    f.strings += 1
+    emit(mut tokens, "FSTRING_START", start, q+width)
+    q+width
+}
+
+fn f_operator(mut tokens: Vec<Token>, exact: str, at: u64) {
+    tokens.push(Token { kind: "OP", exact: exact.clone(), start: at, end: at+1 })
+}
+
+// Called before layout. Every successful return consumes input, even
+// when tokenize exposes an empty middle at the end of a format spec.
+fn FStack.region(mut f: FStack, text: str, start: u64, mut layout: Layout,
+    mut tokens: Vec<Token>) -> u64 fails { ScanError } {
+    let top = f.frames.len()-1
+    let frame = f.frames[top]
+    let spec = frame.mode is .Spec || frame.mode is .SpecTail
+    let i = start
+    while i < text.len() {
+        let c = text.byte(i)
+        let next = lit_byte(text, i+1)
+        if c == frame.quote && (frame.width == 1 ||
+            (next == c && lit_byte(text, i+2) == c)) {
+            if spec { fail .Literal }
+            if i > start { emit(mut tokens, "FSTRING_MIDDLE", start, i) }
+            emit(mut tokens, "FSTRING_END", i, i+frame.width)
+            f.frames.truncate(top)
+            f.strings -= 1
+            return i+frame.width
+        }
+        if c == 10 && frame.width == 1 {
+            if !(frame.mode is .Spec) { fail .Literal }
+            // A single-quoted spec can hand a newline back to field trivia.
+            emit(mut tokens, "FSTRING_MIDDLE", start, i)
+            emit(mut tokens, "NL", i, i+1)
+            f.frames[top].mode = .SpecEnd
+            return i+1
+        }
+        if c == 123 || c == 125 {
+            if c == next && (!spec || (c == 123 && frame.mode is .SpecTail)) {
+                // The second brace is consumed but outside the public span.
+                emit(mut tokens, "FSTRING_MIDDLE", start, i+1)
+                return i+2
+            }
+            if i > start || (spec && (c == 125 || next == 123)) {
+                emit(mut tokens, "FSTRING_MIDDLE", start, i)
+            }
+            if c == 125 {
+                if !spec { fail .Literal }
+                layout.bracket(c) catch { _ => fail .Layout }
+                f_operator(mut tokens, "RBRACE", i)
+                f.frames.truncate(top)
+            } else {
+                if frame.fields >= 3 { fail .TooDeep }
+                // After a nested replacement, doubled opening braces in
+                // the remaining spec again behave like escaped text.
+                if spec { f.frames[top].mode = .SpecTail }
+                layout.bracket(c) catch { _ => fail .Layout }
+                f_operator(mut tokens, "LBRACE", i)
+                f.frames.push(FFrame { mode: .Expression, quote: frame.quote, width: frame.width,
+                    raw: frame.raw, depth: layout.closers.len(), fields: frame.fields+1, seen: false })
+            }
+            return i+1
+        }
+        if c == 92 {
+            if !frame.raw && next == 78 && lit_byte(text, i+2) == 123 {
+                // Preserve the name for later decoding. Its braces are text.
+                i += 3
+                while i < text.len() && text.byte(i) != 125 {
+                    if text.byte(i) == frame.quote || text.byte(i) == 10 { fail .Literal }
+                    i += 1
+                }
+                if i == text.len() { fail .Literal }
+                emit(mut tokens, "FSTRING_MIDDLE", start, i+1)
+                return i+1
+            }
+            if next != 123 && next != 125 { i += 1 }
+        }
+        i += 1
+    }
+    fail .Literal
+}
+
+// Layout has consumed trivia and checked the next bracket. Use its depth
+// BEFORE that bracket. Returning start transfers one ordinary token to scan.
+// Retain '=' and raw offsets for M1-09, including spaces after a debug '='.
+fn FStack.field(mut f: FStack, text: str, start: u64, depth: u64,
+    mut tokens: Vec<Token>) -> u64 fails { ScanError } {
+    let top = f.frames.len()-1
+    let frame = f.frames[top]
+    if depth != frame.depth { return start }
+    let c = text.byte(start)
+    let next = lit_byte(text, start+1)
+    if c == 125 {
+        if !frame.seen { fail .Literal }
+        f_operator(mut tokens, "RBRACE", start)
+        f.frames.truncate(top)
+        return start+1
+    }
+    if frame.mode is .SpecEnd { fail .Literal }
+    if c == 58 {
+        if !frame.seen { fail .Literal }
+        f_operator(mut tokens, "COLON", start)
+        f.frames[top].mode = .Spec
+        return start+1
+    }
+    if frame.mode is .Conversion { fail .Literal }
+    if c == 33 && next != 61 {
+        if !frame.seen || (next != 97 && next != 114 && next != 115) { fail .Literal }
+        f_operator(mut tokens, "EXCLAMATION", start)
+        emit(mut tokens, "NAME", start+1, start+2)
+        f.frames[top].mode = .Conversion
+        return start+2
+    }
+    if frame.mode is .Debug { fail .Literal }
+    if c == 61 && next != 61 {
+        if !frame.seen { fail .Literal }
+        f_operator(mut tokens, "EQUAL", start)
+        f.frames[top].mode = .Debug
+        return start+1
+    }
+    f.frames[top].seen = true
+    start
+}

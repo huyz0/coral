@@ -1,0 +1,56 @@
+namespace coral
+
+test "parser spans, grouping, comments and left folds" {
+    assert execute("# 🌊\r\nprint(4-3-2) # ok\r\n\nprint(-+-(-2)*3)")? == "-1\n-6\n"
+    assert eval_line("print(000) # zero")? == 0
+    assert execute("ｐrint(2)")? == "2\n"
+    assert (try eval_line("print(1)\nprint(2)")) is .Err(.Unsupported)
+    assert (try execute("print(01)")) is .Err(.Unsupported)
+    assert (try execute("print(1)\nif")) is .Err(.Unsupported)
+    // An evaluator running during parsing would stop at Limit instead.
+    assert (try execute("print(1000000001)\nprint(2+)")) is .Err(.Unsupported)
+    assert (try execute("print(1000000001)")) is .Err(.Limit)
+    assert (try execute("print(1000000000+1-1)")) is .Err(.Limit)
+}
+
+test "parser nesting boundary and long flat input" {
+    let signs = "-".repeat(128)
+    assert eval_line("print(${signs}1)")? == 1
+    assert (try eval_line("print(-${signs}1)")) is .Err(.Limit)
+    let open = "(".repeat(128)
+    let close = ")".repeat(128)
+    assert eval_line("print(${open}2${close})")? == 2
+    assert (try eval_line("print((${open}2${close}))")) is .Err(.Limit)
+    let chain = "-1".repeat(512)
+    assert eval_line("print(0${chain})")? == -512
+}
+
+test "parser adapter rejects unsupported trees" {
+    let arena = coral.ast.new_arena()
+    let span = coral.ast.Span { lineno: 1, col_offset: 0, end_lineno: .Some(1), end_col_offset: .Some(1) }
+    let x = arena.expr(.Name { id: "x", ctx: .Load }, span)
+    let b = arena.expr(.Constant { value: .Bool(true), kind: .None }, span)
+    let one = arena.expr(.Constant { value: .Int("1"), kind: .None }, span)
+    let inv = arena.expr(.UnaryOp { op: .Invert, operand: one }, span)
+    let div = arena.expr(.BinOp { left: one, op: .Div, right: one }, span)
+    for id in [x, b, inv, div] {
+        let ev = Evaluator {}
+        assert (try ev.arithmetic(arena, id)) is .Err(.Unsupported)
+    }
+    let call = arena.expr(.Call { func: x, args: [one], keywords: [] }, span)
+    let stmt = arena.stmt(.Expr(call), span)
+    let ev = Evaluator {}
+    assert (try ev.print_value(arena, stmt)) is .Err(.Unsupported)
+    let module = ParsedModule { arena: move arena, root: .Expression(one) }
+    assert (try evaluate(module)) is .Err(.Unsupported)
+}
+
+test "parser token windows preserve joins, comments, EOF and late failures" {
+    let text = "print((2+3)*4)\n".repeat(260)
+    assert execute(text)? == "20\n".repeat(260)
+    let tail = "# é\n".repeat(300)
+    assert execute("${tail}print(\n2 # end\n+3)\n${tail}")? == "5\n"
+    assert (try execute("${text}print(1+)\n")) is .Err(.Unsupported)
+    assert (try execute("${text}print(1\n")) is .Err(.Unsupported)
+    assert (try execute("${text} print(1)\n")) is .Err(.Unsupported)
+}

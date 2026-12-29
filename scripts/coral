@@ -197,6 +197,17 @@ def native_ast():
     return report
 
 
+def native_parser():
+    report = json.loads(output(sys.executable, "-I", "tests/frontend/test_parser.py", timeout=420))
+    expected = dict(ast=dict(matched=131, different=0, unsupported=4, skipped=8),
+                    command=dict(matched=127, different=8, unsupported=6, skipped=0),
+                    file=dict(matched=129, different=8, unsupported=6, skipped=0),
+                    negative_controls=["native identity ast.fields.body[0].fields.value.fields.func.attributes.end_col_offset: expected 7, got 5"])
+    if report != expected:
+        raise ValueError(f"incomplete native parser verification: {report}")
+    return report
+
+
 def literal_inventory(native, mutate=False):
     args = ["--integrated"]
     if not native:
@@ -226,13 +237,26 @@ def layout_inventory(native, mutate=False):
     return report
 
 
+def fstrings_inventory(native, mutate=False):
+    args = [] if native else ["--vm"]
+    if mutate:
+        args.append("--mutate")
+    report = json.loads(output(sys.executable, "-I", "tests/fstrings.py", *args, timeout=420))
+    expected = ({"caught": "nested escaped brace end column"} if mutate else
+                dict(total=76, matched=75, records=790, rejected=20, unsupported=1,
+                     skipped=0, different=0, untested=0))
+    if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
+        raise ValueError(f"incomplete fstrings verification: {report}")
+    return report
+
+
 def token_inventory(native, mutate=False):
     args = [] if native else ["--vm"]
     if mutate:
         args.append("--mutate")
     report = json.loads(output(sys.executable, "-I", "tests/tokens.py", *args, timeout=420))
     expected = ({"caught": "shift records[2].exact_type"} if mutate else
-                dict(total=107, matched=97, records=690, unsupported=7,
+                dict(total=107, matched=98, records=698, unsupported=6,
                      skipped=3, different=0, untested=0))
     if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
         raise ValueError(f"incomplete tokenizer verification: {report}")
@@ -255,6 +279,8 @@ def steps(command):
         yield "layout-mutation", lambda: layout_inventory(command == "verify", mutate=True)
         yield "literals-v1", lambda: literal_inventory(command == "verify")
         yield "literal-mutation", lambda: literal_inventory(command == "verify", mutate=True)
+        yield "fstrings-v1", lambda: fstrings_inventory(command == "verify")
+        yield "fstrings-mutation", lambda: fstrings_inventory(command == "verify", mutate=True)
         yield "tokens-v1", lambda: token_inventory(command == "verify")
         yield "token-mutation", lambda: token_inventory(command == "verify", mutate=True)
     if command == "verify":
@@ -263,6 +289,7 @@ def steps(command):
     if command in ("verify", "bench"):
         yield "release", release
     if command == "verify":
+        yield "native-parser", native_parser
         yield "oracle", oracle
         yield "file-smoke", smoke
     if command == "bench":

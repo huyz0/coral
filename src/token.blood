@@ -88,14 +88,26 @@ pub fn TokenStream.record(s: TokenStream, i: u64) -> TokenRecord fails { SourceE
         }
     } else {
         row.line = s.source.physical_line(a.line)?
-        if t.kind == "STRING" && b.line > a.line {
+        if (t.kind == "STRING" || t.kind == "FSTRING_MIDDLE") && b.line > a.line {
             for line in a.line+1..b.line+1 {
                 row.line.push(s.source.physical_line(line)?)
             }
         }
+        // tokenize splits CRLF between a single-quoted format spec
+        // and its NL. Keep normalized token boundaries intact for parsing.
+        if t.kind == "FSTRING_MIDDLE" && i+1 < s.tokens.len() &&
+            s.tokens[i+1].kind == "NL" && lit_byte(s.source.decoded, b.decoded) == 13 {
+            row.text.push("\r")
+            row.end_column += 1
+        }
+        if t.kind == "NL" && i > 0 && s.tokens[i-1].kind == "FSTRING_MIDDLE" &&
+            row.text == "\r\n" {
+            row.text = "\n"
+            row.start_column += 1
+        }
         if t.kind == "NEWLINE" || t.kind == "NL" {
             row.end_line = a.line
-            row.end_column = a.column + (if row.text.len() == 2 { 2 } else { 1 })
+            row.end_column = row.start_column + (if row.text.len() == 2 { 2 } else { 1 })
         }
     }
     row
@@ -137,28 +149,62 @@ fn emit(mut tokens: Vec<Token>, kind: str, start: u64, end: u64) {
     tokens.push(Token { kind: kind.clone(), exact: kind.clone(), start: start, end: end })
 }
 
-pub fn scan(move source: Source) -> TokenStream fails { ScanError } {
+// The public scanner drains the entire input. The parser may instead
+// refill a reusable token window. A layout run and the token it precedes
+// stay together, so the window size is a target, not a hard limit.
+struct Scanner {
+    layout: Layout, offset: u64 = 0,
+    modes: FStack = FStack { frames: [], strings: 0 }
+}
+
+fn start_stream(move source: Source) -> TokenStream fails { ScanError } {
     let tokens: Vec<Token> = []
     if !(source.encoding is .Text) { emit(mut tokens, "ENCODING", 0, 0) }
-    let text = source.normalized
     if !(source.encoding is .Text) &&
         source.decoded.count("\r") != source.decoded.count("\r\n") { fail .BareCR }
-    let i: u64 = 0
-    let layout = new_layout()
-    while true {
-        i = layout.before_token(text, i, mut tokens) catch {
+    TokenStream { source: move source, tokens: move tokens }
+}
+
+fn Scanner.fill(mut scanner: Scanner, text: str, mut tokens: Vec<Token>, target: u64)
+    fails { ScanError } {
+    let i = scanner.offset
+    while tokens.len() < target || scanner.modes.frames.len() != 0 {
+        if scanner.modes.frames.len() != 0 {
+            let mode = scanner.modes.frames[scanner.modes.frames.len()-1].mode
+            if mode is .Literal || mode is .Spec || mode is .SpecTail {
+                let end = scanner.modes.region(text, i, mut scanner.layout, mut tokens)?
+                assert end > i
+                i = end
+                continue
+            }
+        }
+        let depth = scanner.layout.closers.len()
+        i = scanner.layout.before_token(text, i, mut tokens) catch {
             LayoutError.Unindent => fail .Unindent,
             LayoutError.Tabs => fail .Tabs,
             LayoutError.TooDeep => fail .TooDeep,
             _ => fail .Layout,
         }
-        if i == text.len() { break }
+        if i == text.len() {
+            if scanner.modes.frames.len() != 0 { fail .Literal }
+            emit(mut tokens, "ENDMARKER", i, i)
+            return
+        }
+        if scanner.modes.frames.len() != 0 {
+            let end = scanner.modes.field(text, i, depth, mut tokens)?
+            if end > i {
+                i = end
+                continue
+            }
+        }
         let start = i
         let c = text.byte(i)
         let lit = literal_extent(text, i)
         if lit.kind == "NUMBER" || lit.kind == "STRING" {
             i = lit.end
             emit(mut tokens, lit.kind, start, i)
+        } else if lit.kind == "FSTRING" {
+            i = scanner.modes.open(text, i, mut tokens)?
         } else if lit.kind != "" {
             fail .Literal
         } else if name_width(text, i, true) != 0 {
@@ -181,6 +227,12 @@ pub fn scan(move source: Source) -> TokenStream fails { ScanError } {
         }
         assert i > start
     }
-    emit(mut tokens, "ENDMARKER", i, i)
-    TokenStream { source: move source, tokens: move tokens }
+    scanner.offset = i
+}
+
+pub fn scan(move source: Source) -> TokenStream fails { ScanError } {
+    let stream = start_stream(move source)?
+    let scanner = Scanner { layout: new_layout() }
+    scanner.fill(stream.source.normalized, mut stream.tokens, std.u64.MAX)?
+    stream
 }

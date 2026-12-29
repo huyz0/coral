@@ -2,7 +2,9 @@
 
 An experimental, standalone implementation of Python in [Blood](https://github.com/anomalyco/blood). CPython is the **behavioral oracle**, not an embedded interpreter or a runtime dependency.
 
-## Current status: M0 (bootstrap)
+## Current status · M1 frontend in progress
+
+Coral parses complete bounded print modules before evaluation, including comments and line continuations. The [coverage ledger](docs/parity.md) separates token support, AST comparison and executable behavior. F-string evaluation remains unsupported.
 
 Coral evaluates a small, explicit subset: top-level `print(expression)` statements, decimal integers with magnitude up to 10^9, unary plus/minus, multiplication, addition, subtraction and parentheses. It does not yet implement Python's full numeric semantics, grammar, exceptions, side effects, object model, standard library or C extension ABI. Unsupported statements and out-of-range intermediate values are rejected; these errors are not yet CPython-compatible. Do not use Coral in production or execute untrusted programs.
 

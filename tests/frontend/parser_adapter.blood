@@ -1,0 +1,16 @@
+namespace coral
+
+// Test-only entry point. The production CLI never serializes the arena.
+pub fn parsed_json(move source: Source) -> str fails { EvalError } {
+    std.json.encode(parse_module(move source)?)
+}
+
+namespace coral.parser_test
+
+pub fn main() fails { coral.EvalError, coral.SourceError, std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let module = coral.parsed_json(coral.source_bytes(std.sys.Fs.read(args[0])?)?)?
+        std.sys.Stdio.write_out(std.bytes.of_str(module))?
+    }
+}

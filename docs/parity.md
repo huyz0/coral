@@ -7,23 +7,28 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | VM stdout | bounded positive arithmetic | 115 / 115 | 0 | 0 | 0 | 0 |
 | Native CLI `-c` | same inputs, stdout, stderr, exit | 115 / 115 | 0 | 0 | 0 | 0 |
 | Native file | two-print smoke program | 1 / 1 | 0 | 0 | 0 | 0 |
-| Native CLI [exploratory probes](findings/bootstrap.md) | overlapping control, four valid gaps and one invalid diagnostic | 1 / 6 | 1 | 4 | 0 | 0 |
+| Native CLI [exploratory probes](findings/bootstrap.md) | two matches, three valid gaps and one invalid diagnostic | 2 / 6 | 1 | 3 | 0 | 0 |
 | VM [source maps](findings/m1-02.md) | 28 maps, 13 rejection categories, 5 gaps | 41 / 46 | 0 | 5 | 0 | 0 |
 | Native [source maps](findings/m1-02.md) | same inputs via Blood tests | 41 / 46 | 0 | 5 | 0 | 0 |
 | Native [AST model](findings/m1-07.md) | hand-built trees, target subtree and unary chains | 7 / 7 | 0 | 0 | 0 | 0 |
-| VM [tokenizer](findings/m1-03.md) | 690 records in 97 matched programs | 97 / 107 | 0 | 7 | 3 | 0 |
-| Native [tokenizer](findings/m1-03.md) | same inventory via Blood tests | 97 / 107 | 0 | 7 | 3 | 0 |
+| VM [tokenizer](findings/m1-03.md) | 698 records in 98 matched programs | 98 / 107 | 0 | 6 | 3 | 0 |
+| Native [tokenizer](findings/m1-03.md) | same inventory via Blood tests | 98 / 107 | 0 | 6 | 3 | 0 |
 | VM [layout](findings/m1-04.md) | 692 records in 35 programs and 12 rejection categories | 47 / 47 | 0 | 0 | 0 | 0 |
 | Native [layout](findings/m1-04.md) | same inventory via Blood tests | 47 / 47 | 0 | 0 | 0 | 0 |
 | VM [literal forms](findings/m1-05.md) | 92 valid, 24 compile rejections, 2 gaps | 116 / 118 | 0 | 2 | 0 | 0 |
 | Native [literal forms](findings/m1-05.md) | same inventory via Blood tests | 116 / 118 | 0 | 2 | 0 | 0 |
-| General syntax and diagnostics | partial, ad hoc parser | unknown | unknown | unknown | unknown | unknown |
+| VM [f-string scanner](findings/m1-06.md) | 790 records, 20 rejects, bare CR gap | 75 / 76 | 0 | 1 | 0 | 0 |
+| Native [f-string scanner](findings/m1-06.md) | same inventory via Blood tests | 75 / 76 | 0 | 1 | 0 | 0 |
+| Native [parsed AST](findings/m1-08.md) | print modules, eight rejected inputs skipped | 131 / 143 | 0 | 4 | 8 | 0 |
+| Native parser command | stdout, stderr and exit | 127 / 141 | 8 | 6 | 0 | 0 |
+| Native parser file | includes two byte-only cases | 129 / 143 | 8 | 6 | 0 | 0 |
+| General syntax and diagnostics | partial, bounded print grammar | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |
 
-The 115 cases are shared across two execution paths. Count them once per path. The two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python but unsupported by Coral. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
+The 115 cases are shared across two execution paths. Count them once per path. The original two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python but unsupported by Coral. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
 
-The AST inventory lists 111 concrete classes. Only the seven native model samples above have structured comparisons. VM tests cover arena growth and ID lookup. Neither the class count nor those samples measure production parsing.
+The AST inventory lists 111 concrete classes. The seven hand-built samples and the production parser comparisons are separate native lanes. VM tests exercise the arena and parser without structured JSON comparison. Parser inventories overlap M0. The eight different diagnostics reflect generic errors with correct refusal and empty stdout. F-string scanning does not establish AST or execution support.
 
 ## Frontend reference checks
 

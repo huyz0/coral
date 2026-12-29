@@ -1,0 +1,48 @@
+namespace coral
+
+test "fstring cursor carries expression and debug spelling" {
+    let s = scan(source_text("f'{ x # note\n + y = !r}'")?)?
+    let c = s.cursor()
+    for expected in ["FSTRING_START", "LBRACE", "NAME", "PLUS", "NAME", "EQUAL",
+        "EXCLAMATION", "NAME", "RBRACE", "FSTRING_END", "NEWLINE", "ENDMARKER"] {
+        assert s.tokens[c.index].exact == expected
+        c.bump(s)
+    }
+    assert s.source.normalized[s.tokens[1].end..s.tokens[8].start] == " x # note\n + y = "
+}
+
+test "fstring resets after errors in each mode" {
+    for _ in 0..4 {
+        for bad in ["f'unfinished", "f'{x", "f'{x= y}'", "f'{x!rr}'",
+            "f'{x:{w'", "if x:\n  (f'{f\"{a!z}\"}')", "f'{[)}'"] {
+            let failed: Option<TokenStream> = try scan(source_text(bad)?)
+            assert failed is .None
+            let s = scan(source_text("f'{a!s:{b}}'")?)?
+            assert s.tokens.len() == 14 && s.tokens[0].kind == "FSTRING_START"
+            assert s.tokens[11].kind == "FSTRING_END" && s.tokens[13].kind == "ENDMARKER"
+        }
+    }
+}
+
+test "fstring depth and progress" {
+    for n in 149..151 {
+        let text = "f'{".repeat(n)
+        text.push("x")
+        text.push("}'".repeat(n))
+        if n == 149 {
+            assert scan(source_text(text)?)?.tokens.len() == n*4+3
+        } else {
+            assert (try scan(source_text(text)?)) is .Err(.TooDeep)
+        }
+    }
+    let text = "f'"
+    text.push("{x:}".repeat(256))
+    text.push("'")
+    let s = scan(source_text(text)?)?
+    assert s.tokens.len() == 1284
+    for i in 0..256 {
+        let t = s.tokens[4+i*5]
+        assert t.kind == "FSTRING_MIDDLE" && t.start == t.end
+        assert s.tokens[5+i*5].end == t.end+1
+    }
+}
