@@ -30,6 +30,16 @@ The 115 cases are shared across two execution paths. Count them once per path. T
 
 The AST inventory lists 111 concrete classes. The seven hand-built samples and the production parser comparisons are separate native lanes. VM tests exercise the arena and parser without structured JSON comparison. Parser inventories overlap M0. The eight different diagnostics reflect generic errors with correct refusal and empty stdout. F-string scanning does not establish AST or execution support.
 
+## Planned Blood module coverage
+
+[Port candidates](plans/m5.md) are unqualified. No module matches are
+credited. Track shared byte, Unicode and numeric primitives separately
+from struct/_struct, json/_json, itertools, collections/_collections and
+re/_sre. Denominators remain unknown until each inventory is frozen.
+For each public and private entry point record generic, forced Blood and
+automatic results separately, including observed dispatch, fallbacks,
+callback order, types and errors. Count unsupported paths explicitly.
+
 ## Frontend reference checks
 
 [M1-01](findings/m1-01.md) checks the [frozen oracle](../tests/frontend/README.md) against isolated CPython. AST and compile each reproduce 11/11 observations. Public tokens reproduce 9/11 with two explicit skips for rejected programs. No Coral adapter was tested. These observations contribute zero Coral matches.

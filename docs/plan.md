@@ -54,6 +54,10 @@ Follow the [control flow and frame recovery contracts](plans/m3.md).
 
 ### M5 • Imports, library and tools
 
+Follow the [selective Blood port plan](plans/m5.md). Profile shared M2
+primitives and qualify each accelerated operation separately from imports
+and Python wrappers.
+
 1. Implement startup and import state, specs, finders, loaders, packages, circular imports and rollback after failure. Exercise file, directory, module, zip, stdin and interactive entry points. Track environment isolation, cache formats and bytecode interchange.
 2. Inventory pure Python, built-in, frozen and extension modules. Start with codecs, I/O, paths and collections. Follow dependency closures through serialization, regex, numeric libraries, networking, packaging and tooling. Record provenance and redistribution requirements before incorporating upstream data or sources. No delegation to a host interpreter.
 3. Run reviewed upstream tests in disposable workspaces with bounded resources, synthetic files, no credentials and controlled services. Compare discovery and skips to the same reference environment. Gate by module, exported symbol and observable behavior, with separate installed-package smoke tests. Keep platform-specific and integration failures visible.

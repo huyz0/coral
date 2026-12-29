@@ -1,6 +1,6 @@
 # MJ • Just-in-time compilation
 
-**Status** — planned. Research can proceed alongside M1. The first target is
+**Status** — [J0 research reviewed](../research/jit.md). J1 awaits verified execution and loops. The first target is
 Linux x86-64 with Blood 0.0.25. CPython 3.12.16 remains the behavioral oracle.
 The JIT compiles hot Python instructions inside Coral. Building the Coral
 executable with Blood is a separate operation.

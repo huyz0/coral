@@ -35,6 +35,7 @@ The longer Coral sample appearing quicker illustrates the limits of tiny workloa
 | M3 | Calls/s, generator resume latency, frame allocation | Reuse frames only when unobservable. Retain a traceback, enable tracing and reenter through a callback. |
 | M4 | Attribute calls, dictionary churn, p95 collection pauses | Guard lookup caches by type changes and descriptor state. Mutate a base class, change an instance and resurrect a cycle. |
 | M5 | Startup, imports, application wall time, RSS | Compare module caching and lazy allocation. Invalidate paths and check side-effect order after failed import. |
+| [M5 Blood ports](m5.md) | Cold import, first call, throughput, native hit rate, binary size and RSS | Profile applications first. Compare CPython, generic Coral, forced Blood and automatic selection. Force misses and a callback failure. |
 | M6 | Extension calls/s, thread scaling, cancellation tails | Batch boundary work only if callbacks, ownership, signal delivery and exception timing remain equivalent. |
 | [MJ](jit.md) | Compile time, break-even, steady throughput, code cache and peak RSS | Compare generic, adaptive and compiled modes. Force overflow, invalidation and eviction. Verify native entry counts and exact recovery. |
 | M7 | Whole programs, long-running throughput, memory slope | Compare default, generic and specialized execution, then reproduce on a second machine with unseen inputs. |
