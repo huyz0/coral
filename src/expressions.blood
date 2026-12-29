@@ -3,14 +3,10 @@ namespace coral
 // Eval has a distinct grammar root. The executable module entry point
 // keeps its M0 restrictions, including the spelling of decimal integers.
 fn parse_eval(move source: Source) -> ParsedModule fails { EvalError } {
-    eval_configured(move source, FutureFlags {})?
+    parse_configured(move source, .Eval, FutureFlags {})?
 }
 
-fn eval_configured(move source: Source, flags: FutureFlags) -> ParsedModule fails { EvalError } {
-    let stream = start_stream(move source) catch { _ => fail .Unsupported }
-    let p = Parser { flags, barry: flags.barry, stream: move stream, cursor: TokenCursor { index: 0 },
-        scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
-    p.refill()?
+fn eval_root(mut p: Parser) -> coral.ast.Root fails { EvalError } {
     let start = p.start()
     let body = eval_expression(mut p, 0)?
     if p.at("COMMA") {
@@ -25,7 +21,7 @@ fn eval_configured(move source: Source, flags: FutureFlags) -> ParsedModule fail
     }
     while p.at("NEWLINE") { p.advance()? }
     if !p.at("ENDMARKER") { fail .Unsupported }
-    ParsedModule { flags, arena: move p.arena, root: .Expression(body) }
+    .Expression(body)
 }
 
 fn Parser.word(p: Parser) -> str {
@@ -39,7 +35,7 @@ fn Parser.identifier(mut p: Parser) -> str fails { EvalError } {
     let raw = p.word()
     // No single-byte identifier is a hard keyword. Reuse the same
     // spelling for normalization instead of extracting the token again.
-    if raw.len() == 1 {
+    if raw.len() == 1 || (!p.async_reserved() && (raw == "async" || raw == "await")) {
         p.advance()?
         return raw
     }
@@ -60,6 +56,7 @@ fn atom_literal(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalErro
     if p.at("NUMBER") {
         let text = p.stream.source.normalized
         let extent = literal_extent(text, start.offset)
+        if p.minor < 6 && text[start.offset..extent.end].contains("_") { fail .Unsupported }
         let data = decode_literal(text, extent)
         if data.deferred || data.message != "" { fail .Unsupported }
         if data.form == "int" {

@@ -1,0 +1,72 @@
+namespace coral
+
+test "function types are AST-only and flatten variadic arguments" {
+    let text = "(A, *B, **C) -> R"
+    let sample = frontend(source_text(text)?, .FuncType, 12, 1024)?
+    let .FunctionType { argtypes, .. } = sample.tree.root else { assert false; return }
+    assert argtypes.len() == 3
+    assert (try frontend(source_text(text)?, .FuncType, 12, 0)) is .Err(.Unsupported)
+    assert (try frontend(source_text("(*A,B)->R")?, .FuncType, 12, 1024)) is .Err(.Unsupported)
+}
+
+test "feature versions apply to AST requests and top level await requires its flag" {
+    let text = "x = (y := 1)"
+    assert (try frontend(source_text(text)?, .Exec, 7, 1024)) is .Err(.Unsupported)
+    let current = frontend(source_text(text)?, .Exec, 7, 0)?
+    assert current.valid
+    let ordinary = frontend(source_text("await x")?, .Eval, 12, 0)?
+    let coroutine = frontend(source_text("await x")?, .Eval, 12, 8192)?
+    assert !ordinary.valid && coroutine.valid && coroutine.code_flags == 128
+    assert (try frontend(source_text("x")?, .Eval, 12, 1)) is .Err(.Unsupported)
+}
+
+test "type ignores are collected only in comment mode" {
+    let text = "x = '#type: ignore'\n# type: ignore[tag]\n"
+    let typed = frontend(source_text(text)?, .Exec, 12, 5120)?
+    let .Module { type_ignores, .. } = typed.tree.root else { assert false; return }
+    assert type_ignores.len() == 1 && type_ignores[0].lineno == 2
+    assert type_ignores[0].tag == "[tag]\n"
+    let plain = frontend(source_text(text)?, .Exec, 12, 1024)?
+    let .Module { type_ignores: empty, .. } = plain.tree.root else { assert false; return }
+    assert empty.len() == 0
+}
+
+test "explicit joins retain code before type ignores and NL resets it" {
+    let text = "π=1 \\\r\n \\\r\n\t#type: ignore[β]\r\nx=(1\n\\\n #type: ignore\n)\n\\\n#type: ignore[end]"
+    for mask in [4096u64, 5120] {
+        let typed = frontend(source_text(text)?, .Exec, 12, mask)?
+        let .Module { type_ignores, .. } = typed.tree.root else { assert false; return }
+        assert type_ignores.len() == 3
+        assert type_ignores[0].lineno == 3 && type_ignores[0].tag == "[β]"
+        assert type_ignores[1].lineno == 6 && type_ignores[1].tag == "\n"
+        assert type_ignores[2].lineno == 9 && type_ignores[2].tag == "[end]\n"
+    }
+}
+
+test "single EOF follows the logical line without extending the suite span" {
+    let joined = "if x:\n pass \\\n # type: ignore"
+    let typed = frontend(source_text(joined)?, .Single, 12, 5120)?
+    let .Interactive(body) = typed.tree.root else { assert false; return }
+    let .Some(stmt) = typed.tree.arena.statement(body[0]) else { assert false; return }
+    assert stmt.span.end_lineno is .Some(2) && stmt.span.end_col_offset is .Some(5)
+    assert (try frontend(source_text(joined)?, .Single, 12, 5632)) is .Err(.Unsupported)
+    let standalone = "if x:\r\n pass\r\n #type: ignore[T]"
+    let sample = frontend(source_text(standalone)?, .Single, 12, 4608)?
+    assert sample.valid
+    assert (try frontend(source_text(standalone)?, .Single, 12, 0)) is .Err(.Unsupported)
+    assert (try frontend(source_text("if x:\n pass\n# ok")?, .Single, 12, 4096)) is .Err(.Unsupported)
+}
+
+test "eval and function types reject pending indentation only on unfinished blank lines" {
+    for suffix in ["\n ", "\r\n\t", "\n # end\n ", "\n \\\n\t"] {
+        assert (try frontend(source_text("1$suffix")?, .Eval, 12, 0)) is .Err(.Unsupported)
+        assert (try frontend(source_text("(A)->R$suffix")?, .FuncType, 12, 5120)) is .Err(.Unsupported)
+        let file = frontend(source_text("1$suffix")?, .Exec, 12, 0)?
+        assert file.valid
+    }
+    for suffix in ["  ", "\n\n", "\n  \n", "\n # ok  ", " \\\n  ", "\n\\\n# ok"] {
+        let expr = frontend(source_text("1$suffix")?, .Eval, 12, 1024)?
+        let signature = frontend(source_text("(A)->R$suffix")?, .FuncType, 12, 5120)?
+        assert expr.valid && signature.valid
+    }
+}

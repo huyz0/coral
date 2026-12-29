@@ -20,6 +20,15 @@ fn parameter(mut p: Parser, depth: u64, kind: SignatureKind, variadic: bool)
     coral.ast.Arg { arg: move arg, annotation, span }
 }
 
+// A parameter comment follows its comma, or precedes the closing
+// parenthesis for a final argument. It never extends the arg span.
+fn parameter_end(mut p: Parser, mut arg: coral.ast.Arg, kind: SignatureKind) -> bool fails { EvalError } {
+    let more = p.at("COMMA")
+    if more { p.advance()? }
+    if kind == .Function { arg.type_comment = p.type_comment()? }
+    more
+}
+
 fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.ArgumentsId fails { EvalError } {
     let end = if kind == .Lambda { "COLON" } else { "RPAR" }
     let signature = coral.ast.Arguments {}
@@ -27,22 +36,29 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
     let bare_star = false
     while !p.at(end) {
         if p.at("SLASH") {
-            if keyword_only || signature.args.is_empty() || !signature.posonlyargs.is_empty() {
+            if p.minor < 8 || keyword_only || signature.args.is_empty() || !signature.posonlyargs.is_empty() {
                 fail .Unsupported
             }
             signature.posonlyargs = std.mem.replace(mut signature.args, [])
             p.advance()?
         } else if p.at("DOUBLESTAR") {
             p.advance()?
-            signature.kwarg = .Some(parameter(mut p, depth, kind, false)?)
-            if p.at("COMMA") { p.advance()? }
+            let arg = parameter(mut p, depth, kind, false)?
+            let _ = parameter_end(mut p, mut arg, kind)?
+            signature.kwarg = .Some(move arg)
             break
         } else if p.at("STAR") {
             if keyword_only { fail .Unsupported }
             keyword_only = true
             p.advance()?
             bare_star = p.at("COMMA")
-            if !bare_star { signature.vararg = .Some(parameter(mut p, depth, kind, true)?) }
+            if !bare_star {
+                let arg = parameter(mut p, depth, kind, true)?
+                let more = parameter_end(mut p, mut arg, kind)?
+                signature.vararg = .Some(move arg)
+                if !more { break }
+                continue
+            }
         } else {
             let arg = parameter(mut p, depth, kind, false)?
             let default_value: Option<coral.ast.ExprId> = .None
@@ -50,6 +66,7 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
                 p.advance()?
                 default_value = .Some(eval_expression(mut p, depth)?)
             }
+            let more = parameter_end(mut p, mut arg, kind)?
             if keyword_only {
                 signature.kwonlyargs.push(move arg)
                 signature.kw_defaults.push(default_value)
@@ -61,6 +78,8 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
                     fail .Unsupported
                 }
             }
+            if !more { break }
+            continue
         }
         if !p.at("COMMA") { break }
         p.advance()?
@@ -82,6 +101,7 @@ fn lambda_expression(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId
 // In particular the target has to be a single, ungrouped NAME token.
 fn assignment_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
     let start = p.start()
+    if p.minor < 8 { fail .Unsupported }
     let id = p.identifier()?
     let name = p.location(start)
     let target = p.arena.expr(.Name { id: move id, ctx: .Store }, name)
@@ -99,7 +119,7 @@ fn named_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalE
 // Yield and replacement fields both admit star_expressions, with a
 // comma making the tuple explicit even when it has a single element.
 fn Parser.value_end(p: Parser) -> bool {
-    p.at("NEWLINE") || p.at("SEMI") || p.at("RPAR") || p.at("RBRACE") || p.at("COLON") || p.at("EQUAL") || p.at("EXCLAMATION")
+    p.at("TYPE_COMMENT") || p.at("NEWLINE") || p.at("SEMI") || p.at("RPAR") || p.at("RBRACE") || p.at("COLON") || p.at("EQUAL") || p.at("EXCLAMATION")
 }
 
 fn star_expressions(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {

@@ -1,0 +1,124 @@
+namespace coral
+
+// Separate AST requests from the ordinary compiler's context pass.
+// In CPython the latter always uses the current grammar. This result
+// describes acceptance and code flags, never executable bytecode.
+@derive(std.Json)
+struct FrontendSample { tree: ParsedModule, valid: bool, code_flags: u64 }
+
+@derive(Copy)
+struct ParseOptions {
+    minor: u64 = 12, flags: FutureFlags = FutureFlags {},
+    comments: bool = false, explicit_dedent: bool = false
+}
+
+fn frontend(move source: Source, mode: InputMode, minor: u64, mask: u64)
+    -> FrontendSample fails { EvalError } {
+    // Public 3.12 compile flag bits. ALLOW_INCOMPLETE_INPUT only changes
+    // error reporting, which is outside this acceptance adapter.
+    let futures: u64 = 33423360
+    if mask & ~(futures | 16 | 512 | 1024 | 4096 | 8192 | 16384) != 0 { fail .Unsupported }
+    let ast_only = mask & 1024 != 0
+    if mode == .FuncType && !ast_only { fail .Unsupported }
+    let options = ParseOptions {
+        minor: if ast_only { minor } else { 12 },
+        comments: mask & 4096 != 0, explicit_dedent: mask & 512 != 0,
+        flags: FutureFlags { barry: mask & 4194304 != 0, annotations: mask & 16777216 != 0 }
+    }
+    let tree = parse_options(move source, mode, options)?
+    if ast_only { return FrontendSample { tree: move tree, valid: true, code_flags: 0 } }
+    let result = tree.context_result(mask & 8192 != 0)
+    let code_flags = mask & futures
+    if tree.flags.barry { code_flags = code_flags | 4194304 }
+    if tree.flags.annotations { code_flags = code_flags | 16777216 }
+    if result.coroutine { code_flags = code_flags | 128 }
+    FrontendSample { tree: move tree, valid: result.valid, code_flags }
+}
+
+// The markers in a function type constrain ordering but do not create
+// Starred nodes. An argument list may end in *T, **U, or both.
+fn function_type(mut p: Parser) -> coral.ast.Root fails { EvalError } {
+    p.expect("LPAR")?
+    let argtypes: Vec<coral.ast.ExprId> = []
+    let star = false
+    if !p.at("RPAR") {
+        loop {
+            let double = p.at("DOUBLESTAR")
+            if star && !double { fail .Unsupported }
+            if double || p.at("STAR") { star = true; p.advance()? }
+            argtypes.push(eval_expression(mut p, 0)?)
+            if double || !p.at("COMMA") { break }
+            p.advance()?
+        }
+    }
+    p.expect("RPAR")?
+    p.expect("RARROW")?
+    let returns = eval_expression(mut p, 0)?
+    while p.at("NEWLINE") { p.advance()? }
+    if !p.at("ENDMARKER") { fail .Unsupported }
+    .FunctionType { argtypes: move argtypes, returns }
+}
+
+fn type_space(c: u8) -> bool { c == 32 || c == 9 }
+
+fn ignore_boundary(text: str) -> bool {
+    if !text.starts_with("ignore") { return false }
+    if text.len() == 6 { return true }
+    let c = text.byte(6)
+    c < 128 && !(c >= 48 && c <= 57) && !(c >= 65 && c <= 90) && !(c >= 97 && c <= 122)
+}
+
+// This opt-in pass uses scanner comment tokens, never string contents.
+// Leave the public token stream and the default windowed parser alone.
+fn type_tokens(mut stream: TokenStream) -> Vec<coral.ast.TypeIgnore> fails { EvalError } {
+    let ignores: Vec<coral.ast.TypeIgnore> = []
+    let text = stream.source.normalized
+    for i in 0..stream.tokens.len() {
+        if stream.tokens[i].kind != "COMMENT" { continue }
+        let start = stream.tokens[i].start
+        let end = stream.tokens[i].end
+        let pos = start+1
+        while pos < end && type_space(text.byte(pos)) { pos += 1 }
+        if !text[pos..end].starts_with("type:") { continue }
+        pos += 5
+        while pos < end && type_space(text.byte(pos)) { pos += 1 }
+        if ignore_boundary(text[pos..end]) {
+            let location = stream.source.at_normalized(start) catch { _ => fail .Unsupported }
+            let tag = text[pos+6..end].clone()
+            // Explicit joins emit no token. A preceding code token thus
+            // survives any number of joins, while NL also marks a fresh
+            // comment line inside brackets. Include the implied final
+            // newline only for a standalone ignore.
+            let previous = if i == 0 { "ENCODING" } else { stream.tokens[i-1].kind }
+            if previous == "ENCODING" || previous == "NL" || previous == "NEWLINE" {
+                // Remain trivia for the cursor. Single-input EOF also
+                // needs to know that this line consumed its newline.
+                stream.tokens[i].exact = "TYPE_IGNORE"
+                tag.push("\n")
+            }
+            ignores.push(coral.ast.TypeIgnore { lineno: location.line, tag: move tag })
+        } else {
+            stream.tokens[i] = Token { kind: "TYPE_COMMENT", exact: "TYPE_COMMENT", start: pos, end }
+        }
+    }
+    ignores
+}
+
+fn Parser.type_comment(mut p: Parser) -> Option<str> fails { EvalError } {
+    if !p.at("TYPE_COMMENT") { return .None }
+    let value = p.word()
+    p.advance()?
+    .Some(move value)
+}
+
+fn Parser.async_reserved(p: Parser) -> bool { p.minor >= 7 || p.async_body }
+
+fn Parser.async_header(mut p: Parser) -> bool fails { EvalError } {
+    if !p.at_word("async") { return false }
+    if p.async_reserved() { return true }
+    if !p.name_followed("NAME")? { return false }
+    let next = TokenCursor { index: p.cursor.index }
+    next.bump(p.stream)
+    let t = p.stream.tokens[next.index]
+    p.stream.source.normalized[t.start..t.end] == "def"
+}

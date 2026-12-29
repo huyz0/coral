@@ -143,7 +143,7 @@ def expand(sample):
                     value = product("arg", value)
             elif key == "generators":
                 value = [product("comprehension", i) for i in value]
-            elif key in ("bases", "decorator_list", "args", "targets", "elts", "values", "comparators", "ifs", "defaults"):
+            elif key in ("argtypes", "bases", "decorator_list", "args", "targets", "elts", "values", "comparators", "ifs", "defaults"):
                 value = [lookup(i) for i in value]
             elif key == "ops":
                 value = [unpack({op: {}}, {}) for op in value]

@@ -3,6 +3,7 @@ namespace coral
 fn type_parameters(mut p: Parser) -> Vec<coral.ast.LocatedParameter> fails { EvalError } {
     let result: Vec<coral.ast.LocatedParameter> = []
     if !p.at("LSQB") { return result }
+    if p.minor < 12 { fail .Unsupported }
     p.advance()?
     while true {
         let start = p.start()
@@ -44,6 +45,7 @@ fn alias_prefix(mut p: Parser) -> bool fails { EvalError } {
 }
 
 fn type_alias(mut p: Parser) -> coral.ast.Stmt fails { EvalError } {
+    if p.minor < 12 { fail .Unsupported }
     p.advance()?
     let start = p.start()
     let id = p.identifier()?
@@ -77,12 +79,12 @@ fn definition(mut p: Parser, nesting: Nesting, start: Mark, asynchronous: bool,
         p.advance()?
         returns = .Some(eval_expression(mut p, 0)?)
     }
-    let body = suite(mut p, nesting)?
+    let typed = typed_suite(mut p, nesting, true)?
     let span = p.location(start)
     if asynchronous {
-        return p.arena.compound(.AsyncFunctionDef { name: move name, args, body: move body,
-            decorator_list: move decorators, returns, type_comment: .None, type_params: move params }, span)
+        return p.arena.compound(.AsyncFunctionDef { name: move name, args, body: move typed.body,
+            decorator_list: move decorators, returns, type_comment: move typed.comment, type_params: move params }, span)
     }
-    p.arena.compound(.FunctionDef { name: move name, args, body: move body,
-        decorator_list: move decorators, returns, type_comment: .None, type_params: move params }, span)
+    p.arena.compound(.FunctionDef { name: move name, args, body: move typed.body,
+        decorator_list: move decorators, returns, type_comment: move typed.comment, type_params: move params }, span)
 }

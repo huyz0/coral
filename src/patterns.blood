@@ -46,6 +46,7 @@ fn match_subject(mut p: Parser) -> coral.ast.ExprId fails { EvalError } {
 }
 
 fn match_statement(mut p: Parser, nesting: Nesting) -> coral.ast.StmtId fails { EvalError } {
+    if p.minor < 10 { fail .Unsupported }
     if nesting.depth >= 100 { fail .Limit }
     let start = p.start()
     p.advance()?

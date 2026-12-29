@@ -3,18 +3,34 @@ namespace coral
 // Default string-input grammar. The restricted M0 execution path remains
 // separate so a wider syntax tree cannot enable new execution semantics.
 @derive(Copy, Eq)
-enum InputMode { Exec, Single, Eval }
+enum InputMode { Exec, Single, Eval, FuncType }
 
 fn parse_input(move source: Source, mode: InputMode) -> ParsedModule fails { EvalError } {
     parse_configured(move source, mode, FutureFlags {})?
 }
 
 fn parse_configured(move source: Source, mode: InputMode, flags: FutureFlags) -> ParsedModule fails { EvalError } {
-    if mode == .Eval { return eval_configured(move source, flags)? }
+    parse_options(move source, mode, ParseOptions { flags })?
+}
+
+fn parse_options(move source: Source, mode: InputMode, options: ParseOptions) -> ParsedModule fails { EvalError } {
+    let flags = options.flags
     let stream = start_stream(move source) catch { _ => fail .Unsupported }
-    let p = Parser { flags, barry: flags.barry, stream: move stream, cursor: TokenCursor { index: 0 },
+    let p = Parser { flags, minor: options.minor, explicit_dedent: options.explicit_dedent,
+        barry: flags.barry, stream: move stream, cursor: TokenCursor { index: 0 },
         scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
-    p.refill()?
+    let ignores: Vec<coral.ast.TypeIgnore> = []
+    if options.comments {
+        p.scanner.fill(p.stream.source.normalized, mut p.stream.tokens, std.u64.MAX) catch { _ => fail .Unsupported }
+        ignores = type_tokens(mut p.stream)?
+        p.cursor = p.stream.cursor()
+    } else { p.refill()? }
+    if mode == .Eval || mode == .FuncType {
+        let root = if mode == .Eval { eval_root(mut p)? } else { function_type(mut p)? }
+        // Both roots require an end marker without a pending indent.
+        if p.scanner.layout.unfinished_margin { fail .Unsupported }
+        return ParsedModule { flags, arena: move p.arena, root: move root }
+    }
     let body: Vec<coral.ast.StmtId> = []
     while !p.at("ENDMARKER") {
         if mode == .Single && !body.is_empty() { fail .Unsupported }
@@ -24,7 +40,7 @@ fn parse_configured(move source: Source, mode: InputMode, flags: FutureFlags) ->
         if body.is_empty() { fail .Unsupported }
         return ParsedModule { flags: p.flags, arena: move p.arena, root: .Interactive { body: move body } }
     }
-    ParsedModule { flags: p.flags, arena: move p.arena, root: .Module { body: move body, type_ignores: [] } }
+    ParsedModule { flags: p.flags, arena: move p.arena, root: .Module { body: move body, type_ignores: move ignores } }
 }
 
 fn Parser.line_end(p: Parser) -> bool { p.at("SEMI") || p.at("NEWLINE") }
@@ -126,10 +142,12 @@ fn assignment_or_expression(mut p: Parser) -> coral.ast.Stmt fails { EvalError }
             p.advance()?
             value = assignment_value(mut p)?
         }
-        return p.arena.simple_node(.Assign { targets: move targets, value, type_comment: .None })
+        let comment = p.type_comment()?
+        return p.arena.simple_node(.Assign { targets: move targets, value, type_comment: move comment })
     }
     let op = augmented(p.stream.tokens[p.cursor.index].exact)
     if !p.at("COLON") && op.is_none() { return .Expr(target) }
+    if (p.at("COLON") && p.minor < 6) || (p.at("ATEQUAL") && p.minor < 5) { fail .Unsupported }
     let .Some(item) = p.arena.expression(target) else { fail .Unsupported }
     let name = item.node is .Name { .. }
     if !name && !(item.node is .Attribute { .. }) && !(item.node is .Subscript { .. }) {
@@ -187,8 +205,14 @@ pub fn Arena.simple_node(mut a: Arena, move node: SimpleStmt) -> Stmt {
 namespace coral
 
 fn ParsedModule.valid_context(tree: ParsedModule) -> bool {
+    tree.context_result(false).valid
+}
+
+fn ParsedModule.context_result(tree: ParsedModule, allow_await: bool) -> coral.ast.ContextResult {
     match tree.root {
-        .Expression(root) => tree.arena.valid_call_keywords() && tree.arena.valid_eval_context(root),
-        .Module { body, .. } | .Interactive(body) => tree.arena.valid_statements(body, tree.flags.annotations)
+        .Expression(root) => tree.arena.eval_result(root, allow_await),
+        .Module { body, .. } | .Interactive(body) =>
+            tree.arena.statement_result(body, tree.flags.annotations, allow_await),
+        .FunctionType { .. } => coral.ast.ContextResult { valid: false, coroutine: false },
     }
 }

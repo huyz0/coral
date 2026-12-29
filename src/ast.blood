@@ -191,6 +191,7 @@ pub struct TypeIgnore { lineno: u64, tag: str }
 pub enum Root {
     Interactive { body: Vec<StmtId> },
     Module { body: Vec<StmtId>, type_ignores: Vec<TypeIgnore> },
+    FunctionType { argtypes: Vec<ExprId>, returns: ExprId },
     Expression { body: ExprId }
 }
 

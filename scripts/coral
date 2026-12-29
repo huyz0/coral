@@ -221,7 +221,9 @@ def statements():
         definitions=dict(matched=342, refused=83, compile_only=157, controls=7),
         imports=dict(matched=254, refused=92, compile_only=97, flags=157, controls=6),
         patterns=dict(matched=595, refused=106, compile_only=207, controls=9),
-        cli_refused=56, vm=2181,
+        cli_refused=56, vm=2181, asdl=111,
+        modes=dict(inputs=648, unsupported=2, parse=452, ast=432, code=402,
+                   refused=652, compile_only=26, controls=12, vm=1938),
     )
     if report != expected:
         raise ValueError(f"incomplete statement verification: {report}")

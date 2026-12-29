@@ -34,6 +34,9 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | VM [imports and future directives](findings/m1-10.md) | same inputs, parse and context classification only | 254 / 346 | 0 | 0 | 92 | 0 |
 | Native [structural patterns](findings/m1-10.md) | AST and context, 106 generic refusals excluded | 595 / 701 | 0 | 0 | 106 | 0 |
 | VM [structural patterns](findings/m1-10.md) | same inputs, parse and context classification only | 595 / 701 | 0 | 0 | 106 | 0 |
+| Native [entry options](findings/m1-10.md) | requests with full trees, context and applicable flags | 1286 / 1938 | 0 | 0 | 652 | 0 |
+| VM [entry options](findings/m1-10.md) | request classification and applicable flags | 1286 / 1938 | 0 | 0 | 652 | 0 |
+| [Feature version wrapper](findings/m1-10.md) | invalid major and argument type, reference only | 0 / 2 | 0 | 2 | 0 | 0 |
 | General syntax and diagnostics | partial, bounded expressions and statements | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |

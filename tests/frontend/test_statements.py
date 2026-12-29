@@ -13,6 +13,7 @@ from pattern_cases import inventory as patterns
 from definition_cases import inventory as definitions
 from test_parser import ROOT, FAILURE, build_adapter, run, expand, compare, oracle
 from test_eval_vm import run_vm
+from test_modes import collect_nodes, check_modes, check_nodes, modes_vm
 
 
 def inventory():
@@ -106,7 +107,7 @@ def simple_cases():
         yield f"simple-{mode}-{i}", mode, text, deferred
 
 
-def check(stage, adapter, cases, groups):
+def check(stage, adapter, cases, groups, names):
     path = stage / "statement.py"
     counts = Counter()
     seen = set()
@@ -135,6 +136,7 @@ def check(stage, adapter, cases, groups):
         sample = json.loads(out, object_pairs_hook=oracle.unique)
         actual = expand(sample["tree"])
         compare(key, ref["ast"]["tree"], actual)
+        collect_nodes(actual, names, key)
         if sample["valid_context"] is not compiled:
             raise ValueError((key, text, compiled))
         if compiled and initial:
@@ -263,13 +265,20 @@ if __name__ == "__main__":
         stage = Path(folder)
         adapter = build_adapter(stage)
         groups = defaultdict(list)
-        counts = dict(simple=check(stage, adapter, simple_cases(), groups),
-                      compound=check(stage, adapter, compounds(), groups),
-                      definitions=check(stage, adapter, definitions(), groups),
-                      imports=check(stage, adapter, imports(), groups),
-                      patterns=check(stage, adapter, patterns(), groups),
+        names = {}
+        counts = dict(simple=check(stage, adapter, simple_cases(), groups, names),
+                      compound=check(stage, adapter, compounds(), groups, names),
+                      definitions=check(stage, adapter, definitions(), groups, names),
+                      imports=check(stage, adapter, imports(), groups, names),
+                      patterns=check(stage, adapter, patterns(), groups, names),
                       cli_refused=cli_check(stage))
+        counts["modes"], rows = check_modes(stage, adapter, names, reject_changes)
+        counts["asdl"] = check_nodes(names)
+        if sys.argv[1:] == ["--witnesses"]:
+            print(json.dumps(names, sort_keys=True), file=sys.stderr)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         vm(Path(folder), groups)
+    with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
+        modes_vm(Path(folder), rows)
     counts["vm"] = sum(map(len, groups.values()))
     print(json.dumps(counts))

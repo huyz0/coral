@@ -1,7 +1,7 @@
 namespace coral
 
 fn Parser.for_clause(p: Parser) -> bool {
-    p.at_word("for") || p.at_word("async")
+    p.at_word("for") || (p.async_reserved() && p.at_word("async"))
 }
 
 // A target may itself have trailers. Parse the whole primary before
@@ -33,6 +33,7 @@ fn clauses(mut p: Parser, depth: u64) -> Vec<coral.ast.Comprehension> fails { Ev
     while p.for_clause() {
         let is_async: u64 = 0
         if p.at_word("async") {
+            if p.minor < 6 { fail .Unsupported }
             is_async = 1
             p.advance()?
         }

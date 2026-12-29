@@ -16,7 +16,25 @@ namespace coral
 @derive(Copy)
 struct Nesting { depth: u64 = 0, single: bool }
 
-fn simple_line(mut p: Parser, mut body: Vec<coral.ast.StmtId>, interactive: bool) fails { EvalError } {
+@derive(Copy, Eq)
+enum LineMode { Ordinary, SingleRoot, SingleInline }
+
+// After a complete simple input, single mode checks the unconsumed
+// source for another statement. Comments are trivia even in typed mode,
+// but a backslash outside a comment is not blank input.
+fn single_trivia(text: str, start: u64) -> bool {
+    let i = start
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == 35 {
+            while i < text.len() && text.byte(i) != 10 { i += 1 }
+        } else if c == 10 || horizontal(c) { i += 1 }
+        else { return false }
+    }
+    true
+}
+
+fn simple_line(mut p: Parser, mut body: Vec<coral.ast.StmtId>, mode: LineMode) fails { EvalError } {
     while true {
         let start = p.start()
         let node = simple_statement(mut p)?
@@ -29,20 +47,18 @@ fn simple_line(mut p: Parser, mut body: Vec<coral.ast.StmtId>, interactive: bool
     // The single-input grammar requires a real newline for an inline
     // top-level compound suite. Indented suites can end in an EOF dedent.
     let token = p.stream.tokens[p.cursor.index]
-    if interactive && token.start == token.end { fail .Unsupported }
+    if mode == .SingleInline && token.start == token.end { fail .Unsupported }
+    if mode == .SingleRoot && !single_trivia(p.stream.source.normalized, token.end) { fail .Unsupported }
     // A terminal semicolon belongs to the compound range but not to
     // the last simple statement. Keep that token end across layout.
     let last = p.end
     p.expect("NEWLINE")?
     p.end = last
-    if interactive && p.at("ENDMARKER") {
-        // An unterminated, whitespace-only physical line does not
-        // supply the interactive grammar's final NEWLINE.
-        let text = p.stream.source.normalized
-        let i = text.len()
-        while i > 0 && horizontal(text.byte(i-1)) { i -= 1 }
-        if i < text.len() && i > 0 && text.byte(i-1) == 10 { fail .Unsupported }
+    if mode == .SingleRoot {
+        while p.at("TYPE_COMMENT") { p.advance()? }
+        p.end = last
     }
+    if mode == .SingleInline && p.at("ENDMARKER") { single_suite_end(p, false)? }
 }
 
 fn statement(mut p: Parser, mut body: Vec<coral.ast.StmtId>, nesting: Nesting) fails { EvalError } {
@@ -50,21 +66,45 @@ fn statement(mut p: Parser, mut body: Vec<coral.ast.StmtId>, nesting: Nesting) f
         body.push(match_statement(mut p, nesting)?)
     } else if p.at("AT") || p.at_word("def") || p.at_word("class") ||
         p.at_word("if") || p.at_word("for") || p.at_word("while") ||
-        p.at_word("try") || p.at_word("with") || p.at_word("async") {
+        p.at_word("try") || p.at_word("with") || p.async_header()? {
         body.push(compound_statement(mut p, nesting)?)
     } else {
-        simple_line(mut p, mut body, false)?
+        simple_line(mut p, mut body, if nesting.single { .SingleRoot } else { .Ordinary })?
     }
 }
 
 fn suite(mut p: Parser, nesting: Nesting) -> Vec<coral.ast.StmtId> fails { EvalError } {
     p.expect("COLON")?
-    let body: Vec<coral.ast.StmtId> = []
+    suite_body(mut p, nesting)?
+}
+
+struct TypedSuite { comment: Option<str>, body: Vec<coral.ast.StmtId> }
+
+fn typed_suite(mut p: Parser, nesting: Nesting, function: bool) -> TypedSuite fails { EvalError } {
+    p.expect("COLON")?
+    let comment = p.type_comment()?
+    if function && p.at("NEWLINE") {
+        p.advance()?
+        if comment.is_none() { comment = p.type_comment()? }
+        let body = indented_suite(mut p, nesting)?
+        return TypedSuite { comment: move comment, body: move body }
+    }
+    let body = suite_body(mut p, nesting)?
+    TypedSuite { comment: move comment, body: move body }
+}
+
+fn suite_body(mut p: Parser, nesting: Nesting) -> Vec<coral.ast.StmtId> fails { EvalError } {
     if !p.at("NEWLINE") {
-        simple_line(mut p, mut body, nesting.single)?
+        let body: Vec<coral.ast.StmtId> = []
+        simple_line(mut p, mut body, if nesting.single { .SingleInline } else { .Ordinary })?
         return body
     }
     p.advance()?
+    indented_suite(mut p, nesting)?
+}
+
+fn indented_suite(mut p: Parser, nesting: Nesting) -> Vec<coral.ast.StmtId> fails { EvalError } {
+    let body: Vec<coral.ast.StmtId> = []
     p.expect("INDENT")?
     while !p.at("DEDENT") {
         statement(mut p, mut body, Nesting { depth: nesting.depth+1, single: false })?
@@ -78,11 +118,27 @@ fn finish_suite(mut p: Parser, single: bool) fails { EvalError } {
     let last = p.end
     p.expect("DEDENT")?
     p.end = last
-    if single && p.at("ENDMARKER") {
-        let source = p.stream.source
-        if source.normalized.byte(source.normalized.len()-1) != 10 &&
-            p.mark(last).line < source.lines.len() { fail .Unsupported }
+    if single && p.at("ENDMARKER") { single_suite_end(p, true)? }
+}
+
+// Layout emits the terminal newline and EOF dedents together. Inspect
+// that run rather than the AST end line, which excludes joined trivia.
+fn single_suite_end(p: Parser, indented: bool) fails { EvalError } {
+    let tokens = p.stream.tokens
+    let i = p.cursor.index
+    while i > 0 && tokens[i-1].kind == "DEDENT" { i -= 1 }
+    if i == 0 { fail .Unsupported }
+    let end = tokens[i-1]
+    if end.start != end.end { return }
+    if end.kind == "NEWLINE" {
+        // A synthetic newline after code can imply the final dedent.
+        if p.explicit_dedent { fail .Unsupported }
+        return
     }
+    if i >= 2 && tokens[i-2].kind == "COMMENT" {
+        if !indented || tokens[i-2].exact == "TYPE_IGNORE" { return }
+    } else if !p.scanner.layout.unfinished_margin { return }
+    fail .Unsupported
 }
 
 fn else_suite(mut p: Parser, nesting: Nesting) -> Vec<coral.ast.StmtId> fails { EvalError } {
@@ -101,9 +157,16 @@ fn compound_statement(mut p: Parser, nesting: Nesting) -> coral.ast.StmtId fails
     }
     let start = p.start()
     let asynchronous = p.at_word("async")
-    if asynchronous { p.advance()? }
+    if asynchronous {
+        if p.minor < 5 { fail .Unsupported }
+        p.advance()?
+    }
     if p.at_word("def") || (!asynchronous && p.at_word("class")) {
-        return definition(mut p, nesting, start, asynchronous, move decorators)?
+        let enclosing = p.async_body
+        if asynchronous { p.async_body = true }
+        let node = definition(mut p, nesting, start, asynchronous, move decorators)?
+        p.async_body = enclosing
+        return node
     }
     if !decorators.is_empty() { fail .Unsupported }
     if p.at_word("with") { return with_statement(mut p, nesting, start, asynchronous)? }
@@ -113,15 +176,15 @@ fn compound_statement(mut p: Parser, nesting: Nesting) -> coral.ast.StmtId fails
         if !p.at_word("in") { fail .Unsupported }
         p.advance()?
         let iter = star_expressions(mut p, 0)?
-        let body = suite(mut p, nesting)?
+        let typed = typed_suite(mut p, nesting, false)?
         let orelse = else_suite(mut p, nesting)?
         let span = p.location(start)
         if asynchronous {
-            return p.arena.compound(.AsyncFor { target, iter, body: move body,
-                orelse: move orelse, type_comment: .None }, span)
+            return p.arena.compound(.AsyncFor { target, iter, body: move typed.body,
+                orelse: move orelse, type_comment: move typed.comment }, span)
         }
-        return p.arena.compound(.For { target, iter, body: move body,
-            orelse: move orelse, type_comment: .None }, span)
+        return p.arena.compound(.For { target, iter, body: move typed.body,
+            orelse: move orelse, type_comment: move typed.comment }, span)
     }
     if asynchronous { fail .Unsupported }
     if p.at_word("try") { return try_statement(mut p, nesting, start)? }
@@ -172,7 +235,10 @@ fn try_statement(mut p: Parser, nesting: Nesting, start: Mark)
         p.advance()?
         if !handlers.is_empty() && star != p.at("STAR") { fail .Unsupported }
         star = p.at("STAR")
-        if star { p.advance()? }
+        if star {
+            if p.minor < 11 { fail .Unsupported }
+            p.advance()?
+        }
         let exception: Option<coral.ast.ExprId> = .None
         let name: Option<str> = .None
         if star || !p.at("COLON") {
@@ -220,7 +286,16 @@ fn grouped_managers(mut p: Parser) -> bool fails { EvalError } {
         }
         cursor.bump(p.stream)
         let token = p.stream.tokens[cursor.index]
-        if depth == 0 { return token.exact == "COLON" && !empty }
+        if depth == 0 {
+            if token.exact != "COLON" || empty { return false }
+            // Only the ungrouped with production permits a type comment.
+            // With (a,b) then parses a single tuple manager.
+            if cursor.index+1 < p.stream.tokens.len() {
+                cursor.bump(p.stream)
+                if p.stream.tokens[cursor.index].exact == "TYPE_COMMENT" { return false }
+            }
+            return true
+        }
         if token.exact == "ENDMARKER" { fail .Unsupported }
         if depth == 1 {
             if token.exact == "COLONEQUAL" || (first && token.exact == "STAR") { return false }
@@ -260,10 +335,10 @@ fn with_statement(mut p: Parser, nesting: Nesting, start: Mark, asynchronous: bo
         if grouped && p.at("RPAR") { break }
     }
     if grouped { p.expect("RPAR")? }
-    let body = suite(mut p, nesting)?
+    let typed = typed_suite(mut p, nesting, false)?
     let span = p.location(start)
     if asynchronous {
-        return p.arena.compound(.AsyncWith { items: move items, body: move body, type_comment: .None }, span)
+        return p.arena.compound(.AsyncWith { items: move items, body: move typed.body, type_comment: move typed.comment }, span)
     }
-    p.arena.compound(.With { items: move items, body: move body, type_comment: .None }, span)
+    p.arena.compound(.With { items: move items, body: move typed.body, type_comment: move typed.comment }, span)
 }

@@ -12,7 +12,7 @@ struct Parser {
     cursor: TokenCursor,
     arena: coral.ast.Arena,
     flags: FutureFlags = FutureFlags {},
-    barry: bool = false,
+    barry: bool = false, minor: u64 = 12, async_body: bool = false, explicit_dedent: bool = false,
     end: u64 = 0,
     line: u64 = 1,
     line_start: u64 = 0

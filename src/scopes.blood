@@ -6,6 +6,7 @@ enum BlockKind { Eval, Module, Function, Coroutine, Class, Annotation }
 // A nested nonlocal can refer to a later assignment. Propagate unresolved
 // names only after the entire enclosing suite has been visited.
 struct Symbols {
+    allow_await: bool = false, uses_async: bool = false,
     remaining_futures: u64 = 0, postponed: bool = false, deferring: bool = false,
     kind: BlockKind, private_prefix: str = "",
     class_annotation: bool = false, local_annotation: bool = false,

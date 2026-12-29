@@ -76,6 +76,8 @@ def run_vm(stage, code, groups):
     proc = subprocess.run([ROOT / ".toolchain/blood", "test", test.relative_to(stage),
                            "--engine", "vm", "--json"], cwd=stage, env=env,
                           stdout=subprocess.PIPE, timeout=240)
+    if not proc.stdout:
+        raise ValueError(f"VM exited {proc.returncode} without a JSON verdict")
     result = json.loads(proc.stdout)
     if proc.returncode:
         failures = [(c["name"], c.get("observation"), c.get("refusal"))

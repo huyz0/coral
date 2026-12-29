@@ -129,7 +129,7 @@ fn eval_binary(mut p: Parser, depth: u64, minimum: u64) -> coral.ast.ExprId fail
         let operand = eval_binary(mut p, depth+1, 7)?
         let span = p.location(start)
         p.arena.expr(.UnaryOp { op, operand }, span)
-    } else if p.at_word("await") {
+    } else if p.async_reserved() && p.at_word("await") {
         p.advance()?
         let operand = p.start()
         let value = primary(mut p, depth, operand)?
@@ -141,6 +141,7 @@ fn eval_binary(mut p: Parser, depth: u64, minimum: u64) -> coral.ast.ExprId fail
     loop {
         let .Some(binary) = infix(p.stream.tokens[p.cursor.index].exact) else { break }
         if binary.precedence < minimum { break }
+        if p.minor < 5 && p.at("AT") { fail .Unsupported }
         p.advance()?
         let right = if binary.op == .Pow {
             eval_binary(mut p, depth+1, binary.precedence)?

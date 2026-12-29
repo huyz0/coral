@@ -14,7 +14,7 @@ struct Binding { names: Set<str>, parent: Option<u64> }
 @derive(Copy)
 struct Visit { id: ExprId, scope: Scope }
 
-struct Checks { postponed: bool = false, pending: Vec<Visit> = [], bindings: Vec<Binding> = [] }
+struct Checks { uses_async: bool = false, postponed: bool = false, pending: Vec<Visit> = [], bindings: Vec<Binding> = [] }
 
 fn Checks.push(mut c: Checks, id: ExprId, scope: Scope) {
     c.pending.push(Visit { id, scope })
@@ -86,6 +86,7 @@ fn Checks.comprehension(mut c: Checks, arena: Arena, scope: Scope, generators: V
     let names = Set.new<str>()
     for clause in generators {
         if !arena.collect_target(clause.target, prefix, mut names) { return false }
+        if clause.is_async != 0 && !scope.lambda_body { c.uses_async = true }
         if clause.is_async != 0 && !generator && !scope.awaits && !c.postponed { return false }
     }
     let index = c.bindings.len()
@@ -107,6 +108,16 @@ fn Checks.comprehension(mut c: Checks, arena: Arena, scope: Scope, generators: V
     true
 }
 
+@derive(Copy)
+pub struct ContextResult { valid: bool, coroutine: bool }
+
+pub fn Arena.eval_result(a: Arena, root: ExprId, allow_await: bool) -> ContextResult {
+    let names = symbols(.Eval)
+    names.allow_await = allow_await
+    let valid = a.valid_call_keywords() && a.check_expression(root, mut names, false)
+    ContextResult { valid, coroutine: allow_await && names.uses_async }
+}
+
 pub fn Arena.valid_eval_context(a: Arena, root: ExprId) -> bool {
     let names = symbols(.Eval)
     a.check_expression(root, mut names, false)
@@ -114,7 +125,7 @@ pub fn Arena.valid_eval_context(a: Arena, root: ExprId) -> bool {
 
 fn Arena.check_expression(a: Arena, root: ExprId, mut names: Symbols, track: bool) -> bool {
     let c = Checks { postponed: names.deferring }
-    c.push(root, Scope { yields: names.function() && !c.postponed, awaits: names.kind == .Coroutine || names.local_annotation })
+    c.push(root, Scope { yields: names.function() && !c.postponed, awaits: names.kind == .Coroutine || names.allow_await || names.local_annotation })
     while !c.pending.is_empty() {
         let visit = c.pending.pop() catch { NotFound => return false }
         let scope = visit.scope
@@ -164,6 +175,7 @@ fn Arena.check_expression(a: Arena, root: ExprId, mut names: Symbols, track: boo
                 c.push(value, scope)
             }
             .Await(value) => {
+                if !scope.lambda_body { c.uses_async = true }
                 if c.postponed {
                     if !scope.lambda_body && scope.binding.is_none() { return false }
                 } else if !scope.awaits && !names.local_annotation { return false }
@@ -226,6 +238,7 @@ fn Arena.check_expression(a: Arena, root: ExprId, mut names: Symbols, track: boo
             .Constant { .. } => {}
         }
     }
+    if c.uses_async { names.uses_async = true }
     true
 }
 
@@ -235,11 +248,13 @@ fn Arena.check_value(a: Arena, id: ExprId, mut names: Symbols) -> bool {
     a.check_expression(id, mut names, true)
 }
 
-pub fn Arena.valid_statements(a: Arena, body: Vec<StmtId>, postponed: bool) -> bool {
+pub fn Arena.statement_result(a: Arena, body: Vec<StmtId>, postponed: bool, allow_await: bool) -> ContextResult {
     let names = symbols(.Module)
     names.remaining_futures = a.future_prefix(body)
     names.postponed = postponed
-    a.check_suite(body, mut names, Flow {}) && names.required.is_empty()
+    names.allow_await = allow_await
+    let valid = a.check_suite(body, mut names, Flow {}) && names.required.is_empty()
+    ContextResult { valid, coroutine: allow_await && names.uses_async }
 }
 
 // Static compiler blocks are separate from indentation and AST depth.
@@ -363,13 +378,19 @@ fn Arena.check_compound(a: Arena, index: u64, mut names: Symbols, flow: Flow) ->
                 a.check_suite(orelse, mut names, flow)
         }
         .For { target, iter, body, orelse, .. } | .AsyncFor { target, iter, body, orelse, .. } => {
-            if node is .AsyncFor { .. } && names.kind != .Coroutine { return false }
+            if node is .AsyncFor { .. } {
+                if names.kind != .Coroutine && !names.allow_await { return false }
+                names.uses_async = true
+            }
             a.collect_target(target, names.private_prefix, mut names.seen) && a.check_value(target, mut names) &&
                 a.check_value(iter, mut names) && a.check_suite(body, mut names, flow.loop_body()) &&
                 a.check_suite(orelse, mut names, flow)
         }
         .With { items, body, .. } | .AsyncWith { items, body, .. } => {
-            if node is .AsyncWith { .. } && names.kind != .Coroutine { return false }
+            if node is .AsyncWith { .. } {
+                if names.kind != .Coroutine && !names.allow_await { return false }
+                names.uses_async = true
+            }
             for item in items {
                 if !a.check_value(item.context_expr, mut names) { return false }
                 if item.optional_vars is .Some(target) {

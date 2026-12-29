@@ -10,6 +10,7 @@ struct Margin { column: u64, alternate: u64 }
 // run-length encoded because concurrent DEDENTs always share one offset.
 struct Layout {
     levels: Vec<Margin>, closers: Vec<u8>, pending: u64, code: bool,
+    unfinished_margin: bool = false,
 }
 
 fn new_layout() -> Layout {
@@ -74,7 +75,13 @@ fn Layout.before_token(mut l: Layout, text: str, from: u64, mut tokens: Vec<Toke
             }
             i += 1
         }
-        if i == text.len() { break }
+        if i == text.len() {
+            // The public stream still emits NL. String-input roots differ
+            // on whether an unterminated indentation margin is legal.
+            // An explicit join carries the first nonzero margin forward.
+            l.unfinished_margin = !l.code && (continued_margin != 0 || m.column != 0)
+            break
+        }
         let c = text.byte(i)
         if c == 92 {
             if i+2 >= text.len() || text.byte(i+1) != 10 { fail .Continuation }
