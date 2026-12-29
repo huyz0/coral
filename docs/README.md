@@ -12,6 +12,7 @@
 | Which modules should move to Blood? | [M5 port priorities and gates](plans/m5.md) |
 | Which JIT approach should we test first? | [J0 feasibility review](research/jit.md) |
 | How will we measure speed? | [Performance plan](plans/performance.md) |
+| Which frontend workloads qualify for timing? | [SCALE inputs and exclusions](findings/frontend-workloads.md) |
 | How do I hand work off? | [Brief and review templates](templates.md) |
 | Where are the statement references? | [STMT reproduction and review](findings/statement-oracle.md) |
 | How do we reproduce syntax errors? | [DIAG references and review](findings/diagnostic-oracle.md) |
