@@ -25,6 +25,7 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | General syntax and diagnostics | partial, bounded print grammar | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |
+| Native [flat addition chains](findings/m1-profile-9d7c1fb.md) | three lengths in command and file modes | 4 / 6 | 2 | 0 | 0 | 0 |
 
 The 115 cases are shared across two execution paths. Count them once per path. The original two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python but unsupported by Coral. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
 
