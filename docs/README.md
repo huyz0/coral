@@ -15,6 +15,7 @@
 | Which frontend workloads qualify for timing? | [SCALE inputs and exclusions](findings/frontend-workloads.md) |
 | How do I hand work off? | [Brief and review templates](templates.md) |
 | Where are the statement references? | [STMT reproduction and review](findings/statement-oracle.md) |
+| How do entry modes and compiler flags differ? | [MODES references and limits](findings/frontend-modes.md) |
 | How do we reproduce syntax errors? | [DIAG references and review](findings/diagnostic-oracle.md) |
 | What does each worker need? | [Project rules](../AGENTS.md), [semantic work](../.agents/skills/coral-semantics/SKILL.md), [performance](../.agents/skills/coral-performance/SKILL.md), [review](../.agents/skills/coral-review/SKILL.md) |
 
