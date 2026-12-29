@@ -8,6 +8,7 @@ struct Mark { offset: u64, line: u64, column: u64 }
 
 struct Parser {
     scanner: Scanner,
+    scan_error: Option<ScanError> = .None,
     stream: TokenStream,
     cursor: TokenCursor,
     arena: coral.ast.Arena,
@@ -44,7 +45,8 @@ fn Parser.start(mut p: Parser) -> Mark {
 // fill always leaves a non-trivia token or ENDMARKER last. Only
 // offsets and node IDs can survive advance, never a borrowed token.
 fn Parser.refill(mut p: Parser) fails { EvalError } {
-    p.scanner.fill(p.stream.source.normalized, mut p.stream.tokens, 256) catch { _ => fail .Unsupported }
+    let filled = try p.scanner.fill(p.stream.source.normalized, mut p.stream.tokens, 256)
+    if filled is .Err(reason) { p.scan_error = .Some(reason); fail .Unsupported }
     p.cursor = p.stream.cursor()
 }
 
@@ -125,9 +127,27 @@ fn expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError }
 }
 
 fn parse_module(move source: Source) -> ParsedModule fails { EvalError } {
+    let issue: Option<Diagnostic> = .None
+    parse_print_module(move source, "", mut issue)?
+}
+
+fn parse_print_module(move source: Source, filename: str, mut issue: Option<Diagnostic>)
+    -> ParsedModule fails { EvalError } {
     let stream = start_stream(move source) catch { _ => fail .Unsupported }
     let p = Parser { stream: move stream, cursor: TokenCursor { index: 0 },
         scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
+    let result = try print_body(mut p)
+    if result is .Err(reason) {
+        if filename != "" && p.scan_error is .Some(error) {
+            issue = scan_issue(p.stream.source, p.stream.tokens, p.scanner, error, filename)
+        }
+        fail reason
+    }
+    let .Ok(body) = result else { fail .Unsupported }
+    ParsedModule { arena: move p.arena, root: .Module { body: move body, type_ignores: [] } }
+}
+
+fn print_body(mut p: Parser) -> Vec<coral.ast.StmtId> fails { EvalError } {
     p.refill()?
     // Size for short statements. Eight bytes is the shortest print(0).
     // Cap speculative storage, especially on comment-heavy files. All
@@ -155,7 +175,7 @@ fn parse_module(move source: Source) -> ParsedModule fails { EvalError } {
         body.push(p.arena.stmt(.Expr(call), span))
         p.expect("NEWLINE")?
     }
-    ParsedModule { arena: move p.arena, root: .Module { body: move body, type_ignores: [] } }
+    body
 }
 
 namespace coral.ast

@@ -11,6 +11,7 @@ struct Margin { column: u64, alternate: u64 }
 struct Layout {
     levels: Vec<Margin>, closers: Vec<u8>, pending: u64, code: bool,
     unfinished_margin: bool = false,
+    error_at: u64 = 0,
 }
 
 fn new_layout() -> Layout {
@@ -84,7 +85,10 @@ fn Layout.before_token(mut l: Layout, text: str, from: u64, mut tokens: Vec<Toke
         }
         let c = text.byte(i)
         if c == 92 {
-            if i+2 >= text.len() || text.byte(i+1) != 10 { fail .Continuation }
+            if i+2 >= text.len() || text.byte(i+1) != 10 {
+                l.error_at = i
+                fail .Continuation
+            }
             if !l.code && continued_margin == 0 { continued_margin = m.column }
             i += 2
         } else if c == 35 {
@@ -105,14 +109,16 @@ fn Layout.before_token(mut l: Layout, text: str, from: u64, mut tokens: Vec<Toke
                     m.column = continued_margin
                     m.alternate = continued_margin
                 }
-                l.indent(m, start, i, mut tokens)?
+                let result = try l.indent(m, start, i, mut tokens)
+                if result is .Err(reason) { l.error_at = i; fail reason }
             }
-            l.bracket(c)?
+            let bracket = try l.bracket(c)
+            if bracket is .Err(reason) { l.error_at = i; fail reason }
             l.code = true
             return i
         }
     }
-    if l.closers.len() != 0 { fail .Delimiter }
+    if l.closers.len() != 0 { l.error_at = i; fail .Delimiter }
     if i > 0 && text.byte(i-1) != 10 {
         emit(mut tokens, if l.code { "NEWLINE" } else { "NL" }, i, i)
     }

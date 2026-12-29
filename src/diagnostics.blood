@@ -1,0 +1,184 @@
+namespace coral
+
+// SyntaxError columns are signed and independent of the AST's byte spans.
+@derive(std.Json)
+struct Diagnostic {
+    stage: str, category: str = "SyntaxError", msg: str, filename: str,
+    lineno: u64, offset: i64, text: Option<str> = .None,
+    end_lineno: Option<u64> = .None, end_offset: Option<i64> = .None
+}
+
+fn Diagnostic.render(d: Diagnostic) -> str {
+    let out = ""
+    if d.text is .Some(line) {
+        let first: u64 = 0
+        while first < line.len() && horizontal(line.byte(first)) { first += 1 }
+        let last = line.len()
+        if last > first && line.byte(last-1) == 10 { last -= 1 }
+        out.push("  File \"${d.filename}\", line ${d.lineno}\n    ${line[first..last]}\n")
+        if d.offset > first.to_i64() {
+            let end = d.end_offset ?? d.offset
+            let width: u64 = if end > d.offset { (end-d.offset).to_u64() } else { 1 }
+            out.push(std.text.repeat(" ", 3+d.offset.to_u64()-first))
+            out.push(std.text.repeat("^", width))
+            out.push("\n")
+        }
+    }
+    out.push("${d.category}: ${d.msg}\n")
+    out
+}
+
+fn error_line(text: str, pos: Position, newline: bool) -> str {
+    let start = pos.normalized-pos.utf8_column
+    let end = start
+    while end < text.len() && text.byte(end) != 10 { end += 1 }
+    let line = text[start..end].clone()
+    if newline { line.push("\n") }
+    line
+}
+
+fn scan_point(s: Source, filename: str, at: u64, msg: str, newline: bool)
+    -> Diagnostic fails { SourceError } {
+    let pos = s.at_normalized(at)?
+    let col = pos.column.to_i64()+1
+    Diagnostic { stage: "scan", filename: filename.clone(), msg: msg.clone(),
+        lineno: pos.line, offset: col, text: .Some(error_line(s.normalized, pos, newline)),
+        end_lineno: .Some(pos.line), end_offset: .Some(col) }
+}
+
+// Walk tokens, not characters in strings or comments. A refill can discard
+// an opening bracket, so recover that prefix only when needed.
+fn unmatched_open(tokens: Vec<Token>) -> Option<u64> {
+    let i = tokens.len()
+    let depth: u64 = 0
+    while i > 0 {
+        i -= 1
+        let k = tokens[i].exact
+        if k == "RPAR" || k == "RSQB" || k == "RBRACE" { depth += 1 }
+        if k == "LPAR" || k == "LSQB" || k == "LBRACE" {
+            if depth == 0 { return .Some(tokens[i].start) }
+            depth -= 1
+        }
+    }
+    .None
+}
+
+fn delimiter_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, at: u64, file: str)
+    -> Option<Diagnostic> fails { SourceError } {
+    let text = s.normalized
+    let opening = unmatched_open(tokens)
+    if opening.is_none() && scanner.offset != 0 {
+        let retry = Scanner { layout: new_layout() }
+        let whole: Vec<Token> = []
+        let result = try retry.fill(text, mut whole, std.u64.MAX)
+        if result is .Ok(_) || retry.layout.error_at != at { return .None }
+        opening = unmatched_open(whole)
+    }
+    if at == text.len() {
+        let .Some(start) = opening else { return .None }
+        let before = s.at_normalized(start)?
+        let last = s.at_normalized(at)?
+        let final_line = last.line == before.line || (last.line == before.line+1 && text.ends_with("\n"))
+        let d = scan_point(s, file, start, "'${text[start..start+1]}' was never closed", final_line)?
+        d.end_offset = .Some(0)
+        return .Some(move d)
+    }
+    let close = text[at..at+1]
+    if close != ")" && close != "]" && close != "}" { return .None }
+    let msg = "unmatched '$close'"
+    if opening is .Some(start) {
+        msg = "closing parenthesis '$close' does not match opening parenthesis '${text[start..start+1]}'"
+        let line = s.at_normalized(start)?.line
+        if line != s.at_normalized(at)?.line { msg.push(" on line $line") }
+    }
+    .Some(scan_point(s, file, at, msg, false)?)
+}
+
+fn character_issue(s: Source, file: str, at: u64) -> Option<Diagnostic> fails { SourceError } {
+    let ch = std.text.decode_char(s.normalized, at)
+    let n = ch.c.to_u64()
+    let code = std.text.fmt_hex_u64_upper(n, 4)
+    let msg = "invalid non-printable character U+$code"
+    if n >= 32 && !(n >= 127 && n <= 160) && n != 173 && n != 65279 &&
+        !(n >= 8192 && n <= 8207) && !(n >= 8232 && n <= 8239) &&
+        !(n >= 8287 && n <= 8303) && !std.text.is_whitespace(ch.c) {
+        if n < 128 { return .None }
+        msg = "invalid character '${s.normalized[at..at+ch.len]}' (U+$code)"
+    }
+    .Some(scan_point(s, file, at, msg, false)?)
+}
+
+fn lexical_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanError, file: str)
+    -> Option<Diagnostic> fails { SourceError } {
+    let text = s.normalized
+    let at = scanner.layout.error_at
+    match error {
+        .Tabs => {
+            let d = scan_point(s, file, at, "inconsistent use of tabs and spaces in indentation", true)?
+            d.category = "TabError"
+            d.offset = 1
+            d.end_offset = .Some(0)
+            .Some(move d)
+        }
+        .Unindent => {
+            let d = scan_point(s, file, at, "unindent does not match any outer indentation level", true)?
+            d.category = "IndentationError"
+            if d.text is .Some(line) { d.offset = std.text.char_count(line).to_i64() }
+            d.end_offset = .Some(-1)
+            .Some(move d)
+        }
+        .Layout => {
+            if at < text.len() && text.byte(at) == 92 {
+                let eof = at+1 == text.len() || text.byte(at+1) == 10
+                let msg = if eof { "unexpected EOF while parsing" }
+                    else { "unexpected character after line continuation character" }
+                let d = scan_point(s, file, at+1, msg, true)?
+                d.end_offset = .Some(if eof { -1 } else { 0 })
+                return .Some(move d)
+            }
+            delimiter_issue(s, tokens, scanner, at, file)?
+        }
+        .InvalidCharacter => character_issue(s, file, scanner.offset)?,
+        .Literal => {
+            if !scanner.modes.frames.is_empty() { return .None }
+            let lit = literal_extent(text, scanner.offset)
+            if lit.kind != "ERROR" { return .None }
+            let d = scan_point(s, file, lit.at, lit.message, false)?
+            if lit.message.starts_with("leading zeros") {
+                // This tokenizer diagnostic uses byte columns through
+                // the zero/underscore prefix, unlike ordinary bad digits.
+                let pos = s.at_normalized(lit.start)?
+                let i = lit.start
+                while i < lit.end && (text.byte(i) == 48 || text.byte(i) == 95) { i += 1 }
+                d.offset = pos.utf8_column.to_i64()+1
+                d.end_offset = .Some(d.offset+(i-lit.start).to_i64())
+            }
+            .Some(move d)
+        }
+        _ => .None
+    }
+}
+
+fn scan_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanError, file: str)
+    -> Option<Diagnostic> {
+    lexical_issue(s, tokens, scanner, error, file) ?? .None
+}
+
+// The short decoder tuple has four location fields. Do not pad it with
+// null end positions, even though the corresponding attributes are null.
+fn Diagnostic.diagnostic_json(d: Diagnostic) -> str {
+    let fields = std.json.encode(d)
+    let out = fields[0..fields.len()-1].clone()
+    out.push(",\"status\":\"rejected\",\"print_file_and_line\":null,\"args\":[")
+    out.push(std.json.encode(d.msg))
+    out.push(",[")
+    out.push(std.json.encode(d.filename))
+    out.push(",${d.lineno},${d.offset},")
+    out.push(std.json.encode(d.text))
+    if d.end_lineno is .Some(line) {
+        out.push(",$line,")
+        out.push(std.json.encode(d.end_offset))
+    }
+    out.push("]]}")
+    out
+}

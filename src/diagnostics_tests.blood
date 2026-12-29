@@ -1,0 +1,51 @@
+namespace coral
+
+test "leading zero uses a byte range and preserves the line" {
+    let .Some(d) = source_issue(std.bytes.of_str("é=00_1\r\n"), "name.py") else { assert false; return }
+    assert d.stage == "scan" && d.category == "SyntaxError"
+    assert d.offset == 4 && d.end_offset is .Some(7)
+    assert d.text is .Some("é=00_1")
+    assert d.render().contains("    é=00_1\n       ^^^\n")
+}
+
+test "decoder and file errors have different cookie messages" {
+    let raw = std.bytes.of_str("# coding: not-a-codec\n")
+    let .Some(d) = source_issue(raw, "demo.py") else { assert false; return }
+    assert d.stage == "decode" && d.msg == "unknown encoding: not-a-codec"
+    assert d.offset == -1 && d.lineno == 0 && d.end_offset.is_none() && d.text.is_none()
+    let .Some(file) = decode_issue(raw, .UnknownEncoding, "demo.py", true) else { assert false; return }
+    assert file.render() == "SyntaxError: encoding problem: not-a-codec\n"
+}
+
+test "first scanner error survives later mismatched delimiters" {
+    let .Some(d) = source_issue(std.bytes.of_str("x = \\\\z\nx = (1]\n"), "demo") else { assert false; return }
+    assert d.lineno == 1 && d.offset == 6 && d.end_offset is .Some(0)
+    assert d.msg == "unexpected character after line continuation character"
+    let .Some(next) = source_issue(std.bytes.of_str("x = (\n  1]"), "next") else { assert false; return }
+    assert next.filename == "next" && next.lineno == 2 && next.msg.ends_with("on line 1")
+}
+
+test "scanner leaves syntax, context and unsupported codecs unclassified" {
+    for text in ["print(00)", "x = 1 + \\\n  2\n", "if :", "return 1", "# coding: cp1252\n",
+                 "a = '💦'", "a = 1 # )", "def f(x,x): pass"] {
+        assert source_issue(std.bytes.of_str(text), "case").is_none()
+    }
+    let bad_comment = std.enc.hex_decode_vec("23ff0a")?
+    assert source_issue(bad_comment, "case").is_none()
+}
+
+test "decoder uses token boundaries and replacement columns" {
+    for raw in ["783dc3", "783dc30a", "783dc32b32", "783dc30d0a"] {
+        let bytes = std.enc.hex_decode_vec(raw)?
+        let .Some(d) = source_issue(bytes, "bad") else { assert false; return }
+        assert d.offset == 3 && d.msg.ends_with("unexpected end of data")
+    }
+    let name = std.enc.hex_decode_vec("783dff616263")?
+    let .Some(d) = source_issue(name, "bad") else { assert false; return }
+    assert d.offset == 4 && d.text is .Some("x=�abc\n")
+    let multi = std.enc.hex_decode_vec("783d61e28262")?
+    let .Some(m) = source_issue(multi, "bad") else { assert false; return }
+    assert m.msg.ends_with("bytes in position 1-2: invalid continuation byte")
+    let good = std.enc.hex_decode_vec("783d27f090808027")?
+    assert source_issue(good, "good").is_none()
+}

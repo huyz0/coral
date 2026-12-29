@@ -9,6 +9,6 @@
   {"id": "M1-08", "title": "M0 parser replacement", "needs": ["M1-03", "M1-07"], "status": "done", "owner": null, "evidence": "findings/m1-08.md"},
   {"id": "M1-09", "title": "Expression grammar", "needs": ["M1-06", "M1-08"], "status": "done", "owner": null, "evidence": "findings/m1-09.md"},
   {"id": "M1-10", "title": "Statement grammar", "needs": ["M1-09"], "status": "done", "owner": null, "evidence": "findings/m1-10.md"},
-  {"id": "M1-11", "title": "Syntax diagnostics", "needs": ["M1-10"], "status": "queued", "owner": null, "evidence": null},
+  {"id": "M1-11", "title": "Syntax diagnostics", "needs": ["M1-10"], "status": "active", "owner": "cloud-m1-11", "evidence": null},
   {"id": "M1-12", "title": "Frontend qualification", "needs": ["M1-11"], "status": "queued", "owner": null, "evidence": null}
 ]

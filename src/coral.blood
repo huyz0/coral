@@ -116,20 +116,42 @@ pub fn execute(source: str) -> str fails { EvalError } {
     evaluate(parse_module(move text)?)?
 }
 
-pub fn main() fails { std.sys.IoError, EvalError } {
+pub fn main() -> u8 fails { std.sys.IoError, EvalError } {
     provide { std.sys.Host } {
         let a = std.os.args()
-        let output = if a.len() == 2 && a[0] == "-c" { execute(a[1])? }
-            else if a.len() == 1 {
-                let source = source_bytes(std.sys.Fs.read(a[0])?) catch { _ => fail EvalError.Unsupported }
-                // The byte-record scanner defers lone CR. Compilation uses
-                // universal newlines after the encoding has been resolved.
-                if source.decoded.count("\r") != source.decoded.count("\r\n") {
-                    execute(source.decoded)?
-                } else { evaluate(parse_module(move source)?)? }
+        let command = a.len() == 2 && a[0] == "-c"
+        if !command && a.len() != 1 { fail EvalError.Unsupported }
+        let file = if command { "<string>" } else { a[0].clone() }
+        let source = if command {
+            // The command string already has character identity. The
+            // interpreter appends a newline even when one was supplied.
+            source_text("${a[1]}\n") catch { _ => fail EvalError.Unsupported }
+        } else {
+            let raw = std.sys.Fs.read(file)?
+            let decoded = try source_bytes(raw)
+            if decoded is .Err(error) {
+                if !file.starts_with("/") { file = std.sys.Fs.resolve(file)? }
+                let .Some(d) = decode_issue(raw, error, file, true) else { fail EvalError.Unsupported }
+                std.sys.Stdio.write_err_bytes(std.bytes.of_str(d.render()))?
+                return 1
             }
-            else { fail EvalError.Unsupported }
+            let .Ok(s) = decoded else { fail EvalError.Unsupported }
+            s
+        }
+        if !command && source.decoded.count("\r") != source.decoded.count("\r\n") {
+            source = source_text(source.decoded) catch { _ => fail EvalError.Unsupported }
+        }
+        let issue: Option<Diagnostic> = .None
+        let parsed = try parse_print_module(move source, file, mut issue)
+        if issue is .Some(d) {
+            if !command && !file.starts_with("/") { d.filename = std.sys.Fs.resolve(file)? }
+            std.sys.Stdio.write_err_bytes(std.bytes.of_str(d.render()))?
+            return 1
+        }
+        let .Ok(module) = parsed else { fail EvalError.Unsupported }
+        let output = evaluate(module)?
         std.sys.Stdio.write_out(std.bytes.of_str(output))?
+        return 0
     }
 }
 

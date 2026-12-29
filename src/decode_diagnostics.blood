@@ -1,0 +1,200 @@
+namespace coral
+
+fn decode_failure(file: str, msg: str) -> Diagnostic {
+    Diagnostic { stage: "decode", filename: file.clone(), lineno: 0, offset: -1, msg: msg.clone() }
+}
+
+// An ill-formed subsequence consumes just its longest legal prefix,
+// or a single byte if there is no legal prefix. The next byte may
+// start another scalar and must be examined separately.
+fn malformed_width(raw: [u8], bad: u64) -> u64 {
+    let lead = raw[bad]
+    if lead < 194 || lead > 244 || bad+1 >= raw.len() { return 1 }
+    let second = raw[bad+1]
+    if second < 128 || second > 191 || (lead == 224 && second < 160) ||
+        (lead == 237 && second >= 160) || (lead == 240 && second < 144) ||
+        (lead == 244 && second >= 144) { return 1 }
+    if lead >= 240 && bad+2 < raw.len() && raw[bad+2] >= 128 && raw[bad+2] <= 191 { return 3 }
+    2
+}
+
+fn unicode_reason(lead: u8, width: u64, index: u64, truncated: bool) -> str {
+    let detail = "invalid start byte"
+    if lead >= 194 && lead <= 244 {
+        detail = if truncated { "unexpected end of data" } else { "invalid continuation byte" }
+    }
+    let reason = "'utf-8' codec can't decode "
+    if width == 1 {
+        let byte = std.text.fmt_hex_u64(lead.to_u64(), 2)
+        reason.push("byte 0x$byte in position $index: $detail")
+    } else {
+        reason.push("bytes in position $index-${index+width-1}: $detail")
+    }
+    reason
+}
+
+// Keep a raw boundary for each replacement so a literal end measured
+// by the display scanner can be converted back to a source byte count.
+struct Repair { at: u64, extra: u64 }
+
+fn display_source(raw: [u8], bad: u64, prefix: str, mut repairs: Vec<Repair>) -> Option<Source> {
+    let text = prefix.clone()
+    let chunk = bad
+    let i = bad
+    while i < raw.len() {
+        let step = try std.bytes.decode_utf8_at(raw, i)
+        if step is .Ok(ch) { i += ch.len; continue }
+        text.push(std.text.from_utf8_slice(raw[chunk..i]) ?? return .None)
+        let width = malformed_width(raw, i)
+        repairs.push(Repair { at: text.len(), extra: 3-width })
+        text.push("�")
+        i += width
+        chunk = i
+    }
+    text.push(std.text.from_utf8_slice(raw[chunk..i]) ?? return .None)
+    // The implicit final newline can contribute to the end column.
+    if !text.ends_with("\n") { text.push("\n") }
+    .Some(source_text(text) ?? return .None)
+}
+
+// CPython indexes the UTF-8 encoding of the replacement line with the
+// original byte column. Even a partial scalar counts as one character.
+fn display_column(text: str, at: u64, limit: u64) -> i64 {
+    let i = at
+    let count: i64 = 0
+    while i < limit && i < text.len() {
+        count += 1
+        i += std.text.decode_char(text, i).len
+    }
+    count
+}
+
+fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool) -> Option<Diagnostic> {
+    let bad = start
+    while bad < raw.len() {
+        let step = try std.bytes.decode_utf8_at(raw, bad)
+        let .Ok(ch) = step else { break }
+        bad += ch.len
+    }
+    if bad == raw.len() { return .None }
+    let prefix = std.text.from_utf8_slice(raw[start..bad]) ?? return .None
+    let normalized = prefix.replace("\r\n", "\n").replace("\r", "\n")
+    let at = normalized.len()
+    let lead = raw[bad]
+    let width = malformed_width(raw, bad)
+    if cli && cookie.is_empty() && start == 0 {
+        let line = normalized.count("\n")+1
+        let byte = std.text.fmt_hex_u64(lead.to_u64(), 2)
+        return .Some(decode_failure(file, "Non-UTF-8 code starting with '\\x$byte' in file $file on line $line, but no encoding declared; see https://peps.python.org/pep-0263/ for details"))
+    }
+    let key = std.text.ascii_lower_str(cookie).replace("-", "_")
+    if key != "" && key != "utf_8" && !key.starts_with("utf_8_") {
+        // Whole-buffer compilation adds a newline. A file stream instead
+        // flushes an incomplete final sequence against the last line read.
+        if !cli { return .Some(decode_failure(file, unicode_reason(lead, width, at, false))) }
+        if lead < 194 || lead > 244 || bad+width != raw.len() {
+            return .Some(decode_failure(file, "encoding problem: $cookie"))
+        }
+        let i = at
+        while i > 0 && normalized.byte(i-1) != 10 { i -= 1 }
+        if i == 0 { return .None }
+        let line = i-1
+        while line > 0 && normalized.byte(line-1) != 10 { line -= 1 }
+        let reason = unicode_reason(lead, width, 0, true)
+        let d = decode_failure(file, "(unicode error) $reason")
+        d.lineno = normalized.count("\n")
+        d.text = .Some(normalized[line..i].clone())
+        return .Some(move d)
+    }
+
+    // The repaired buffer is only used to recover token bounds and text.
+    let repairs: Vec<Repair> = []
+    let s = display_source(raw, bad, normalized, mut repairs) ?? return .None
+    let scanner = Scanner { layout: new_layout() }
+    let tokens: Vec<Token> = []
+    let result = try scanner.fill(s.normalized, mut tokens, std.u64.MAX)
+    let index: u64 = 0
+    for token in tokens {
+        if token.kind == "STRING" && token.start <= at && at < token.end {
+            let lit = literal_extent(s.normalized, token.start)
+            if lit.form != "text" || at < lit.body || s.normalized[token.start..token.end].contains("\n") {
+                return .None
+            }
+            let reason = unicode_reason(lead, width, at-lit.body, at+3 == lit.limit)
+            let d = scan_point(s, file, token.start, "(unicode error) $reason", true) ?? return .None
+            d.stage = "decode"
+            let limit = token.end+1
+            for r in repairs {
+                if r.at >= token.end { break }
+                limit -= r.extra
+            }
+            d.end_offset = .Some(d.offset-1+display_column(s.normalized, token.start, limit))
+            return .Some(move d)
+        }
+        if token.kind == "NAME" && token.end == at { index = at-token.start }
+    }
+    if !(result is .Err(.InvalidCharacter)) || scanner.offset != at { return .None }
+    // Before validating an identifier, the tokenizer consumes every
+    // non-ASCII byte and ASCII identifier continuation in its raw span.
+    let limit = bad
+    while limit < raw.len() {
+        let c = raw[limit]
+        if c < 128 && c != 95 && !std.text.is_ascii_alpha(c) && !std.text.is_ascii_digit(c) { break }
+        limit += 1
+    }
+    let reason = unicode_reason(lead, width, index, bad+width == limit)
+    let d = scan_point(s, file, at, "(unicode error) $reason", true) ?? return .None
+    d.stage = "decode"
+    d.offset += display_column(s.normalized, at, at+(limit-bad))-1
+    d.end_offset = .Some(-1)
+    .Some(move d)
+}
+
+fn decode_issue(raw: [u8], error: SourceError, file: str, cli: bool) -> Option<Diagnostic> {
+    let bom = raw.len() >= 3 && raw[0] == 239 && raw[1] == 187 && raw[2] == 191
+    let start: u64 = if bom { 3 } else { 0 }
+    let cookie = declaration(raw, start)
+    match error {
+        .UnknownEncoding => {
+            let label = if cli { "encoding problem" } else { "unknown encoding" }
+            .Some(decode_failure(file, "$label: $cookie"))
+        }
+        .BomConflict => {
+            let key = std.text.ascii_lower_str(cookie).replace("-", "_")
+            if key == "latin_1" || key == "iso_8859_1" || key == "iso_latin_1" ||
+                key.starts_with("latin_1_") || key.starts_with("iso_8859_1_") || key.starts_with("iso_latin_1_") {
+                cookie = "iso-8859-1"
+            }
+            .Some(decode_failure(file, "encoding problem: $cookie with BOM"))
+        }
+        .InvalidAscii => {
+            if cli { return .Some(decode_failure(file, "encoding problem: $cookie")) }
+            // Whole-buffer codecs see universal newlines. No other octets
+            // before the first invalid ASCII byte require translation.
+            let position: u64 = 0
+            for i in 0..raw.len() {
+                if raw[i] > 127 {
+                    let byte = std.text.fmt_hex_u64(raw[i].to_u64(), 2)
+                    return .Some(decode_failure(file, "'ascii' codec can't decode byte 0x$byte in position $position: ordinal not in range(128)"))
+                }
+                if raw[i] != 10 || i == 0 || raw[i-1] != 13 { position += 1 }
+            }
+            .None
+        }
+        .InvalidUtf8 => utf8_issue(raw, start, cookie, file, cli),
+        _ => .None
+    }
+}
+
+// Both AST and ordinary compilation must decode and scan first. No
+// diagnostic means this layer has no verdict, never a successful compile.
+fn source_issue(raw: [u8], file: str) -> Option<Diagnostic> {
+    let decoded = try source_bytes(raw)
+    if decoded is .Err(reason) { return decode_issue(raw, reason, file, false) }
+    let .Ok(source) = decoded else { return .None }
+    let stream = start_stream(move source) ?? return .None
+    let scanner = Scanner { layout: new_layout() }
+    let result = try scanner.fill(stream.source.normalized, mut stream.tokens, std.u64.MAX)
+    if result is .Err(error) { return scan_issue(stream.source, stream.tokens, scanner, error, file) }
+    .None
+}

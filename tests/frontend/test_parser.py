@@ -107,6 +107,11 @@ def check(stage):
             observed = run(cli, *args)
             if key in INVALID:
                 reference = run(sys.executable, "-I", *args)
+                if key in ("digit", "closer"):
+                    if reference[:2] != (1, b"") or observed != reference:
+                        raise ValueError((key, lane, reference, observed))
+                    counts[lane]["matched"] += 1
+                    continue
                 if reference[:2] != (1, b"") or observed != FAILURE or reference == observed:
                     raise ValueError((key, lane, reference, observed))
                 counts[lane]["different"] += 1  # generic diagnostic

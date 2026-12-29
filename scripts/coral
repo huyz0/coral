@@ -230,11 +230,26 @@ def statements():
     return report
 
 
+def diagnostics():
+    report = json.loads(output(sys.executable, "-I", "-S", "-B", "-X", "utf8",
+                               "tests/frontend/test_diagnostics.py", timeout=420))
+    expected = dict(
+        public=dict(decode=4, scan=12, parse=11, scope=7, compile=11, valid=3,
+                    file=16, command=13, cli_deferred=50, controls=16),
+        generated=dict(decode=25, scan=153, file=178, command=153, controls=6),
+        malformed=dict(decode=240, file=240, controls=6),
+        vm=466,
+    )
+    if report != expected:
+        raise ValueError(f"incomplete diagnostic verification: {report}")
+    return report
+
+
 def native_parser():
     report = json.loads(output(sys.executable, "-I", "tests/frontend/test_parser.py", timeout=420))
     expected = dict(ast=dict(matched=131, different=0, unsupported=4, skipped=8),
-                    command=dict(matched=127, different=8, unsupported=6, skipped=0),
-                    file=dict(matched=129, different=8, unsupported=6, skipped=0),
+                    command=dict(matched=129, different=6, unsupported=6, skipped=0),
+                    file=dict(matched=131, different=6, unsupported=6, skipped=0),
                     negative_controls=["native identity ast.fields.body[0].fields.value.fields.func.attributes.end_col_offset: expected 7, got 5"])
     if report != expected:
         raise ValueError(f"incomplete native parser verification: {report}")
@@ -326,6 +341,7 @@ def steps(command):
         yield "vm-expressions", vm_expressions
         yield "native-expressions", native_expressions
         yield "statements", statements
+        yield "diagnostics", diagnostics
         yield "oracle", oracle
         yield "file-smoke", smoke
     if command == "bench":

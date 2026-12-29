@@ -206,6 +206,7 @@ fn Scanner.fill(mut scanner: Scanner, text: str, mut tokens: Vec<Token>, target:
         } else if lit.kind == "FSTRING" {
             i = scanner.modes.open(text, i, mut tokens)?
         } else if lit.kind != "" {
+            scanner.offset = i
             fail .Literal
         } else if name_width(text, i, true) != 0 {
             while i < text.len() {
@@ -215,14 +216,14 @@ fn Scanner.fill(mut scanner: Scanner, text: str, mut tokens: Vec<Token>, target:
             }
             emit(mut tokens, "NAME", start, i)
         } else {
-            if c >= 128 { fail .InvalidCharacter }
+            if c >= 128 { scanner.offset = i; fail .InvalidCharacter }
             while i < text.len() && i-start < 3 && text.byte(i) < 128 { i += 1 }
             let exact = operator_kind(text[start..i])
             while exact == "" && i > start+1 {
                 i -= 1
                 exact = operator_kind(text[start..i])
             }
-            if exact == "" { fail .InvalidCharacter }
+            if exact == "" { scanner.offset = start; fail .InvalidCharacter }
             tokens.push(Token { kind: "OP", exact: move exact, start: start, end: i })
         }
         assert i > start
