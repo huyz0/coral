@@ -6,8 +6,15 @@ The maintainer sets priorities and resolves product choices in the main conversa
 
 1. Read [project rules](../AGENTS.md), [plan](plan.md), [ledger](parity.md) and adjacent findings. Record the starting SHA with `git rev-parse HEAD`. Inspect `git status --short`. Keep unrelated changes intact.
 2. Inspect test sources first. Use only trusted fixtures on this host. Run `scripts/coral doctor` and `python3 scripts/check_docs.py --ready`. Ready means queued with all dependencies done. The queue holds the current actionable plan, initially [M1](plans/m1.md). For a new milestone add a plan under `docs/plans/mN.md` with level-two task ID headings and matching rows together.
-3. The coordinator assigns one [brief](templates.md) per worker. Record a unique worker label in `owner` and move the task to `active`. Reserve disjoint write paths and a single editor for shared interfaces. Let other workers propose patches for shared files. Use separate checkouts for competing changes. Never share a generated suite or build directory between parallel runs.
-4. Example first dispatch: M1-01 owns the isolated oracle schema and fixtures. M1-02 owns Blood source positions and tests. Agree how raw bytes, decoded text and newline maps cross the boundary. A reviewer checks their independent examples before M1-03 couples them. If one contract changes, rerun the consumer before integration.
+3. The coordinator assigns one [brief](templates.md) per worker. For queued implementation, record a unique worker label in `owner` and move the task to `active`. Reserve disjoint write paths and a single editor for shared interfaces. Let other workers propose patches for shared files. Use one isolated checkout per thread. Never share a generated suite or build directory between parallel runs.
+4. Check the [parallel briefs](plans/parallel.md) and existing thread assignments. Dispatch disjoint preparation in visible cloud threads alongside ready implementation. Record each brief separately without advancing the task it will support.
+
+## Freeze, review and integrate
+
+1. The owner freezes the base SHA, candidate SHA, path list, verified Git bundle and evidence checksums. A fresh reviewer freezes independent fixtures before inspecting the candidate and tests that exact SHA in isolation. Keep unused cases private.
+2. Return concrete failures to the owner. Preserve the original candidate and require a new verdict on the corrected SHA. Keep partial increments active until all acceptance criteria pass.
+3. The coordinator integrates one accepted change at a time on verified main. Preserve intervening work, resolve shared files, rerun affected consumers and apply the existing verification and performance gates. Material behavior changes require renewed independent review. Publish only the tested tree and confirm the remote SHA and tree.
+4. Record findings and the published SHA. Dot archives terminal workers and reviewers once their work is integrated and verified. Preserve evidence, keep the coordinator open and leave unresolved or continuing owners active. Recheck the queue and independent briefs immediately.
 
 ## State and recovery
 

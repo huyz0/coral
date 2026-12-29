@@ -15,3 +15,10 @@ Targets are **100% CPython compatibility and very high performance**. Track them
 - [Performance](.agents/skills/coral-performance/SKILL.md) for profiling and optimization.
 - [Independent review](.agents/skills/coral-review/SKILL.md) before accepting a slice.
 - Use `scripts/coral doctor` for prerequisites, `scripts/coral check` for iteration and `scripts/coral verify` for integration. Run `scripts/coral docs` for docs alone and `scripts/coral bench` for startup measurements.
+
+## Parallel cloud work
+
+- Ask Dot to start separate visible Coral cloud threads whenever independent work is ready. Check existing assignments first. Use the [parallel work plan](docs/plans/parallel.md) for preparation that can proceed while implementation dependencies remain open.
+- Give each feature and shared file one writer. Use isolated checkouts, build outputs and caches. Keep one parser implementation. Return proposed changes to other owners separately.
+- Freeze a candidate commit and evidence before a fresh independent review. Keep held-out cases private until qualification. Review corrected commits again. Only the coordinator integrates serially, verifies the combined tree and confirms the published SHA.
+- Archive finished workers and reviewers after recorded acceptance and verified integration. Keep active owners, unresolved reviews and the coordinator open.

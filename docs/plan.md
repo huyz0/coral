@@ -5,7 +5,7 @@
 ## Start here
 
 1. Read the [baseline findings](findings/bootstrap.md), [coverage ledger](parity.md) and [frontend research](research/frontend.md). Run `scripts/coral doctor` and `scripts/coral verify`.
-2. Use the [worker workflow](workflow.md) and [queue](queue.json). Dispatch ready tasks from the published queue. Run JIT research independently of frontend delivery.
+2. Use the [worker workflow](workflow.md) and [queue](queue.json). Dispatch ready tasks from the published queue. Dispatch [independent preparation](plans/parallel.md) in parallel while keeping one owner per feature and file.
 3. Bring the existing arithmetic corpus through the AST before expanding execution. Keep both VM and release CLI checks. Do not silently reinterpret syntax success as executable support.
 
 ## Compatibility contract
