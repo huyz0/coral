@@ -8,6 +8,7 @@
 | What can I start today? | [Task queue](queue.json) and [AI development workflow](workflow.md) |
 | Which behaviors work? | [Compatibility ledger](parity.md) and [bootstrap findings](findings/bootstrap.md) |
 | Which upstream surfaces define the frontend? | [Frontend research](research/frontend.md) |
+| How will Coral support JIT compilation? | [MJ milestone](plans/jit.md), [M1 frontend](plans/m1.md), [M2 execution](plans/m2.md), [M3 recovery](plans/m3.md) |
 | How will we measure speed? | [Performance plan](plans/performance.md) |
 | How do I hand work off? | [Brief and review templates](templates.md) |
 | What does each worker need? | [Project rules](../AGENTS.md), [semantic work](../.agents/skills/coral-semantics/SKILL.md), [performance](../.agents/skills/coral-performance/SKILL.md), [review](../.agents/skills/coral-review/SKILL.md) |

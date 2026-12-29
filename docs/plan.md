@@ -5,7 +5,7 @@
 ## Start here
 
 1. Read the [baseline findings](findings/bootstrap.md), [coverage ledger](parity.md) and [frontend research](research/frontend.md). Run `scripts/coral doctor` and `scripts/coral verify`.
-2. Use the [worker workflow](workflow.md) and [queue](queue.json). Launch M1-01 and M1-02 independently. Their first integration is a token stream for `é = 1` with the correct character and byte coordinates. Assign a third worker to test the assumptions with fresh fixtures.
+2. Use the [worker workflow](workflow.md) and [queue](queue.json). Dispatch ready tasks from the published queue. Run JIT research independently of frontend delivery.
 3. Bring the existing arithmetic corpus through the AST before expanding execution. Keep both VM and release CLI checks. Do not silently reinterpret syntax success as executable support.
 
 ## Compatibility contract
@@ -32,11 +32,15 @@ Execute [the twelve frontend work packages](plans/m1.md). Prioritize independent
 
 ### M2 • Execution core
 
+Follow the [instruction, frame and adaptive data contracts](plans/m2.md).
+
 1. From M1-08, lower constants, expressions and calls to a small stack instruction set with explicit operands, source ranges and stack effects. Verify branch destinations, stack joins, exception entries and constant indices before execution. Run the original arithmetic programs through the new loop. Keep public code-object and disassembly compatibility as a separate obligation.
 2. Define handles, ownership and root scanning before allocating graphs. Add singletons, bool and integer promotion, floor division, modulo, shifts, floating point, complex, text and bytes in separate families. Probe `-3//2`, `-3%2`, huge integers, signed zero, embedded NUL and surrogate handling. Compare types, repr, conversion limits, errors and chained side effects.
 3. Introduce frame unwinding, exception type and arguments, context and cause, warnings and location rendering. Distinguish syntax-before-execution from runtime failure after prior output. Exit on generic instruction equivalence to pinned transcripts, no truncation or fatal host failures, and verified malformed-instruction rejection.
 
 ### M3 • Binding, control and suspension
+
+Follow the [control flow and frame recovery contracts](plans/m3.md).
 
 1. Share a symbol pass with M1 diagnostics. Resolve locals, globals, free and cell variables, comprehensions and class scopes. Check unbound locals versus missing names. Lower short-circuit expressions, loops with else, try/finally, exception groups, with and match. Log the order of observable callbacks.
 2. Build argument binding for positional-only, keyword-only, defaults, unpacking and duplicate failures. Test closures capturing loop variables and default evaluation time. Add iteration, generator send/throw/close, delegation, coroutines and suspension across finally. Keep the event loop integration in M6.
@@ -59,6 +63,14 @@ Execute [the twelve frontend work packages](plans/m1.md). Prioritize independent
 1. Begin ABI research before M2 object layout freezes. Separate source rebuilds, stable ABI binaries, version-specific binaries and embedding. Inventory headers, calling conventions, layouts, symbols, ownership and exception conventions. Run identical trusted extension binaries on both implementations in isolated processes. A rebuild alone cannot pass binary compatibility.
 2. Stage initialization and shutdown, borrowed references, buffers, callbacks, per-interpreter state, thread attachment and finalization. Exercise reentrant callbacks, reference lifetimes and cleanup on initialization failure.
 3. Qualify threads, locks, context variables, async cancellation, signals, child processes and platform loops. Compare allowed event orders and deadlines across repeated schedules. Crashes, deadlocks, leaked resources and unexplained flakes block closure. Require a separate reviewer for native boundaries.
+
+### MJ • Just-in-time compilation
+
+Run [MJ research and qualification](plans/jit.md) alongside the numbered milestones.
+M1 preserves locations, M2 defines verified instructions and M3 defines resumable
+frames. Profile generic execution, specialize adaptively and prove recovery before
+compiling hot regions. Gate object and concurrency optimizations on M4 and M6.
+M7 qualifies each enabled tier, including interpreter-only builds.
 
 ### M7 • Integrated performance and release qualification
 
