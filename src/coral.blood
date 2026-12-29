@@ -93,6 +93,7 @@ fn evaluate(module: ParsedModule) -> str fails { EvalError } {
     let .Module { body, type_ignores } = module.root else { fail .Unsupported }
     if !type_ignores.is_empty() { fail .Unsupported }
     let ev = Evaluator {}
+    if module.arena.only_pass(body) { return "" }
     let result = ""
     for stmt in body {
         let n = ev.print_value(module.arena, stmt)?
@@ -128,15 +129,26 @@ pub fn main() -> u8 fails { std.sys.IoError, EvalError } {
             source_text("${a[1]}\n") catch { _ => fail EvalError.Unsupported }
         } else {
             let raw = std.sys.Fs.read(file)?
-            let decoded = try source_bytes(raw)
-            if decoded is .Err(error) {
+            if file_header(mut raw) is .Some(bad) {
                 if !file.starts_with("/") { file = std.sys.Fs.resolve(file)? }
-                let .Some(d) = decode_issue(raw, error, file, true) else { fail EvalError.Unsupported }
+                let d = undeclared_byte(file, 1, bad)
                 std.sys.Stdio.write_err_bytes(std.bytes.of_str(d.render()))?
                 return 1
             }
-            let .Ok(s) = decoded else { fail EvalError.Unsupported }
-            s
+            let decoded = try source_bytes(raw)
+            if decoded is .Err(error) {
+                if !file.starts_with("/") { file = std.sys.Fs.resolve(file)? }
+                let recovered: Option<Source> = .None
+                if decode_issue(raw, error, file, true, mut recovered) is .Some(d) {
+                    std.sys.Stdio.write_err_bytes(std.bytes.of_str(d.render()))?
+                    return 1
+                }
+                let .Some(s) = recovered else { fail EvalError.Unsupported }
+                s
+            } else {
+                let .Ok(s) = decoded else { fail EvalError.Unsupported }
+                s
+            }
         }
         if !command && source.decoded.count("\r") != source.decoded.count("\r\n") {
             source = source_text(source.decoded) catch { _ => fail EvalError.Unsupported }

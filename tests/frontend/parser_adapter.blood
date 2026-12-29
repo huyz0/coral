@@ -62,7 +62,7 @@ pub fn main() fails { coral.EvalError, coral.SourceError, std.sys.IoError } {
             std.sys.Stdio.write_out(std.bytes.of_str(report))?
             return
         }
-        let source = coral.source_bytes(raw)?
+        let source = coral.compilation_source(raw)?
         let module = if args.len() == 5 && args[1] == "frontend" {
             coral.frontend_json(move source, args[2], args[3], args[4])?
         } else if (args.len() == 3 || args.len() == 4) && args[1] == "input" {

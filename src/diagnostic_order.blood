@@ -1,0 +1,110 @@
+namespace coral
+
+fn suite_name(word: str) -> str {
+    match word {
+        "def" => "function definition",
+        "class" => "class definition",
+        "if" | "elif" | "else" | "while" | "for" | "with" | "try" |
+        "except" | "finally" | "match" | "case" => "'$word' statement",
+        _ => ""
+    }
+}
+
+fn indentation_point(s: Source, file: str, at: u64, msg: str) -> Diagnostic fails { SourceError } {
+    let d = scan_point(s, file, at, msg, true)?
+    d.stage = "parse"
+    d.category = "IndentationError"
+    d.end_offset = .Some(-1)
+    d
+}
+
+// Inspect completed logical lines and the first non-trivia token after
+// a header. Only use a token sequence starting at the module boundary.
+fn prefix_issue(s: Source, tokens: Vec<Token>, file: str, retry: bool)
+    -> Option<Diagnostic> fails { SourceError } {
+    let text = s.normalized
+    let first = ""
+    let last = ""
+    let count: u64 = 0
+    let header = ""
+    let line: u64 = 0
+    let comment = text.len()
+    let incomplete_header = false
+    for t in tokens {
+        if t.kind == "COMMENT" { comment = t.start; continue }
+        if t.kind == "NL" || t.kind == "ENCODING" { continue }
+        if t.kind == "INDENT" {
+            if header.is_empty() && !incomplete_header {
+                let d = indentation_point(s, file, t.end, "unexpected indent")?
+                d.offset -= 1
+                return .Some(move d)
+            }
+            header = ""
+            continue
+        }
+        if !header.is_empty() {
+            if !retry { return .None }
+            let msg = "expected an indented block after $header on line $line"
+            let at = t.start
+            if at == text.len() && at > 0 && text.byte(at-1) == 10 { at -= 1 }
+            let d = indentation_point(s, file, at, msg)?
+            if t.kind == "DEDENT" && t.start < text.len() { d.offset -= 1 }
+            else if t.end > t.start { d.end_offset = .Some(s.at_normalized(t.end)?.column.to_i64()+1) }
+            return .Some(move d)
+        }
+        if t.kind == "DEDENT" || t.kind == "ENDMARKER" { continue }
+        if t.kind == "NEWLINE" {
+            incomplete_header = !suite_name(first).is_empty() || first == "async"
+            if last == "COLON" && (count > 2 || first == "try" || first == "else" || first == "finally" || first == "except") {
+                header = suite_name(first)
+            }
+            if last == "EQUAL" && count == 2 && !first.is_empty() {
+                // A tokenizer exception can supersede a generic parse
+                // error. EOF delimiters and failed joins do not.
+                if !retry { return .None }
+                let at = if comment < t.start { comment } else { t.start }
+                let d = scan_point(s, file, at, "invalid syntax", true)?
+                d.stage = "parse"
+                d.end_offset = .Some(s.at_normalized(t.start)?.column.to_i64()+2)
+                return .Some(move d)
+            }
+            count = 0
+            first = ""
+            last = ""
+            comment = text.len()
+            continue
+        }
+        if count == 0 {
+            line = s.at_normalized(t.start)?.line
+            comment = text.len()
+        }
+        if (count == 0 || (count == 1 && first == "async")) && t.kind == "NAME" {
+            first = text[t.start..t.end].clone()
+        }
+        count += 1
+        last = t.exact.clone()
+    }
+    .None
+}
+
+// EOF with open delimiters and invalid explicit joins permit the
+// parser's targeted retry. Immediate token errors already have a verdict.
+fn retry_allowed(scanner: Scanner, text: str, error: ScanError) -> bool {
+    let at = scanner.layout.error_at
+    error is .Layout && (at == text.len() || text.byte(at) == 92)
+}
+
+fn module_issue(source: Source, file: str) -> Option<Diagnostic> {
+    let scanner = Scanner { layout: new_layout() }
+    let tokens: Vec<Token> = []
+    let result = try scanner.fill(source.normalized, mut tokens, std.u64.MAX)
+    let issue: Option<Diagnostic> = .None
+    let retry = true
+    if result is .Err(error) {
+        issue = scan_issue(source, tokens, scanner, error, file)
+        retry = retry_allowed(scanner, source.normalized, error)
+    }
+    let prior = prefix_issue(source, tokens, file, retry) ?? .None
+    if prior.is_some() { return prior }
+    issue
+}

@@ -138,8 +138,20 @@ fn parse_print_module(move source: Source, filename: str, mut issue: Option<Diag
         scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
     let result = try print_body(mut p)
     if result is .Err(reason) {
-        if filename != "" && p.scan_error is .Some(error) {
-            issue = scan_issue(p.stream.source, p.stream.tokens, p.scanner, error, filename)
+        if filename != "" {
+            if p.scan_error is .Some(error) {
+                // Finished windows are complete prints or a prefix of
+                // the current expression. Revisit them only if the
+                // failed window contains a possible grammar boundary.
+                let retry = false
+                for t in p.stream.tokens {
+                    if t.kind == "INDENT" || t.exact == "COLON" || t.exact == "EQUAL" { retry = true; break }
+                }
+                if retry { issue = module_issue(p.stream.source, filename) }
+                else { issue = scan_issue(p.stream.source, p.stream.tokens, p.scanner, error, filename) }
+            } else if p.at("INDENT") || p.at("NAME") || p.at("NEWLINE") {
+                issue = module_issue(p.stream.source, filename)
+            }
         }
         fail reason
     }
@@ -159,6 +171,15 @@ fn print_body(mut p: Parser) -> Vec<coral.ast.StmtId> fails { EvalError } {
         p.arena.reserve_prints(estimate)
     }
     let body: Vec<coral.ast.StmtId> = []
+    // A module made entirely of pass statements has no effects. Require
+    // the complete input to be inert before accepting an empty workload.
+    if p.at_word("pass") {
+        while !p.at("ENDMARKER") {
+            simple_line(mut p, mut body, .Ordinary)?
+        }
+        if !p.arena.only_pass(body) { fail .Unsupported }
+        return body
+    }
     while !p.at("ENDMARKER") {
         let start = p.start()
         if !p.at("NAME") { fail .Unsupported }
@@ -186,4 +207,15 @@ pub fn new_arena() -> Arena { Arena {} }
 pub fn Arena.reserve_prints(mut a: Arena, count: u64) {
     a.statements.reserve(count)
     a.expressions.reserve(count * 8)
+}
+
+namespace coral.ast
+
+pub fn Arena.only_pass(a: Arena, body: Vec<StmtId>) -> bool {
+    for id in body {
+        let .Some(stmt) = a.statement(id) else { return false }
+        let .Simple(index) = stmt.node else { return false }
+        if !(a.simple[index] is .Pass) { return false }
+    }
+    true
 }

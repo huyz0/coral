@@ -228,7 +228,12 @@ def cli_check(stage):
         raw = "print(1)\n" + suffix
         path.write_text(raw)
         for args in (("-c", raw), (path,)):
-            if run(ROOT / "build/coral", *args) != FAILURE:
+            expected = FAILURE
+            if suffix in ("a =", "if x:\n pass\nelse:"):
+                expected = run(sys.executable, "-I", *args)
+                if expected[:2] != (1, b"") or expected == FAILURE:
+                    raise ValueError(f"unexpected reference refusal for {suffix}")
+            if run(ROOT / "build/coral", *args) != expected:
                 raise ValueError(f"unexpected M0 output for {suffix}")
             checked += 1
     return checked

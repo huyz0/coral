@@ -13,7 +13,8 @@ test "decoder and file errors have different cookie messages" {
     let .Some(d) = source_issue(raw, "demo.py") else { assert false; return }
     assert d.stage == "decode" && d.msg == "unknown encoding: not-a-codec"
     assert d.offset == -1 && d.lineno == 0 && d.end_offset.is_none() && d.text.is_none()
-    let .Some(file) = decode_issue(raw, .UnknownEncoding, "demo.py", true) else { assert false; return }
+    let recovered: Option<Source> = .None
+    let .Some(file) = decode_issue(raw, .UnknownEncoding, "demo.py", true, mut recovered) else { assert false; return }
     assert file.render() == "SyntaxError: encoding problem: not-a-codec\n"
 }
 
@@ -48,4 +49,63 @@ test "decoder uses token boundaries and replacement columns" {
     assert m.msg.ends_with("bytes in position 1-2: invalid continuation byte")
     let good = std.enc.hex_decode_vec("783d27f090808027")?
     assert source_issue(good, "good").is_none()
+}
+
+test "compilation ignores malformed bytes only in actual comments" {
+    let raw = std.enc.hex_decode_vec("2320ff0d0a7072696e742831292023c3")?
+    assert (try source_bytes(raw)) is .Err(.InvalidUtf8)
+    assert source_issue(raw, "api").is_none()
+    assert evaluate(parse_module(compilation_source(raw)?)?)? == "1\n"
+    let literal = std.enc.hex_decode_vec("783d2723ff27")?
+    assert (try compilation_source(literal)) is .Err(.InvalidUtf8)
+    let .Some(d) = source_issue(literal, "api") else { assert false; return }
+    assert d.stage == "decode"
+}
+
+test "an immediate delimiter error precedes a later encoding failure" {
+    let raw = std.enc.hex_decode_vec("290a783dff")?
+    let .Some(d) = source_issue(raw, "api") else { assert false; return }
+    assert d.stage == "scan" && d.msg == "unmatched ')'" && d.lineno == 1
+    let recovered: Option<Source> = .None
+    let .Some(file) = decode_issue(raw, .InvalidUtf8, "file.py", true, mut recovered) else { assert false; return }
+    assert file.msg == d.msg && recovered.is_none()
+}
+
+test "only inert pass modules can complete without evaluating print" {
+    assert execute("pass\n# next\npass; pass\n")? == ""
+    for input in ["print(1)\npass", "pass\nprint(2)", "pass; x=3", "pass\npass()"] {
+        assert (try execute(input)) is .Err(_)
+    }
+}
+
+test "targeted parser retry keeps the first complete boundary" {
+    let .Some(a) = source_issue(std.bytes.of_str("x=\n["), "api") else { assert false; return }
+    assert a.stage == "parse" && a.msg == "invalid syntax" && a.lineno == 1
+    let .Some(b) = source_issue(std.bytes.of_str("if x:\n(]"), "api") else { assert false; return }
+    assert b.stage == "scan" && b.lineno == 2
+    let .Some(c) = source_issue(std.bytes.of_str("\t(]"), "api") else { assert false; return }
+    assert c.stage == "parse" && c.msg == "unexpected indent"
+    for valid in ["match x:\n case 1:\n  pass", "if x:\n # note\n pass", "x = (\n  2\n)", "pass\npass"] {
+        assert source_issue(std.bytes.of_str(valid), "api").is_none()
+    }
+}
+
+test "the file reader checks line one before a second line cookie" {
+    for code in ["23ff0a2320636f64696e673a207574662d380a7072696e7428373329",
+                 "23ff0a2320636f64696e673a206c6174696e2d310a7072696e7428373329"] {
+        let raw = std.enc.hex_decode_vec(code)?
+        assert source_issue(raw, "compile.py").is_none()
+        assert parse_input(compilation_source(raw)?, .Exec)?.valid_context()
+        assert file_header(mut raw) is .Some(255)
+    }
+}
+
+test "file codec boundaries keep BOM, declaration and body separate" {
+    let bom = std.enc.hex_decode_vec("efbbbf23ff0a2320636f64696e673a207574662d380a")?
+    assert file_header(mut bom).is_none()
+    let first = std.enc.hex_decode_vec("2320636f64696e673a206c6174696e2d3120ff0a")?
+    assert file_header(mut first).is_none()
+    let ascii = std.enc.hex_decode_vec("23c3a90a2320636f64696e673a2061736369690a23ff")?
+    assert file_header(mut ascii).is_none()
+    assert (try source_bytes(ascii)) is .Err(.InvalidAscii)
 }

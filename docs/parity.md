@@ -20,12 +20,12 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | VM [f-string scanner](findings/m1-06.md) | 828 records, 20 rejects, bare CR gap | 77 / 78 | 0 | 1 | 0 | 0 |
 | Native [f-string scanner](findings/m1-06.md) | same inventory via Blood tests | 77 / 78 | 0 | 1 | 0 | 0 |
 | Native [parsed AST](findings/m1-08.md) | print modules, eight rejected inputs skipped | 131 / 143 | 0 | 4 | 8 | 0 |
-| Native parser command | stdout, stderr and exit | 129 / 141 | 6 | 6 | 0 | 0 |
-| Native parser file | includes two byte-only cases | 131 / 143 | 6 | 6 | 0 | 0 |
-| Native [DIAG](findings/m1-11.md) | structured errors, 3 valid controls excluded | 16 / 45 | 0 | 29 | 0 | 0 |
-| VM DIAG | serialized error records | 16 / 45 | 0 | 29 | 0 | 0 |
-| Native file DIAG | exact stderr, stdout and exit | 16 / 41 | 25 | 0 | 0 | 0 |
-| Native command DIAG | exact stderr, stdout and exit | 13 / 38 | 25 | 0 | 0 | 0 |
+| Native parser command | stdout, stderr and exit | 131 / 141 | 4 | 6 | 0 | 0 |
+| Native parser file | includes two byte-only cases | 133 / 143 | 4 | 6 | 0 | 0 |
+| Native [DIAG](findings/m1-11.md) | structured errors, 3 valid controls excluded | 17 / 45 | 0 | 28 | 0 | 0 |
+| VM DIAG | serialized error records | 17 / 45 | 0 | 28 | 0 | 0 |
+| Native file DIAG | exact stderr, stdout and exit | 17 / 41 | 24 | 0 | 0 | 0 |
+| Native command DIAG | exact stderr, stdout and exit | 14 / 38 | 24 | 0 | 0 | 0 |
 | Native generated diagnostics | decode and scan errors | 178 / 178 | 0 | 0 | 0 | 0 |
 | VM generated diagnostics | serialized error records | 178 / 178 | 0 | 0 | 0 | 0 |
 | Native file generated diagnostics | exact stderr, stdout and exit | 178 / 178 | 0 | 0 | 0 | 0 |
@@ -33,6 +33,13 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native malformed UTF-8 | structured decoder errors | 240 / 240 | 0 | 0 | 0 | 0 |
 | VM malformed UTF-8 | serialized decoder errors | 240 / 240 | 0 | 0 | 0 | 0 |
 | Native file malformed UTF-8 | exact stderr, stdout and exit | 240 / 240 | 0 | 0 | 0 | 0 |
+| Native [diagnostic ordering](findings/m1-11.md) | full exceptions and accepted ASTs | 254 / 254 | 0 | 0 | 0 | 0 |
+| VM diagnostic ordering | serialized failures, accepted parse and context | 254 / 254 | 0 | 0 | 0 | 0 |
+| Native file diagnostic ordering | all streams and exit, including accepted no-op files | 254 / 254 | 0 | 0 | 0 | 0 |
+| Native command diagnostic ordering | eligible negatives | 70 / 70 | 0 | 0 | 0 | 0 |
+| Native file header API | byte compilation, exact trees or exceptions | 221 / 221 | 0 | 0 | 0 | 0 |
+| VM file header API | parse and context or serialized error | 221 / 221 | 0 | 0 | 0 | 0 |
+| Native file header CLI | 150 refusals and 71 successful files | 221 / 221 | 0 | 0 | 0 | 0 |
 | Native [eval AST](findings/m1-09.md) | expressions through strings, 176 invalid skipped | 1287 / 1466 | 0 | 3 | 176 | 0 |
 | VM [eval classification](findings/m1-09.md) | parse acceptance and context checks, 176 generic refusals excluded | 1287 / 1466 | 0 | 3 | 176 | 0 |
 | Native [simple statements](findings/m1-10.md) | full AST and context, 104 generic refusals excluded | 292 / 396 | 0 | 0 | 104 | 0 |
@@ -55,7 +62,9 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 
 The 115 cases are shared across two execution paths. Count them once per path. The original two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python with a statement AST, still unsupported by the evaluator. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
 
-The AST inventory lists 111 concrete classes. The seven hand-built samples and the production parser comparisons are separate native lanes. VM tests exercise the arena and parser without structured JSON comparison. Parser inventories overlap M0. The six different print diagnostics per CLI lane reflect generic errors with correct refusal and empty stdout. F-string scanning does not establish AST or execution support.
+The AST inventory lists 111 concrete classes. The seven hand-built samples and the production parser comparisons are separate native lanes. VM tests exercise the arena and parser without structured JSON comparison. Parser inventories overlap M0. The four different print diagnostics per CLI lane reflect generic errors with correct refusal and empty stdout. F-string scanning does not establish AST or execution support.
+
+Compilation can now consume malformed UTF-8 confined to scanner-confirmed comments under direct UTF-8. The strict source-map and byte-token lanes retain their separate unsupported counts. The restricted evaluator accepts pass-only modules with empty output. Mixed pass and print modules remain unsupported in both orders. The diagnostic order inventory overlaps other suites.
 
 ## Planned Blood module coverage
 
