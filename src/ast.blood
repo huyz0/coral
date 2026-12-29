@@ -104,13 +104,28 @@ pub enum Expr {
 }
 
 @derive(Copy, std.Json)
-pub enum Stmt { Expr { value: ExprId } }
+pub enum Stmt { Expr { value: ExprId }, Simple { index: u64 } }
+
+// Keep variable-size fields out of the hot expression-statement vector.
+@derive(std.Json)
+pub enum SimpleStmt {
+    Pass, Break, Continue,
+    Return { value: Option<ExprId> },
+    Raise { exc: Option<ExprId>, cause: Option<ExprId> },
+    Assert { r#test: ExprId, msg: Option<ExprId> },
+    Global { names: Vec<str> }, Nonlocal { names: Vec<str> },
+    Delete { targets: Vec<ExprId> },
+    Assign { targets: Vec<ExprId>, value: ExprId, type_comment: Option<str> },
+    AnnAssign { target: ExprId, annotation: ExprId, value: Option<ExprId>, simple: u64 },
+    AugAssign { target: ExprId, op: Binary, value: ExprId }
+}
 
 @derive(std.Json)
 pub struct TypeIgnore { lineno: u64, tag: str }
 
 @derive(std.Json)
 pub enum Root {
+    Interactive { body: Vec<StmtId> },
     Module { body: Vec<StmtId>, type_ignores: Vec<TypeIgnore> },
     Expression { body: ExprId }
 }
@@ -125,6 +140,7 @@ pub struct LocatedStmt { node: Stmt, span: Span }
 pub struct Arena {
     priv expressions: Vec<LocatedExpr> = [],
     priv arguments: Vec<Arguments> = [],
+    priv simple: Vec<SimpleStmt> = [],
     priv statements: Vec<LocatedStmt> = []
 }
 

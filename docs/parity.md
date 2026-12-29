@@ -24,12 +24,14 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native parser file | includes two byte-only cases | 129 / 143 | 8 | 6 | 0 | 0 |
 | Native [eval AST](findings/m1-09.md) | expressions through strings, 176 invalid skipped | 1287 / 1466 | 0 | 3 | 176 | 0 |
 | VM [eval classification](findings/m1-09.md) | parse acceptance and context checks, 176 generic refusals excluded | 1287 / 1466 | 0 | 3 | 176 | 0 |
-| General syntax and diagnostics | partial, bounded print grammar | unknown | unknown | unknown | unknown | unknown |
+| Native [simple statements](findings/m1-10.md) | full AST and context, 104 generic refusals excluded | 287 / 396 | 0 | 5 | 104 | 0 |
+| VM [simple statements](findings/m1-10.md) | same inputs, parse and context classification only | 287 / 396 | 0 | 5 | 104 | 0 |
+| General syntax and diagnostics | partial, bounded expressions and simple statements | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |
 | Native [flat addition chains](findings/m1-profile-9d7c1fb.md) | three lengths in command and file modes | 4 / 6 | 2 | 0 | 0 | 0 |
 
-The 115 cases are shared across two execution paths. Count them once per path. The original two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python but unsupported by Coral. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
+The 115 cases are shared across two execution paths. Count them once per path. The original two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python with a statement AST, still unsupported by the evaluator. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
 
 The AST inventory lists 111 concrete classes. The seven hand-built samples and the production parser comparisons are separate native lanes. VM tests exercise the arena and parser without structured JSON comparison. Parser inventories overlap M0. The eight different diagnostics reflect generic errors with correct refusal and empty stdout. F-string scanning does not establish AST or execution support.
 

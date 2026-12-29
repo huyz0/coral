@@ -62,6 +62,11 @@ test "eval classification {len(tests)}" {{
 
 def check_vm(stage):
     code, groups, counts = generate()
+    run_vm(stage, code, groups)
+    return counts
+
+
+def run_vm(stage, code, groups):
     for name in ("package.blood", "workspace.blood"):
         shutil.copy(ROOT / name, stage)
     shutil.copytree(ROOT / "src", stage / "src", ignore=shutil.ignore_patterns("*_tests.blood"))
@@ -76,9 +81,8 @@ def check_vm(stage):
         failures = [(c["name"], c.get("observation"), c.get("refusal"))
                     for c in result.get("choices", [])
                     if c.get("observation", {}).get("stop") != "Complete" or c.get("refusal")]
-        raise ValueError(f"VM eval failures: {failures or result.get('failed')}")
+        raise ValueError(f"VM classification failures: {failures or result.get('failed')}")
     blood_counts(result, "vm", groups)
-    return counts
 
 
 if __name__ == "__main__":

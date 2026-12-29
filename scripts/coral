@@ -213,6 +213,15 @@ def native_expressions():
     return report
 
 
+def statements():
+    report = json.loads(output(sys.executable, "-I", "tests/frontend/test_statements.py", timeout=420))
+    expected = dict(matched=287, refused=104, compile_only=74, unsupported=5,
+                    controls=3, cli_refused=10, vm=396)
+    if report != expected:
+        raise ValueError(f"incomplete statement verification: {report}")
+    return report
+
+
 def native_parser():
     report = json.loads(output(sys.executable, "-I", "tests/frontend/test_parser.py", timeout=420))
     expected = dict(ast=dict(matched=131, different=0, unsupported=4, skipped=8),
@@ -308,6 +317,7 @@ def steps(command):
         yield "native-parser", native_parser
         yield "vm-expressions", vm_expressions
         yield "native-expressions", native_expressions
+        yield "statements", statements
         yield "oracle", oracle
         yield "file-smoke", smoke
     if command == "bench":

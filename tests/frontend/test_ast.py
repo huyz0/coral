@@ -79,7 +79,15 @@ def expand(sample):
         if type(index) is not int or index < 0:
             raise ValueError(f"bad {table} index {index}")
         item = sample["arena"][table][index]
-        return unpack(item["node"], item["span"])
+        node = item["node"]
+        if table == "statements" and "Simple" in node:
+            index = node["Simple"]["index"]
+            if type(index) is not int or index < 0:
+                raise ValueError(f"bad simple statement index {index}")
+            node = sample["arena"]["simple"][index]
+            if node in ("Pass", "Break", "Continue"):
+                node = {node: {}}
+        return unpack(node, item["span"])
 
     def product(tag, record):
         fields = dict(record)
@@ -90,7 +98,7 @@ def expand(sample):
         (tag, fields), = encoded.items()
         result = {}
         for key, value in fields.items():
-            if tag == "Module" and key == "body":
+            if tag in ("Module", "Interactive") and key == "body":
                 value = [lookup(i, "statements") for i in value]
             elif key == "type_ignores":
                 value = [product("TypeIgnore", i) for i in value]
@@ -108,13 +116,15 @@ def expand(sample):
                     value = product("arg", value)
             elif key == "generators":
                 value = [product("comprehension", i) for i in value]
-            elif key in ("args", "elts", "values", "comparators", "ifs", "defaults"):
+            elif key in ("args", "targets", "elts", "values", "comparators", "ifs", "defaults"):
                 value = [lookup(i) for i in value]
             elif key == "ops":
                 value = [unpack({op: {}}, {}) for op in value]
             elif key in ("keys", "kw_defaults"):
                 value = [None if i is None else lookup(i) for i in value]
-            elif key in ("lower", "upper", "step", "slice", "annotation", "format_spec") or tag == "Yield":
+            elif key in ("lower", "upper", "step", "slice", "annotation", "format_spec") or (
+                    tag in ("Yield", "Return", "AnnAssign") and key == "value"
+                    or key in ("exc", "cause", "msg")):
                 if value is not None:
                     value = lookup(value)
             elif key in ("ctx", "op"):

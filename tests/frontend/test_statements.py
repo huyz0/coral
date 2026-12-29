@@ -1,0 +1,164 @@
+"""Default input grammar. Run with python3 -I after scripts/build.sh."""
+from collections import Counter, defaultdict
+import json
+from pathlib import Path
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from statements.sources import PAIRED
+from test_parser import ROOT, FAILURE, build_adapter, run, expand, compare, oracle
+from test_eval_vm import run_vm
+
+
+def inventory():
+    # Reuse public inputs only. Generate fresh CPython observations from bytes.
+    paired = dict(PAIRED)
+    for name in """pass semicolon expression chain unpack tuple singleton group empty-list
+                   empty-tuple store norm ann ann-value ann-group ann-attr ann-index aug-group
+                   aug-attr aug-index delete delete-empty assert assert-msg raise raise-value
+                   raise-cause global""".split():
+        for mode in ("exec", "single"):
+            yield mode, paired[name], False
+    for text in ("", "# trivia", "é + 1\n", "é = 1\nβ = 2\n", "pass\npass\n", "a; b",
+                 "(é) -> 结果", "x, *xs,", "return 1", "await f()", "a = 1", "x,"):
+        for mode in ("exec", "single", "eval"):
+            yield mode, text, False
+    for op in "+ - * @ / // % ** << >> & | ^".split():
+        for target in ("é", "(obj.a)", "f(x)[i:j]"):
+            yield "exec", f"{target} {op}= (v, *rest)", False
+    for text in (
+        "x = yield x", "y: T = yield y", "z += yield from xs", "yield", "yield x, *xs,",
+        "return", "return x, *xs", "break", "continue", "nonlocal x, é", "x; global x",
+        "global x; x = 1; global x", "global x; x = 1", "lambda: x; global x",
+        "[x:=i for i in s]; global x", "(x:=i); global x", "[x for x in s]; global s",
+        "a, *[b, c] = d", "obj.__debug__ += 1", "del obj.__debug__", "a, (*b) = v",
+        "del __debug__", "obj.__debug__ = 1", "__debug__ += 1", "f(x=1, x=2)",
+        "x = lambda a,a: a", "*a, *b = xs", "a, [b, *c, *d] = xs", "*a = v", "x = *xs", "*a",
+        "a = b, c = (1, 2)", "x = (yield 1)", "(x := 3)", "a = b = 1,",
+        "f(x for x in y).z = a", "del f(x for x in y)[0]", "del a, (b, [c]),",
+        "a = (\r\n  é # tail\r\n); 𐐀: T = 1", "a=v # type: int", "a = f'{é!r}'",
+        "x = [a for a in xs if a]", "é = lambda x: (x + 1)", "assert (x := y), f'{x=}'",
+        "a + b = 1", "del f()", "del *x", "del (a, *b)", "a,b: T", "[a]: T", "a,b += c",
+        "f() = x", "x = f() = y", "x: T = y = 1", "x = ", "return a,,", "assert a,",
+        "raise from e", "global a,", "nonlocal for", "a := b", "x = y := z", "pass;;",
+        ";pass", "pass; ;x", " x=1", "a = yield from", "yield from x,", "a = 2; if x: pass",
+    ):
+        for mode in ("exec", "single"):
+            yield mode, text, False
+    for n in (255, 256):
+        yield "exec", "a," * n + "*rest = xs", False
+    yield "exec", "x = 1\n" * 100 + "del x\n", False
+    yield "exec", "pass;" * 140 + "a =\n", False
+    for text in ("if x: pass", "def f(): pass", "import x", "type A = int", "match x:\n case _: pass"):
+        yield "exec", text, True
+    # Preserve previous IDs. Vary the grouped primary independently of its
+    # trailers and contrast a group enclosing the complete target.
+    for mode in ("exec", "single"):
+        for base in ("x", "x.y", "x[i]", "(x)", "(x).y", "x + y", "f()", "x,", "[x]",
+                     "x for x in xs", "x := y", "x.y()"):
+            for tail in (".y", "[i]", "().a[0].b"):
+                yield mode, f"({base}){tail}: T", False
+        for text in (
+            "((x).y): T", "((x)[i]): T = v", "(x)[i]: T = yield from z",
+            "(x).y += 1", "(x)[i] = 1", "del (x).y", "(x).y; (x):T",
+            "é = 1; (𐐀).y: T", "é = 1; ((𐐀).y): T", "(\n x\n).y: T",
+            "(x):T;global x", "((x)):T;global x", "x:T;global x", "(x):T=v;global x",
+            "(x):x;global x", "(x):T;global T", "(x):T;global x; x=1;global x",
+            "(x):T;global x; x=1", "(__debug__):T", "(x.a):T;global x",
+            "(x[i]):T;global i", "(x[i]):T;global x", "(K):T;global K",
+        ):
+            yield mode, text, False
+
+
+def mutate(key, expected, actual):
+    target = actual["fields"]["body"][1]["fields"]["targets"][0]
+    for obj, field, wrong in ((target["attributes"], "end_col_offset", 11),
+                              (target["fields"]["ctx"], "node", "Load"),
+                              (actual, "node", "Module")):
+        original = obj[field]
+        obj[field] = wrong
+        try:
+            compare(key, expected, actual)
+        except ValueError as e:
+            if not str(e).split(":")[0].endswith("." + field):
+                raise
+        else:
+            raise ValueError(f"missed {field} mutation")
+        obj[field] = original
+
+
+def check(stage):
+    adapter = build_adapter(stage)
+    path = stage / "statement.py"
+    groups = defaultdict(list)
+    counts = Counter()
+    for i, (mode, text, deferred) in enumerate(inventory()):
+        key = f"simple-{mode}-{i}"
+        raw = text.encode()
+        path.write_bytes(raw)
+        ref = oracle.case(key, raw, mode)
+        parsed = ref["ast"]["status"] == "accepted"
+        compiled = ref["compile"]["status"] == "accepted"
+        groups[mode, parsed and not deferred, compiled and not deferred].append(raw)
+        result = run(adapter, path, "input", mode)
+        if deferred or not parsed:
+            if result != FAILURE or (deferred and not compiled):
+                raise ValueError((key, text, result))
+            counts["unsupported" if deferred else "refused"] += 1
+            continue
+        status, out, err = result
+        if status or err:
+            raise ValueError((key, text, status, err))
+        sample = json.loads(out, object_pairs_hook=oracle.unique)
+        actual = expand(sample["tree"])
+        compare(key, ref["ast"]["tree"], actual)
+        if sample["valid_context"] is not compiled:
+            raise ValueError((key, text, compiled))
+        counts["matched"] += 1
+        if not compiled:
+            counts["compile_only"] += 1
+        if text == dict(PAIRED)["semicolon"] and mode == "single":
+            mutate(key, ref["ast"]["tree"], actual)
+            counts["controls"] += 3
+    for suffix in ("x=1", "pass", "x+=1", "a =", "return 1"):
+        raw = "print(1)\n" + suffix
+        path.write_text(raw)
+        for args in (("-c", raw), (path,)):
+            if run(ROOT / "build/coral", *args) != FAILURE:
+                raise ValueError(f"unexpected M0 output for {suffix}")
+            counts["cli_refused"] += 1
+    return counts, groups
+
+
+def vm(stage, groups):
+    tests = ["namespace coral"]
+    for (mode, parsed, compiled), rows in groups.items():
+        data = bytearray()
+        offsets = [0]
+        for row in rows:
+            data.extend(row)
+            offsets.append(len(data))
+        call = f"parse_input(source_bytes(raw)?, .{mode.title()})"
+        check = (f"let tree = {call}?\n        assert tree.valid_context() == {str(compiled).lower()}"
+                 if parsed else f"assert (try {call}) is .Err(_)")
+        tests.append(f'''
+test "statement {mode} parse {parsed} compile {compiled}" {{
+    let data = std.enc.hex_decode_vec("{data.hex()}")?
+    let offsets: Vec<u64> = {offsets}
+    for i in 0..{len(rows)} {{
+        let raw = data[offsets[i]..offsets[i+1]]
+        {check}
+    }}
+}}''')
+    run_vm(stage, "\n".join(tests), len(groups))
+
+
+if __name__ == "__main__":
+    oracle.reference()
+    with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
+        counts, groups = check(Path(folder))
+    with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
+        vm(Path(folder), groups)
+    counts["vm"] = sum(map(len, groups.values()))
+    print(json.dumps(counts))

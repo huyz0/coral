@@ -16,13 +16,28 @@ pub fn eval_json(move source: Source) -> str fails { EvalError } {
     std.json.encode(EvalSample { tree: move tree, valid_keywords, valid_context })
 }
 
+@derive(std.Json)
+struct InputSample { tree: ParsedModule, valid_context: bool }
+
+pub fn input_json(move source: Source, mode: str) -> str fails { EvalError } {
+    let entry: InputMode = match mode {
+        "exec" => .Exec, "single" => .Single, "eval" => .Eval,
+        _ => fail .Unsupported
+    }
+    let tree = parse_input(move source, entry)?
+    let valid_context = tree.valid_context()
+    std.json.encode(InputSample { tree: move tree, valid_context })
+}
+
 namespace coral.parser_test
 
 pub fn main() fails { coral.EvalError, coral.SourceError, std.sys.IoError } {
     provide { std.sys.Host } {
         let args = std.os.args()
         let source = coral.source_bytes(std.sys.Fs.read(args[0])?)?
-        let module = if args.len() == 2 && args[1] == "eval" {
+        let module = if args.len() == 3 && args[1] == "input" {
+            coral.input_json(move source, args[2])?
+        } else if args.len() == 2 && args[1] == "eval" {
             coral.eval_json(move source)?
         } else {
             coral.parsed_json(move source)?

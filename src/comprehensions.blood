@@ -69,25 +69,30 @@ namespace coral.ast
 // context in place, keeping every child ID, position and source order.
 // Failed conversion discards the entire parse.
 pub fn Arena.store_target(mut a: Arena, root: ExprId) -> bool {
+    a.set_target(root, .Store)
+}
+
+pub fn Arena.set_target(mut a: Arena, root: ExprId, context: Context) -> bool {
     let pending: Vec<ExprId> = [root]
     while !pending.is_empty() {
         let item = pending.pop() catch { NotFound => return false }
         let old = std.mem.replace(mut a.expressions[item.index].node, Expr.Yield(.None))
         let node: Expr = match move old {
-            .Name { id, ctx: _ } => .Name { id: move id, ctx: .Store },
-            .Subscript { value, slice, ctx: _ } => .Subscript { value, slice, ctx: .Store },
-            .Attribute { value, attr, ctx: _ } => .Attribute { value, attr: move attr, ctx: .Store },
+            .Name { id, ctx: _ } => .Name { id: move id, ctx: context },
+            .Subscript { value, slice, ctx: _ } => .Subscript { value, slice, ctx: context },
+            .Attribute { value, attr, ctx: _ } => .Attribute { value, attr: move attr, ctx: context },
             .Starred { value, ctx: _ } => {
+                if context == .Del { return false }
                 pending.push(value)
-                Expr.Starred { value, ctx: .Store }
+                Expr.Starred { value, ctx: context }
             }
             .List { elts, ctx: _ } => {
                 for child in elts { pending.push(child) }
-                Expr.List { elts: move elts, ctx: .Store }
+                Expr.List { elts: move elts, ctx: context }
             }
             .Tuple { elts, ctx: _ } => {
                 for child in elts { pending.push(child) }
-                Expr.Tuple { elts: move elts, ctx: .Store }
+                Expr.Tuple { elts: move elts, ctx: context }
             }
             _ => return false,
         }

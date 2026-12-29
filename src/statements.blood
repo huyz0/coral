@@ -1,0 +1,198 @@
+namespace coral
+
+// Default string-input grammar. The restricted M0 execution path remains
+// separate so a wider syntax tree cannot enable new execution semantics.
+@derive(Copy, Eq)
+enum InputMode { Exec, Single, Eval }
+
+fn parse_input(move source: Source, mode: InputMode) -> ParsedModule fails { EvalError } {
+    if mode == .Eval { return parse_eval(move source)? }
+    let stream = start_stream(move source) catch { _ => fail .Unsupported }
+    let p = Parser { stream: move stream, cursor: TokenCursor { index: 0 },
+        scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
+    p.refill()?
+    let body: Vec<coral.ast.StmtId> = []
+    while !p.at("ENDMARKER") {
+        if mode == .Single && !body.is_empty() { fail .Unsupported }
+        while true {
+            let start = p.start()
+            let node = simple_statement(mut p)?
+            let span = p.location(start)
+            body.push(p.arena.stmt(node, span))
+            if !p.at("SEMI") { break }
+            p.advance()?
+            if p.at("NEWLINE") { break }
+        }
+        p.expect("NEWLINE")?
+    }
+    if mode == .Single {
+        if body.is_empty() { fail .Unsupported }
+        return ParsedModule { arena: move p.arena, root: .Interactive { body: move body } }
+    }
+    ParsedModule { arena: move p.arena, root: .Module { body: move body, type_ignores: [] } }
+}
+
+fn Parser.line_end(p: Parser) -> bool { p.at("SEMI") || p.at("NEWLINE") }
+
+fn simple_statement(mut p: Parser) -> coral.ast.Stmt fails { EvalError } {
+    if p.at_word("pass") { p.advance()?; return p.arena.simple_node(.Pass) }
+    if p.at_word("break") { p.advance()?; return p.arena.simple_node(.Break) }
+    if p.at_word("continue") { p.advance()?; return p.arena.simple_node(.Continue) }
+    if p.at_word("yield") { return .Expr(yield_expression(mut p, 0)?) }
+    if p.at_word("return") {
+        p.advance()?
+        let value: Option<coral.ast.ExprId> = .None
+        if !p.line_end() { value = .Some(star_expressions(mut p, 0)?) }
+        return p.arena.simple_node(.Return(value))
+    }
+    if p.at_word("raise") {
+        p.advance()?
+        let exc: Option<coral.ast.ExprId> = .None
+        let cause: Option<coral.ast.ExprId> = .None
+        if !p.line_end() {
+            exc = .Some(eval_expression(mut p, 0)?)
+            if p.at_word("from") {
+                p.advance()?
+                cause = .Some(eval_expression(mut p, 0)?)
+            }
+        }
+        return p.arena.simple_node(.Raise { exc, cause })
+    }
+    if p.at_word("assert") {
+        p.advance()?
+        let condition = eval_expression(mut p, 0)?
+        let msg: Option<coral.ast.ExprId> = .None
+        if p.at("COMMA") {
+            p.advance()?
+            msg = .Some(eval_expression(mut p, 0)?)
+        }
+        return p.arena.simple_node(.Assert { r#test: condition, msg })
+    }
+    if p.at_word("global") || p.at_word("nonlocal") {
+        let global = p.at_word("global")
+        p.advance()?
+        let names: Vec<str> = [p.identifier()?]
+        while p.at("COMMA") {
+            p.advance()?
+            names.push(p.identifier()?)
+        }
+        if global { return p.arena.simple_node(.Global(move names)) }
+        return p.arena.simple_node(.Nonlocal(move names))
+    }
+    if p.at_word("del") {
+        p.advance()?
+        let targets: Vec<coral.ast.ExprId> = []
+        while true {
+            let item = eval_expression(mut p, 0)?
+            if !p.arena.set_target(item, .Del) { fail .Unsupported }
+            targets.push(item)
+            if !p.at("COMMA") { break }
+            p.advance()?
+            if p.line_end() { break }
+        }
+        return p.arena.simple_node(.Delete(move targets))
+    }
+    assignment_or_expression(mut p)?
+}
+
+fn augmented(exact: str) -> Option<coral.ast.Binary> {
+    match exact {
+        "PLUSEQUAL" => .Some(.Add), "MINEQUAL" => .Some(.Sub),
+        "STAREQUAL" => .Some(.Mult), "ATEQUAL" => .Some(.MatMult),
+        "SLASHEQUAL" => .Some(.Div), "DOUBLESLASHEQUAL" => .Some(.FloorDiv),
+        "PERCENTEQUAL" => .Some(.Mod), "DOUBLESTAREQUAL" => .Some(.Pow),
+        "LEFTSHIFTEQUAL" => .Some(.LShift), "RIGHTSHIFTEQUAL" => .Some(.RShift),
+        "AMPEREQUAL" => .Some(.BitAnd), "VBAREQUAL" => .Some(.BitOr),
+        "CIRCUMFLEXEQUAL" => .Some(.BitXor),
+        _ => .None
+    }
+}
+
+fn assignment_value(mut p: Parser) -> coral.ast.ExprId fails { EvalError } {
+    if p.at_word("yield") { return yield_expression(mut p, 0)? }
+    star_expressions(mut p, 0)?
+}
+
+// Parse the shared prefix once. Grouping is erased in the expression
+// tree but remains significant for AnnAssign.simple.
+fn assignment_or_expression(mut p: Parser) -> coral.ast.Stmt fails { EvalError } {
+    let bare = p.at("NAME")
+    let grouped = p.at("LPAR")
+    let start = p.start()
+    let target = star_expressions(mut p, 0)?
+    if p.at("EQUAL") {
+        let targets: Vec<coral.ast.ExprId> = []
+        let value = target
+        while p.at("EQUAL") {
+            if !p.arena.store_target(value) { fail .Unsupported }
+            targets.push(value)
+            p.advance()?
+            value = assignment_value(mut p)?
+        }
+        return p.arena.simple_node(.Assign { targets: move targets, value, type_comment: .None })
+    }
+    let op = augmented(p.stream.tokens[p.cursor.index].exact)
+    if !p.at("COLON") && op.is_none() { return .Expr(target) }
+    let .Some(item) = p.arena.expression(target) else { fail .Unsupported }
+    let name = item.node is .Name { .. }
+    if !name && !(item.node is .Attribute { .. }) && !(item.node is .Subscript { .. }) {
+        fail .Unsupported
+    }
+    if grouped && p.at("COLON") && p.arena.group_before_suffix(target, start.line, start.column) {
+        fail .Unsupported
+    }
+    if !p.arena.store_target(target) { fail .Unsupported }
+    p.advance()?
+    if op is .Some(binary) {
+        let value = assignment_value(mut p)?
+        return p.arena.simple_node(.AugAssign { target, op: binary, value })
+    }
+    let annotation = eval_expression(mut p, 0)?
+    let value: Option<coral.ast.ExprId> = .None
+    if p.at("EQUAL") {
+        p.advance()?
+        value = .Some(assignment_value(mut p)?)
+    }
+    let simple: u64 = if name && bare { 1 } else { 0 }
+    p.arena.simple_node(.AnnAssign { target, annotation, value, simple })
+}
+
+namespace coral.ast
+
+// In the annotation grammar, '(' single_target ')' wins before the
+// attribute/subscript alternative. If it succeeds the colon must follow
+// immediately. A trailer chain shares the opening parenthesis position,
+// whereas the grouped expression itself starts inside that delimiter.
+// Walk only this chain, stopping before any inner calls or subscripts.
+pub fn Arena.group_before_suffix(a: Arena, target: ExprId, line: u64, column: u64) -> bool {
+    let id = target
+    loop {
+        let item = a.expressions[id.index]
+        if item.span.lineno != line || item.span.col_offset != column {
+            if id == target { return false }
+            return item.node is .Name { .. } || item.node is .Attribute { .. } ||
+                item.node is .Subscript { .. }
+        }
+        match item.node {
+            .Attribute { value, .. } | .Subscript { value, .. } => id = value,
+            .Call { func, .. } => id = func,
+            _ => return false
+        }
+    }
+}
+
+pub fn Arena.simple_node(mut a: Arena, move node: SimpleStmt) -> Stmt {
+    let index = a.simple.len()
+    a.simple.push(move node)
+    .Simple(index)
+}
+
+namespace coral
+
+fn ParsedModule.valid_context(tree: ParsedModule) -> bool {
+    if !tree.arena.valid_call_keywords() { return false }
+    match tree.root {
+        .Expression(root) => tree.arena.valid_eval_context(root),
+        .Module { body, .. } | .Interactive(body) => tree.arena.valid_statements(body)
+    }
+}

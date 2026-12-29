@@ -1,0 +1,20 @@
+namespace coral
+
+test "single input differs from file and evaluation" {
+    let tree = parse_input(source_text("é = 1; pass;")?, .Single)?
+    let .Interactive(body) = tree.root else { assert false; return }
+    assert body.len() == 2 && tree.valid_context()
+    assert (try parse_input(source_text("pass\npass")?, .Single)) is .Err(.Unsupported)
+    assert (try parse_input(source_text("x=1")?, .Eval)) is .Err(.Unsupported)
+    assert (try execute("print(1)\nx=1")) is .Err(.Unsupported)
+}
+
+test "statement grammar precedes context checks" {
+    for text in ["return 1", "yield", "break", "continue", "nonlocal x", "*a,*b = seq"] {
+        let tree = parse_input(source_text(text)?, .Exec)?
+        assert !tree.valid_context()
+    }
+    for text in ["del call()", "x+y = 1", "a,b += c", "[x]: T", "pass;;"] {
+        assert (try parse_input(source_text(text)?, .Exec)) is .Err(.Unsupported)
+    }
+}

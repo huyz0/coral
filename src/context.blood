@@ -107,6 +107,11 @@ fn Checks.comprehension(mut c: Checks, arena: Arena, scope: Scope, generators: V
 }
 
 pub fn Arena.valid_eval_context(a: Arena, root: ExprId) -> bool {
+    let names = Set.new<str>()
+    a.check_expression(root, mut names, false)
+}
+
+fn Arena.check_expression(a: Arena, root: ExprId, mut names: Set<str>, track: bool) -> bool {
     let c = Checks {}
     c.push(root, Scope {})
     while !c.pending.is_empty() {
@@ -130,6 +135,7 @@ pub fn Arena.valid_eval_context(a: Arena, root: ExprId) -> bool {
                 if scope.iterable || scope.target { return false }
                 let .Name { id, .. } = a.expressions[target.index].node else { return false }
                 if id == "__debug__" || c.bound(scope, id) { return false }
+                if track && !scope.yields && scope.binding.is_none() { names.insert(id.clone()) }
                 c.push(value, scope)
             }
             .Yield(value) => {
@@ -191,7 +197,70 @@ pub fn Arena.valid_eval_context(a: Arena, root: ExprId) -> bool {
                 c.push(body, scope)
                 c.push(orelse, scope)
             }
-            .Name { .. } | .Constant { .. } => {}
+            .Name { id, ctx } => {
+                if ctx != .Load && id == "__debug__" { return false }
+                if track && !scope.yields && scope.binding.is_none() { names.insert(id.clone()) }
+            }
+            .Constant { .. } => {}
+        }
+    }
+    true
+}
+
+// Module-level checks only, after successful parsing. Names used by a
+// lambda body or comprehension-local scope do not precede a module global.
+fn Arena.check_value(a: Arena, id: ExprId, mut names: Set<str>) -> bool {
+    if a.expressions[id.index].node is .Starred { .. } { return false }
+    a.check_expression(id, mut names, true)
+}
+
+pub fn Arena.valid_statements(a: Arena, body: Vec<StmtId>) -> bool {
+    let names = Set.new<str>()
+    for stmt in body {
+        match a.statements[stmt.index].node {
+            .Expr(value) => { if !a.check_value(value, mut names) { return false } }
+            .Simple(index) => {
+                match a.simple[index] {
+                    .Pass => {}
+                    .Break | .Continue | .Nonlocal(_) | .Return(_) => return false,
+                    .Global(ids) => {
+                        for id in ids { if names.contains(id) { return false } }
+                    }
+                    .Delete(targets) => {
+                        for item in targets { if !a.check_value(item, mut names) { return false } }
+                    }
+                    .Raise { exc, cause } => {
+                        if exc is .Some(e) && !a.check_value(e, mut names) { return false }
+                        if cause is .Some(c) && !a.check_value(c, mut names) { return false }
+                    }
+                    .Assert { r#test: condition, msg } => {
+                        if !a.check_value(condition, mut names) { return false }
+                        if msg is .Some(m) && !a.check_value(m, mut names) { return false }
+                    }
+                    .Assign { targets, value, .. } => {
+                        for target in targets {
+                            if !a.collect_target(target, mut names) || !a.check_value(target, mut names) {
+                                return false
+                            }
+                        }
+                        if !a.check_value(value, mut names) { return false }
+                    }
+                    .AnnAssign { target, annotation, value, simple } => {
+                        // An uninitialized grouped name is neither bound nor read.
+                        // Target legality and annotation uses still matter.
+                        if simple == 0 && value.is_none() && a.expressions[target.index].node is .Name { .. } {
+                            if !a.check_expression(target, mut names, false) { return false }
+                        } else if !a.collect_target(target, mut names) || !a.check_value(target, mut names) {
+                            return false
+                        }
+                        if !a.check_value(annotation, mut names) { return false }
+                        if value is .Some(v) && !a.check_value(v, mut names) { return false }
+                    }
+                    .AugAssign { target, value, .. } => {
+                        if !a.check_value(target, mut names) || !a.check_value(value, mut names) { return false }
+                    }
+                }
+            }
         }
     }
     true

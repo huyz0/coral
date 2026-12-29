@@ -81,7 +81,7 @@ fn named_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalE
 // Yield and replacement fields both admit star_expressions, with a
 // comma making the tuple explicit even when it has a single element.
 fn Parser.value_end(p: Parser) -> bool {
-    p.at("RPAR") || p.at("RBRACE") || p.at("COLON") || p.at("EQUAL") || p.at("EXCLAMATION")
+    p.at("NEWLINE") || p.at("SEMI") || p.at("RPAR") || p.at("RBRACE") || p.at("COLON") || p.at("EQUAL") || p.at("EXCLAMATION")
 }
 
 fn star_expressions(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
