@@ -1,0 +1,176 @@
+namespace coral
+
+// Coalesce consecutive constants across token and quote boundaries. Delay
+// emission until a replacement or the end of the group. This also keeps
+// empty strings contributing positions without emitting empty JoinedStr
+// children. Nested format specifications own independent buffers.
+struct StringParts {
+    values: Vec<coral.ast.ExprId> = [],
+    units: Vec<u64> = [],
+    extent: Option<coral.ast.Span> = .None,
+    kind: Option<str> = .None
+}
+
+fn StringParts.extend(mut parts: StringParts, span: coral.ast.Span, unicode_prefix: bool) {
+    if parts.extent is .Some(first) {
+        parts.extent = .Some(coral.ast.Span { lineno: first.lineno, col_offset: first.col_offset,
+            end_lineno: span.end_lineno, end_col_offset: span.end_col_offset })
+    } else {
+        parts.extent = .Some(span)
+        if unicode_prefix { parts.kind = .Some("u") }
+    }
+}
+
+fn text_value(move units: Vec<u64>) -> coral.ast.Literal {
+    let s = ""
+    let surrogate = for unit in units {
+        if unit >= 55296 && unit <= 57343 { break true }
+        s.push_char(std.text.Char(unit.to_u32()))
+    } else { false }
+    if surrogate { return .CodePoints(move units) }
+    .Text(move s)
+}
+
+fn StringParts.flush(mut parts: StringParts, mut p: Parser) {
+    let kind = std.mem.replace(mut parts.kind, .None)
+    let extent = std.mem.replace(mut parts.extent, .None)
+    if extent is .Some(span) && !parts.units.is_empty() {
+        let value = text_value(std.mem.replace(mut parts.units, []))
+        parts.values.push(p.arena.expr(.Constant { value: move value, kind: move kind }, span))
+    }
+}
+
+fn string_group(mut p: Parser, start: Mark, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+    let parts = StringParts {}
+    let joined = false
+    let bytes: Vec<u8> = []
+    let byte_string = false
+    let first = true
+    while p.at("STRING") || p.at("FSTRING_START") {
+        let token = p.start()
+        if p.at("STRING") {
+            let text = p.stream.source.normalized
+            let extent = literal_extent(text, token.offset)
+            let data = decode_literal(text, extent)
+            if data.deferred || data.message != "" { fail .Unsupported }
+            if first { byte_string = data.form == "bytes" }
+            if byte_string != (data.form == "bytes") { fail .Unsupported }
+            let unicode_prefix = text.byte(token.offset) == 117
+            p.advance()?
+            if byte_string {
+                for unit in data.units { bytes.push(unit.to_u8()) }
+            } else {
+                let span = p.location(token)
+                parts.extend(span, unicode_prefix)
+                for unit in data.units { parts.units.push(unit) }
+            }
+        } else {
+            if byte_string { fail .Unsupported }
+            joined = true
+            let raw = !lit_quote(p.stream.source.normalized.byte(token.offset+1))
+            p.advance()?
+            string_region(mut p, mut parts, raw, false, depth)?
+            p.expect("FSTRING_END")?
+        }
+        first = false
+    }
+    let span = p.location(start)
+    if joined {
+        parts.flush(mut p)
+        return p.arena.expr(.JoinedStr(move parts.values), span)
+    }
+    if byte_string {
+        return p.arena.expr(.Constant { value: .Bytes(move bytes), kind: .None }, span)
+    }
+    let value = text_value(move parts.units)
+    p.arena.expr(.Constant { value: move value, kind: move parts.kind }, span)
+}
+
+fn string_region(mut p: Parser, mut parts: StringParts, raw: bool, in_spec: bool, depth: u64) fails { EvalError } {
+    while p.at("FSTRING_MIDDLE") || p.at("LBRACE") {
+        if p.at("LBRACE") {
+            replacement(mut p, mut parts, depth+1)?
+        } else {
+            let start = p.start()
+            let index = p.cursor.index
+            let limit = p.stream.tokens[index].end
+            // The scanner consumes a doubled brace but exposes just one
+            // byte to tokenize. The AST spans both bytes of the spelling.
+            let doubled = index+1 < p.stream.tokens.len() && p.stream.tokens[index+1].start == limit+1 &&
+                limit > start.offset && (p.stream.source.normalized.byte(limit-1) == 123 ||
+                p.stream.source.normalized.byte(limit-1) == 125)
+            let extent = LiteralExtent { kind: "STRING", start: start.offset, end: limit,
+                form: "text", radix: 0, raw, body: start.offset, limit, message: "", warning: "", at: 0 }
+            let data = decode_literal(p.stream.source.normalized, extent)
+            if data.deferred || data.message != "" { fail .Unsupported }
+            p.advance()?
+            if doubled { p.end += 1 }
+            // In a spec, a physical continuation still anchors the
+            // merged constant even when decoding removes all its text.
+            // flush omits a wholly empty run. Outer strings discard
+            // empty pieces before coalescing.
+            if in_spec || !data.units.is_empty() {
+                let span = p.location(start)
+                parts.extend(span, false)
+                for unit in data.units { parts.units.push(unit) }
+            }
+        }
+    }
+}
+
+// Debug spelling comes from the normalized source, including trivia after
+// '='. The pinned tokenizer strips hash-to-newline text in this copy even
+// for a hash within a quoted expression. The expression itself is intact.
+fn StringParts.debug_text(mut parts: StringParts, text: str, opening: Mark, end: Mark) {
+    let span = coral.ast.Span { lineno: opening.line, col_offset: opening.column+1,
+        end_lineno: .Some(end.line), end_col_offset: .Some(end.column) }
+    parts.extend(span, false)
+    let i = opening.offset+1
+    while i < end.offset {
+        if text.byte(i) == 35 {
+            while i < end.offset && text.byte(i) != 10 { i += 1 }
+        } else {
+            let scalar = std.text.decode_char(text, i)
+            parts.units.push(scalar.c.to_u64())
+            i += scalar.len
+        }
+    }
+}
+
+fn replacement(mut p: Parser, mut parts: StringParts, depth: u64) fails { EvalError } {
+    if depth > 128 { fail .Limit }
+    let start = p.start()
+    p.advance()?
+    if p.at_word("lambda") { fail .Unsupported }
+    let value = if p.at_word("yield") { yield_expression(mut p, depth)? } else { star_expressions(mut p, depth)? }
+    let debug = p.at("EQUAL")
+    if debug {
+        p.advance()?
+        let end = p.start()
+        parts.debug_text(p.stream.source.normalized, start, end)
+    }
+    parts.flush(mut p)
+    let conversion: i64 = -1
+    if p.at("EXCLAMATION") {
+        p.advance()?
+        conversion = conversion_code(p.word())
+        if conversion < 0 { fail .Unsupported }
+        p.expect("NAME")?
+    } else if debug && !p.at("COLON") {
+        conversion = 114
+    }
+    let format_spec: Option<coral.ast.ExprId> = .None
+    if p.at("COLON") {
+        let colon = p.start()
+        p.advance()?
+        let spec = StringParts {}
+        // CPython decodes spec escapes even with a raw outer prefix.
+        string_region(mut p, mut spec, false, true, depth)?
+        spec.flush(mut p)
+        let span = p.location(colon)
+        format_spec = .Some(p.arena.expr(.JoinedStr(move spec.values), span))
+    }
+    p.expect("RBRACE")?
+    let span = p.location(start)
+    parts.values.push(p.arena.expr(.FormattedValue { value, conversion, format_spec }, span))
+}

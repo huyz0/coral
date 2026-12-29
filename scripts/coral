@@ -199,7 +199,7 @@ def native_ast():
 
 def vm_expressions():
     report = json.loads(output(sys.executable, "-I", "tests/frontend/test_eval_vm.py", timeout=300))
-    expected = dict(accepted=1031, refused=142, compile_only=43, unsupported=5)
+    expected = dict(accepted=1287, refused=176, compile_only=49, unsupported=3)
     if report != expected:
         raise ValueError(f"incomplete VM expression verification: {report}")
     return report
@@ -207,7 +207,7 @@ def vm_expressions():
 
 def native_expressions():
     report = json.loads(output(sys.executable, "-I", "tests/frontend/test_expressions.py", timeout=420))
-    expected = dict(matched=1031, refused=142, keyword_rejected=3, scope_rejected=40, unsupported=5, controls=8)
+    expected = dict(matched=1287, refused=176, keyword_rejected=3, scope_rejected=46, unsupported=3, controls=12)
     if report != expected:
         raise ValueError(f"incomplete native expression verification: {report}")
     return report
@@ -259,7 +259,7 @@ def fstrings_inventory(native, mutate=False):
         args.append("--mutate")
     report = json.loads(output(sys.executable, "-I", "tests/fstrings.py", *args, timeout=420))
     expected = ({"caught": "nested escaped brace end column"} if mutate else
-                dict(total=76, matched=75, records=790, rejected=20, unsupported=1,
+                dict(total=78, matched=77, records=828, rejected=20, unsupported=1,
                      skipped=0, different=0, untested=0))
     if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
         raise ValueError(f"incomplete fstrings verification: {report}")

@@ -42,6 +42,8 @@ pub enum Literal {
     Null, Ellipsis, Bool { value: bool }, Int { digits: str },
     RadixInt { spelling: str },
     Float { decimal: str }, Imaginary { decimal: str },
+    // Escaped surrogate code points cannot be stored in a UTF-8 string.
+    CodePoints { units: Vec<u64> },
     Text { value: str }, Bytes { value: Vec<u8> }
 }
 
@@ -72,6 +74,8 @@ pub struct Arguments {
 
 @derive(std.Json)
 pub enum Expr {
+    JoinedStr { values: Vec<ExprId> },
+    FormattedValue { value: ExprId, conversion: i64, format_spec: Option<ExprId> },
     NamedExpr { target: ExprId, value: ExprId },
     Lambda { args: ArgumentsId, body: ExprId },
     ListComp { elt: ExprId, generators: Vec<Comprehension> },

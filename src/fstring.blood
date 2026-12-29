@@ -105,6 +105,15 @@ fn FStack.region(mut f: FStack, text: str, start: u64, mut layout: Layout,
     fail .Literal
 }
 
+// Conversion syntax is a NAME. Preserve its original byte range for
+// tokenize and use the same NFKC identity as any other identifier.
+fn conversion_code(spelling: str) -> i64 {
+    let name = identifier_nfkc(spelling) catch { _ => return -1 }
+    match name {
+        "s" => 115, "a" => 97, "r" => 114, _ => -1,
+    }
+}
+
 // Layout has consumed trivia and checked the next bracket. Use its depth
 // BEFORE that bracket. Returning start transfers one ordinary token to scan.
 // Retain '=' and raw offsets for M1-09, including spaces after a debug '='.
@@ -130,11 +139,18 @@ fn FStack.field(mut f: FStack, text: str, start: u64, depth: u64,
     }
     if frame.mode is .Conversion { fail .Literal }
     if c == 33 && next != 61 {
-        if !frame.seen || (next != 97 && next != 114 && next != 115) { fail .Literal }
+        if !frame.seen { fail .Literal }
+        let end = start+1
+        while end < text.len() {
+            let width = name_width(text, end, end == start+1)
+            if width == 0 { break }
+            end += width
+        }
+        if end == start+1 || conversion_code(text[start+1..end]) < 0 { fail .Literal }
         f_operator(mut tokens, "EXCLAMATION", start)
-        emit(mut tokens, "NAME", start+1, start+2)
+        emit(mut tokens, "NAME", start+1, end)
         f.frames[top].mode = .Conversion
-        return start+2
+        return end
     }
     if frame.mode is .Debug { fail .Literal }
     if c == 61 && next != 61 {

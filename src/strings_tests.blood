@@ -1,0 +1,78 @@
+namespace coral
+
+test "debug text, conversion and nested width preserve byte spans" {
+    let tree = parse_eval(source_text("'x' f'{é=!s:>{w}}'")?)?
+    let .Expression(id) = tree.root else { assert false; return }
+    let .Some(item) = tree.arena.expression(id) else { assert false; return }
+    let .JoinedStr(parts) = item.node else { assert false; return }
+    assert parts.len() == 2
+    let .Some(label) = tree.arena.expression(parts[0]) else { assert false; return }
+    assert label.node is .Constant { value: .Text(s), .. } && s == "xé="
+    assert label.span.col_offset == 0 && label.span.end_col_offset is .Some(10)
+    let .Some(field) = tree.arena.expression(parts[1]) else { assert false; return }
+    let .FormattedValue { value, conversion, format_spec: .Some(spec) } = field.node else { assert false; return }
+    assert conversion == 115
+    let .Some(name) = tree.arena.expression(value) else { assert false; return }
+    assert name.span.col_offset == 7 && name.span.end_col_offset is .Some(9)
+    let .Some(width) = tree.arena.expression(spec) else { assert false; return }
+    assert width.node is .JoinedStr(children) && children.len() == 2
+}
+
+test "string scanner, eval grammar and compilation have separate boundaries" {
+    for text in ["f'{x!z}'", "f'{}'"] {
+        let failed: Option<TokenStream> = try scan(source_text(text)?)
+        assert failed is .None
+    }
+    for text in ["b'a' 'b'", "f'{x+}'"] {
+        let _ = scan(source_text(text)?)?
+        assert (try parse_eval(source_text(text)?)) is .Err(.Unsupported)
+    }
+    for text in ["f'{await x}'", "f'{*xs}'"] {
+        let tree = parse_eval(source_text(text)?)?
+        let .Expression(id) = tree.root else { assert false; return }
+        assert !tree.arena.valid_eval_context(id)
+    }
+    for text in ["'a' 'b'", "f'{x}'", "f'{x!s:>{w}}'"] {
+        assert (try execute("print(7)\nprint(${text})")) is .Err(.Unsupported)
+    }
+}
+
+test "f-string conversion retains the spelling but uses its NFKC identity" {
+    for spelling in ["ſ", "ｓ", "𝕤", "ｒ", "ʳ", "ａ", "ª"] {
+        let source = "f'{x!${spelling}}'"
+        let stream = scan(source_text(source)?)?
+        let token = stream.tokens[4]
+        assert token.exact == "NAME" && token.start == 5 && token.end == 5+spelling.len()
+        assert stream.source.normalized[token.start..token.end] == spelling
+        let tree = parse_eval(source_text(source)?)?
+        let .Expression(id) = tree.root else { assert false; return }
+        let .Some(item) = tree.arena.expression(id) else { assert false; return }
+        let .JoinedStr(parts) = item.node else { assert false; return }
+        let .Some(field) = tree.arena.expression(parts[0]) else { assert false; return }
+        let expected: i64 = match spelling {
+            "ｒ" => 114, "ʳ" => 114, "ａ" => 97, "ª" => 97, _ => 115,
+        }
+        assert field.node is .FormattedValue { conversion, .. } && conversion == expected
+        assert field.span.end_col_offset is .Some(end) && end == token.end+1
+    }
+    for bad in ["f'{x! ſ}'", "f'{x!ſa}'", "f'{x!ｒ_}'", "f'{x!ﬅ}'"] {
+        assert (try scan(source_text(bad)?)) is .Err(.Literal)
+    }
+}
+
+test "decoded-empty continuation anchors the merged format spec constant" {
+    let raw = std.enc.hex_decode_vec("66227b613a7b627d7b7b5c0a7d22")?
+    let tree = parse_eval(source_bytes(raw)?)?
+    let .Expression(id) = tree.root else { assert false; return }
+    let .Some(item) = tree.arena.expression(id) else { assert false; return }
+    let .JoinedStr(parts) = item.node else { assert false; return }
+    let .Some(field) = tree.arena.expression(parts[0]) else { assert false; return }
+    let .FormattedValue { format_spec: .Some(spec), .. } = field.node else { assert false; return }
+    let .Some(width) = tree.arena.expression(spec) else { assert false; return }
+    let .JoinedStr(children) = width.node else { assert false; return }
+    assert children.len() == 2
+    let .Some(text) = tree.arena.expression(children[1]) else { assert false; return }
+    assert text.node is .Constant { value: .Text(s), .. } && s == "{"
+    assert text.span.lineno == 1 && text.span.col_offset == 8
+    assert text.span.end_lineno is .Some(2) && text.span.end_col_offset is .Some(0)
+}

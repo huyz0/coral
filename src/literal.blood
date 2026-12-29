@@ -236,6 +236,12 @@ pub fn decode_literal(s: str, t: LiteralExtent) -> LiteralData {
         }
         let slash = i
         i += 1
+        // A replacement brace can follow a backslash at the end of an
+        // f-string text token. Never consume the next token as an escape.
+        if i == t.limit {
+            data.units.push(92)
+            break
+        }
         let c = s.byte(i)
         if c >= 128 {
             data.units.push(92)

@@ -65,6 +65,7 @@ def literal(encoded):
             "RadixInt": lambda: int(data["spelling"], 0),
             "Float": lambda: float(data["decimal"]),
             "Imaginary": lambda: complex(0, float(data["decimal"])),
+            "CodePoints": lambda: "".join(map(chr, data["units"])),
             "Text": lambda: data["value"],
             "Bytes": lambda: bytes(data["value"]),
         }[tag]()
@@ -113,7 +114,7 @@ def expand(sample):
                 value = [unpack({op: {}}, {}) for op in value]
             elif key in ("keys", "kw_defaults"):
                 value = [None if i is None else lookup(i) for i in value]
-            elif key in ("lower", "upper", "step", "slice", "annotation") or tag == "Yield":
+            elif key in ("lower", "upper", "step", "slice", "annotation", "format_spec") or tag == "Yield":
                 if value is not None:
                     value = lookup(value)
             elif key in ("ctx", "op"):

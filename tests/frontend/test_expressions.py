@@ -8,6 +8,7 @@ import tempfile
 import warnings
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from string_cases import STRINGS, STRING_INVALID, STRING_SCOPE, generated_strings
 from context_cases import BINDINGS, SCOPE_ERRORS, SYNTAX_ERRORS, generated_bindings
 from test_parser import ROOT, FAILURE, build_adapter, cases, compare, expand, oracle, run
 
@@ -36,8 +37,7 @@ INVALID = [
     "01", "1__2", r"'\x0'", "x[1] extra", "f(" + "x," * 300 + "y) z",
 ]
 CONTEXT = ["f(x=1,x=2)", "f(K=1,**kw,K=2)", "g(f(__debug__=1))"]
-DEFERRED = ["'a' 'b'", "f'{x}'",
-            r"'\N{SNOWMAN}'", r"'\ud800'", "-" * 129 + "x"]
+DEFERRED = [r"'\N{SNOWMAN}'", r"f'\N{SNOWMAN}{x}'", "-" * 129 + "x"]
 
 
 BINARY = ("+", "-", "*", "@", "/", "//", "%", "**", "<<", ">>", "&", "^", "|")
@@ -97,8 +97,10 @@ def generate(seed, count):
 
 
 def inventory():
-    return (("m0", M0), ("atoms", ATOMS), ("invalid", INVALID + SYNTAX_ERRORS),
-            ("context", CONTEXT), ("scope", SCOPE_ERRORS), ("bindings", BINDINGS),
+    return (("m0", M0), ("atoms", ATOMS), ("invalid", INVALID + SYNTAX_ERRORS + STRING_INVALID),
+            ("context", CONTEXT), ("scope", SCOPE_ERRORS + STRING_SCOPE), ("bindings", BINDINGS),
+            ("strings", STRINGS), ("generated-strings", list(generated_strings(409, 96))),
+            ("held-strings", list(generated_strings(919, 40))),
             ("generated-bindings", list(generated_bindings(309, 96))),
             ("held-bindings", list(generated_bindings(719, 40))),
             ("deferred", DEFERRED), ("generated", list(generate(109, 80))),
@@ -162,6 +164,27 @@ def check(adapter, path):
                     counts["controls"] += 1
                 else:
                     raise ValueError("missed binding mutation")
+            if group == "strings" and text == "f'{é=}'":
+                for index, path_parts, replacement in (
+                    (0, ("fields", "value", "repr"), "'e='"),
+                    (1, ("fields", "conversion"), -1),
+                    (1, ("fields", "format_spec"), {"node": "JoinedStr", "fields": {"values": []}, "attributes": {}}),
+                    (1, ("fields", "value", "attributes", "end_col_offset"), 4),
+                ):
+                    mutant = copy.deepcopy(actual)
+                    target = mutant["fields"]["body"]["fields"]["values"][index]
+                    for part in path_parts[:-1]:
+                        target = target[part]
+                    target[path_parts[-1]] = replacement
+                    suffix = f"values[{index}]." + ".".join(path_parts)
+                    try:
+                        compare(key, expected, mutant)
+                    except ValueError as exc:
+                        if str(exc).split(":")[0] != f"native {key} ast.fields.body.fields.{suffix}":
+                            raise
+                        counts["controls"] += 1
+                    else:
+                        raise ValueError("missed string mutation")
             if text in mutations:
                 mutations.remove(text)
                 mutant = copy.deepcopy(actual)

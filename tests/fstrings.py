@@ -12,6 +12,8 @@ sys.path.insert(0, str(ROOT / "tests"))
 from tokens import HELPER, oracle, runner
 
 VALID = {
+    "normalized": "f'{é=!ſ:>{w!ｒ}}{a!𝕒}'".encode(),
+    "spec-continuation": bytes.fromhex("66227b613a7b627d7b7b5c0a7d22"),
     "nested": b'f"{{{x!r:>{w}}}}"',
     "debug": b'f"{x=}"',
     "debug-space": b'f"{ x + 2 = !s:>8}"',

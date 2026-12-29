@@ -113,6 +113,12 @@ pub fn Arena.valid_eval_context(a: Arena, root: ExprId) -> bool {
         let visit = c.pending.pop() catch { NotFound => return false }
         let scope = visit.scope
         match a.expressions[visit.id.index].node {
+            .JoinedStr(values) => { for item in values { c.push(item, scope) } }
+            .FormattedValue { value, format_spec, .. } => {
+                if a.expressions[value.index].node is .Starred { .. } { return false }
+                c.push(value, scope)
+                c.optional(format_spec, scope)
+            }
             .Lambda { args, body } => {
                 let signature = a.arguments[args.index]
                 if !valid_parameters(signature) { return false }

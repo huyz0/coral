@@ -33,6 +33,12 @@ fn Parser.identifier(mut p: Parser) -> str fails { EvalError } {
     if !p.at("NAME") { fail .Unsupported }
     // Hard keywords are recognized before NFKC. Soft keywords are names here.
     let raw = p.word()
+    // No single-byte identifier is a hard keyword. Reuse the same
+    // spelling for normalization instead of extracting the token again.
+    if raw.len() == 1 {
+        p.advance()?
+        return raw
+    }
     for reserved in ["False", "None", "True", "and", "as", "assert", "async",
         "await", "break", "class", "continue", "def", "del", "elif",
         "else", "except", "finally", "for", "from", "global", "if",
@@ -40,15 +46,14 @@ fn Parser.identifier(mut p: Parser) -> str fails { EvalError } {
         "raise", "return", "try", "while", "with", "yield"] {
         if raw == reserved { fail .Unsupported }
     }
-    let name = p.stream.identity(p.cursor.index) catch { _ => fail .Unsupported }
+    let name = identifier_nfkc(raw) catch { _ => fail .Unsupported }
     p.advance()?
     name
 }
 
 fn atom_literal(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalError } {
-    let kind: Option<str> = .None
     let value: coral.ast.Literal = .Null
-    if p.at("NUMBER") || p.at("STRING") {
+    if p.at("NUMBER") {
         let text = p.stream.source.normalized
         let extent = literal_extent(text, start.offset)
         let data = decode_literal(text, extent)
@@ -67,23 +72,12 @@ fn atom_literal(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalErro
             value = .Float(move data.digits)
         } else if data.form == "imaginary" {
             value = .Imaginary(data.digits[0..data.digits.len()-1].clone())
-        } else if data.form == "bytes" {
-            let bytes: Vec<u8> = []
-            for unit in data.units { bytes.push(unit.to_u8()) }
-            value = .Bytes(move bytes)
-        } else {
-            if text.byte(start.offset) == 117 { kind = .Some("u") }
-            let s = ""
-            for unit in data.units {
-                if unit >= 55296 && unit <= 57343 { fail .Unsupported }
-                s.push_char(std.text.Char(unit.to_u32()))
-            }
-            value = .Text(move s)
-        }
+        } else { fail .Unsupported }
     } else if p.at("ELLIPSIS") {
         value = .Ellipsis
     } else {
-        match p.word() {
+        let token = p.stream.tokens[p.cursor.index]
+        match p.stream.source.normalized[token.start..token.end] {
             "None" => {}
             "True" => value = .Bool(true),
             "False" => value = .Bool(false),
@@ -96,7 +90,7 @@ fn atom_literal(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalErro
     }
     p.advance()?
     let span = p.location(start)
-    p.arena.expr(.Constant { value: move value, kind: move kind }, span)
+    p.arena.expr(.Constant { value: move value, kind: .None }, span)
 }
 
 fn starred(mut p: Parser, depth: u64, display: bool) -> coral.ast.ExprId fails { EvalError } {
@@ -295,13 +289,16 @@ fn subscription(mut p: Parser, depth: u64, start: Mark, value: coral.ast.ExprId)
 }
 
 fn primary(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
-    let value = if p.at("LPAR") || p.at("LSQB") {
+    // Names and numbers do not require quote or delimiter lookahead.
+    let value = if p.at("NAME") || p.at("NUMBER") || p.at("ELLIPSIS") {
+        atom_literal(mut p, start)?
+    } else if p.at("LPAR") || p.at("LSQB") {
         sequence_atom(mut p, depth+1, start)?
     } else if p.at("LBRACE") {
         brace_atom(mut p, depth+1, start)?
-    } else {
-        atom_literal(mut p, start)?
-    }
+    } else if p.at("STRING") || p.at("FSTRING_START") {
+        string_group(mut p, start, depth)?
+    } else { fail .Unsupported }
     loop {
         if p.at("DOT") {
             p.advance()?
