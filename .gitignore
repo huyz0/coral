@@ -1,0 +1,6 @@
+.toolchain/
+.blood/
+build/
+__pycache__/
+*.pyc
+src/oracle_generated_tests.blood

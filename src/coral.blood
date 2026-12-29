@@ -1,0 +1,129 @@
+namespace coral
+
+pub enum EvalError { Unsupported, Limit }
+
+struct Parser { text: str, pos: u64 = 0 }
+
+fn Parser.skip(mut p: Parser) {
+    loop {
+        if p.pos >= p.text.len() { break }
+        let c = p.text.byte(p.pos)
+        if c != 32 && c != 9 && c != 13 { break }
+        p.pos = p.pos + 1
+    }
+}
+
+fn Parser.take(mut p: Parser, c: u8) -> bool {
+    p.skip()
+    if p.pos < p.text.len() && p.text.byte(p.pos) == c {
+        p.pos = p.pos + 1
+        return true
+    }
+    false
+}
+
+// The initial subset intentionally rejects out-of-range integers.
+// Python's arbitrary precision integers are a separate required milestone.
+fn bounded(n: i64) -> i64 fails { EvalError } {
+    if n > 1000000000 || n < -1000000000 { fail .Limit }
+    n
+}
+
+fn Parser.atom(mut p: Parser, depth: u64) -> i64 fails { EvalError } {
+    if depth > 128 { fail .Limit }
+    if p.take(40) {
+        let n = expression(mut p, depth + 1)?
+        if !p.take(41) { fail .Unsupported }
+        return n
+    }
+    p.skip()
+    let start = p.pos
+    let n: i64 = 0
+    loop {
+        if p.pos >= p.text.len() { break }
+        let c = p.text.byte(p.pos)
+        if c < 48 || c > 57 { break }
+        n = bounded(n * 10 + (c - 48).to_i64())?
+        p.pos = p.pos + 1
+    }
+    if p.pos == start { fail .Unsupported }
+    if p.pos - start > 1 && p.text.byte(start) == 48 && n != 0 { fail .Unsupported }
+    n
+}
+
+fn unary(mut p: Parser, depth: u64) -> i64 fails { EvalError } {
+    if depth > 128 { fail .Limit }
+    if p.take(43) { return unary(mut p, depth + 1)? }
+    if p.take(45) { return -unary(mut p, depth + 1)? }
+    p.atom(depth)?
+}
+
+fn product(mut p: Parser, depth: u64) -> i64 fails { EvalError } {
+    let n = unary(mut p, depth)?
+    loop {
+        if !p.take(42) { break }
+        let rhs = unary(mut p, depth)?
+        n = bounded(n * rhs)?
+    }
+    n
+}
+
+fn expression(mut p: Parser, depth: u64) -> i64 fails { EvalError } {
+    let n = product(mut p, depth)?
+    loop {
+        if p.take(43) {
+            let rhs = product(mut p, depth)?
+            n = bounded(n + rhs)?
+        } else if p.take(45) {
+            let rhs = product(mut p, depth)?
+            n = bounded(n - rhs)?
+        } else { break }
+    }
+    n
+}
+
+pub fn eval_line(line: str) -> i64 fails { EvalError } {
+    if !line.starts_with("print") { fail .Unsupported }
+    let p = Parser { text: line.clone(), pos: 5 }
+    if !p.take(40) { fail .Unsupported }
+    let n = expression(mut p, 0)?
+    if !p.take(41) { fail .Unsupported }
+    p.skip()
+    if p.pos != p.text.len() { fail .Unsupported }
+    n
+}
+
+pub fn execute(source: str) -> str fails { EvalError } {
+    let result = ""
+    for line in source.lines() {
+        if line.trim().is_empty() { continue }
+        // Do not silently accept indentation errors at module level.
+        let n = eval_line(line)?
+        result.push("${n}\n")
+    }
+    result
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, EvalError } {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        let source = if a.len() == 2 && a[0] == "-c" { a[1].clone() }
+            else if a.len() == 1 { std.sys.Fs.read_text(a[0])? }
+            else { fail EvalError.Unsupported }
+        let output = execute(source)?
+        std.sys.Stdio.write_out(std.bytes.of_str(output))?
+    }
+}
+
+test "arithmetic, precedence, and unary" {
+    assert execute("print(2+3*4)\nprint((2+3)*4)\nprint(-(-2))\n")? == "14\n20\n2\n"
+}
+
+test "unsupported program and integer limits are rejected" {
+    let bad = try execute("x = 1")
+    assert bad.is_err()
+    let over = try execute("print(1000000000 * 2)")
+    assert over.is_err()
+    let trailing = try execute("print(2) extra")
+    assert trailing.is_err()
+}

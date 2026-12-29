@@ -1,0 +1,8 @@
+# Coral contributor guidance
+
+- Implement the interpreter and runtime in Anomaly Blood; do not invoke or link CPython to execute user programs. CPython is a reference and test oracle only.
+- Start by reading README and the pinned Blood documentation. The reference release is CPython 3.12.16 and Blood 0.0.25. Do not silently update either; version changes need a discrete compatibility task.
+- Every semantic feature needs independent CPython differential tests (positive, negative, boundary and generated inputs as appropriate). Report total tested, differences, unsupported cases and skips; never count unsupported behavior as passing full parity.
+- Preserve existing tests. Run Blood checks, VM tests and the CPython oracle harness. Run native CLI differential tests whenever a native compiler is available. Keep CLI, VM, stdlib and ABI evidence separate; no performance or compatibility claims without measurements.
+- Build an explicit coverage ledger as implementation expands. Use the upstream CPython regression suite only in an isolated, controlled test workspace. No host-destructive tests, cloud credentials, or untrusted user code execution.
+- Keep tests deterministic and fixture generation reproducible. Review milestones independently before release; do not publish, push or deploy without approval. 

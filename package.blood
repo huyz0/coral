@@ -1,0 +1,1 @@
+Package { name: "coral", version: "0.0.1", entry: "coral.main" }
