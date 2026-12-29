@@ -1,0 +1,4271 @@
+{
+  "ast_flags": 1024,
+  "cases": [
+    {
+      "ast": {
+        "args": [
+          "unknown encoding: coral-unknown",
+          [
+            "/proc/self/cwd/diag.py",
+            0,
+            -1,
+            null
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": null,
+        "end_offset": null,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 0,
+        "msg": "unknown encoding: coral-unknown",
+        "offset": -1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "status": "accepted"
+            },
+            {
+              "status": "accepted"
+            }
+          ],
+          "skip": "command preflight accepted"
+        },
+        "file": {
+          "status": 1,
+          "stderr": "SyntaxError: encoding problem: coral-unknown\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "unknown encoding: coral-unknown",
+          [
+            "/proc/self/cwd/diag.py",
+            0,
+            -1,
+            null
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": null,
+        "end_offset": null,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 0,
+        "msg": "unknown encoding: coral-unknown",
+        "offset": -1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "unknown-cookie",
+      "mode": "exec",
+      "source_b64": "IyBjb2Rpbmc6IGNvcmFsLXVua25vd24KeCA9IDEK",
+      "stage": "decode"
+    },
+    {
+      "ast": {
+        "args": [
+          "encoding problem: iso-8859-1 with BOM",
+          [
+            "/proc/self/cwd/diag.py",
+            0,
+            -1,
+            null
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": null,
+        "end_offset": null,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 0,
+        "msg": "encoding problem: iso-8859-1 with BOM",
+        "offset": -1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "invalid non-printable character U+FEFF",
+                [
+                  "<string>",
+                  1,
+                  1,
+                  "\ufeff# coding: latin-1",
+                  1,
+                  1
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 1,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "invalid non-printable character U+FEFF",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "\ufeff# coding: latin-1"
+            },
+            {
+              "args": [
+                "invalid non-printable character U+FEFF",
+                [
+                  "<string>",
+                  1,
+                  1,
+                  "\ufeff# coding: latin-1",
+                  1,
+                  1
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 1,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "invalid non-printable character U+FEFF",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "\ufeff# coding: latin-1"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    \ufeff# coding: latin-1\n    ^\nSyntaxError: invalid non-printable character U+FEFF\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "SyntaxError: encoding problem: iso-8859-1 with BOM\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "encoding problem: iso-8859-1 with BOM",
+          [
+            "/proc/self/cwd/diag.py",
+            0,
+            -1,
+            null
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": null,
+        "end_offset": null,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 0,
+        "msg": "encoding problem: iso-8859-1 with BOM",
+        "offset": -1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "bom-conflict",
+      "mode": "exec",
+      "source_b64": "77u/IyBjb2Rpbmc6IGxhdGluLTEKeCA9IDEK",
+      "stage": "decode"
+    },
+    {
+      "ast": {
+        "args": [
+          "(unicode error) 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
+          [
+            "/proc/self/cwd/diag.py",
+            2,
+            5,
+            "s = '\ufffd'\n",
+            2,
+            6
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 2,
+        "end_offset": 6,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 2,
+        "msg": "(unicode error) 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
+        "offset": 5,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "s = '\ufffd'\n"
+      },
+      "cli": {
+        "command": {
+          "skip": "not UTF-8 argv"
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 2\n    s = '\ufffd'\n        ^\nSyntaxError: (unicode error) 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "(unicode error) 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
+          [
+            "/proc/self/cwd/diag.py",
+            2,
+            5,
+            "s = '\ufffd'\n",
+            2,
+            6
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 2,
+        "end_offset": 6,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 2,
+        "msg": "(unicode error) 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
+        "offset": 5,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "s = '\ufffd'\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "invalid-utf8",
+      "mode": "exec",
+      "source_b64": "IyBjb2Rpbmc6IHV0Zi04CnMgPSAn/ycK",
+      "stage": "decode"
+    },
+    {
+      "ast": {
+        "args": [
+          "'ascii' codec can't decode byte 0xe9 in position 39: ordinal not in range(128)",
+          [
+            "/proc/self/cwd/diag.py",
+            0,
+            -1,
+            null
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": null,
+        "end_offset": null,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 0,
+        "msg": "'ascii' codec can't decode byte 0xe9 in position 39: ordinal not in range(128)",
+        "offset": -1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "cli": {
+        "command": {
+          "skip": "not UTF-8 argv"
+        },
+        "file": {
+          "status": 1,
+          "stderr": "SyntaxError: encoding problem: ascii\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "'ascii' codec can't decode byte 0xe9 in position 39: ordinal not in range(128)",
+          [
+            "/proc/self/cwd/diag.py",
+            0,
+            -1,
+            null
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": null,
+        "end_offset": null,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 0,
+        "msg": "'ascii' codec can't decode byte 0xe9 in position 39: ordinal not in range(128)",
+        "offset": -1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "second-cookie",
+      "mode": "exec",
+      "source_b64": "IyEvdXNyL2Jpbi9weXRob24KIyBjb2Rpbmc6IGFzY2lpCnMgPSAn6ScK",
+      "stage": "decode"
+    },
+    {
+      "ast": {
+        "args": [
+          "inconsistent use of tabs and spaces in indentation",
+          [
+            "/proc/self/cwd/diag.py",
+            3,
+            1,
+            "        pass\n",
+            3,
+            0
+          ]
+        ],
+        "category": "TabError",
+        "end_lineno": 3,
+        "end_offset": 0,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 3,
+        "msg": "inconsistent use of tabs and spaces in indentation",
+        "offset": 1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "        pass\n"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "inconsistent use of tabs and spaces in indentation",
+                [
+                  "<string>",
+                  3,
+                  1,
+                  "        pass\n",
+                  3,
+                  0
+                ]
+              ],
+              "category": "TabError",
+              "end_lineno": 3,
+              "end_offset": 0,
+              "filename": "<string>",
+              "lineno": 3,
+              "msg": "inconsistent use of tabs and spaces in indentation",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "        pass\n"
+            },
+            {
+              "args": [
+                "inconsistent use of tabs and spaces in indentation",
+                [
+                  "<string>",
+                  3,
+                  1,
+                  "        pass\n",
+                  3,
+                  0
+                ]
+              ],
+              "category": "TabError",
+              "end_lineno": 3,
+              "end_offset": 0,
+              "filename": "<string>",
+              "lineno": 3,
+              "msg": "inconsistent use of tabs and spaces in indentation",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "        pass\n"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 3\n    pass\nTabError: inconsistent use of tabs and spaces in indentation\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 3\n    pass\nTabError: inconsistent use of tabs and spaces in indentation\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "inconsistent use of tabs and spaces in indentation",
+          [
+            "/proc/self/cwd/diag.py",
+            3,
+            1,
+            "        pass\n",
+            3,
+            0
+          ]
+        ],
+        "category": "TabError",
+        "end_lineno": 3,
+        "end_offset": 0,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 3,
+        "msg": "inconsistent use of tabs and spaces in indentation",
+        "offset": 1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "        pass\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "tabs",
+      "mode": "exec",
+      "source_b64": "aWYgVHJ1ZToKCXBhc3MKICAgICAgICBwYXNzCg==",
+      "stage": "scan"
+    },
+    {
+      "ast": {
+        "args": [
+          "unindent does not match any outer indentation level",
+          [
+            "/proc/self/cwd/diag.py",
+            3,
+            7,
+            "  pass\n",
+            3,
+            -1
+          ]
+        ],
+        "category": "IndentationError",
+        "end_lineno": 3,
+        "end_offset": -1,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 3,
+        "msg": "unindent does not match any outer indentation level",
+        "offset": 7,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "  pass\n"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "unindent does not match any outer indentation level",
+                [
+                  "<string>",
+                  3,
+                  7,
+                  "  pass\n",
+                  3,
+                  -1
+                ]
+              ],
+              "category": "IndentationError",
+              "end_lineno": 3,
+              "end_offset": -1,
+              "filename": "<string>",
+              "lineno": 3,
+              "msg": "unindent does not match any outer indentation level",
+              "offset": 7,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "  pass\n"
+            },
+            {
+              "args": [
+                "unindent does not match any outer indentation level",
+                [
+                  "<string>",
+                  3,
+                  7,
+                  "  pass\n",
+                  3,
+                  -1
+                ]
+              ],
+              "category": "IndentationError",
+              "end_lineno": 3,
+              "end_offset": -1,
+              "filename": "<string>",
+              "lineno": 3,
+              "msg": "unindent does not match any outer indentation level",
+              "offset": 7,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "  pass\n"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 3\n    pass\n        ^\nIndentationError: unindent does not match any outer indentation level\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 3\n    pass\n        ^\nIndentationError: unindent does not match any outer indentation level\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "unindent does not match any outer indentation level",
+          [
+            "/proc/self/cwd/diag.py",
+            3,
+            7,
+            "  pass\n",
+            3,
+            -1
+          ]
+        ],
+        "category": "IndentationError",
+        "end_lineno": 3,
+        "end_offset": -1,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 3,
+        "msg": "unindent does not match any outer indentation level",
+        "offset": 7,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "  pass\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "dedent",
+      "mode": "exec",
+      "source_b64": "aWYgVHJ1ZToKICAgIHBhc3MKICBwYXNzCg==",
+      "stage": "scan"
+    },
+    {
+      "ast": {
+        "args": [
+          "unexpected character after line continuation character",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            10,
+            "x = 1 + \\ \n",
+            1,
+            0
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 0,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "unexpected character after line continuation character",
+        "offset": 10,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = 1 + \\ \n"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "unexpected character after line continuation character",
+                [
+                  "<string>",
+                  1,
+                  10,
+                  "x = 1 + \\ \n",
+                  1,
+                  0
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 0,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "unexpected character after line continuation character",
+              "offset": 10,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = 1 + \\ \n"
+            },
+            {
+              "args": [
+                "unexpected character after line continuation character",
+                [
+                  "<string>",
+                  1,
+                  10,
+                  "x = 1 + \\ \n",
+                  1,
+                  0
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 0,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "unexpected character after line continuation character",
+              "offset": 10,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = 1 + \\ \n"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    x = 1 + \\ \n             ^\nSyntaxError: unexpected character after line continuation character\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    x = 1 + \\ \n             ^\nSyntaxError: unexpected character after line continuation character\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "unexpected character after line continuation character",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            10,
+            "x = 1 + \\ \n",
+            1,
+            0
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 0,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "unexpected character after line continuation character",
+        "offset": 10,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = 1 + \\ \n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "join-space",
+      "mode": "exec",
+      "source_b64": "eCA9IDEgKyBcIAoyCg==",
+      "stage": "scan"
+    },
+    {
+      "ast": {
+        "args": [
+          "unexpected character after line continuation character",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            10,
+            "x = 1 + \\# bad\n",
+            1,
+            0
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 0,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "unexpected character after line continuation character",
+        "offset": 10,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = 1 + \\# bad\n"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "unexpected character after line continuation character",
+                [
+                  "<string>",
+                  1,
+                  10,
+                  "x = 1 + \\# bad\n",
+                  1,
+                  0
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 0,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "unexpected character after line continuation character",
+              "offset": 10,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = 1 + \\# bad\n"
+            },
+            {
+              "args": [
+                "unexpected character after line continuation character",
+                [
+                  "<string>",
+                  1,
+                  10,
+                  "x = 1 + \\# bad\n",
+                  1,
+                  0
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 0,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "unexpected character after line continuation character",
+              "offset": 10,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = 1 + \\# bad\n"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    x = 1 + \\# bad\n             ^\nSyntaxError: unexpected character after line continuation character\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    x = 1 + \\# bad\n             ^\nSyntaxError: unexpected character after line continuation character\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "unexpected character after line continuation character",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            10,
+            "x = 1 + \\# bad\n",
+            1,
+            0
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 0,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "unexpected character after line continuation character",
+        "offset": 10,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = 1 + \\# bad\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "join-comment",
+      "mode": "exec",
+      "source_b64": "eCA9IDEgKyBcIyBiYWQKMgo=",
+      "stage": "scan"
+    },
+    {
+      "ast": {
+        "args": [
+          "unexpected EOF while parsing",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            6,
+            "x = \\\n",
+            1,
+            -1
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": -1,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "unexpected EOF while parsing",
+        "offset": 6,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = \\\n"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "unexpected EOF while parsing",
+                [
+                  "<string>",
+                  1,
+                  6,
+                  "x = \\\n",
+                  1,
+                  -1
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": -1,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "unexpected EOF while parsing",
+              "offset": 6,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = \\\n"
+            },
+            {
+              "args": [
+                "unexpected EOF while parsing",
+                [
+                  "<string>",
+                  1,
+                  6,
+                  "x = \\\n",
+                  1,
+                  -1
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": -1,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "unexpected EOF while parsing",
+              "offset": 6,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = \\\n"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    x = \\\n         ^\nSyntaxError: unexpected EOF while parsing\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    x = \\\n         ^\nSyntaxError: unexpected EOF while parsing\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "unexpected EOF while parsing",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            6,
+            "x = \\\n",
+            1,
+            -1
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": -1,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "unexpected EOF while parsing",
+        "offset": 6,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = \\\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "join-eof",
+      "mode": "exec",
+      "source_b64": "eCA9IFw=",
+      "stage": "scan"
+    },
+    {
+      "ast": {
+        "args": [
+          "unexpected character after line continuation character",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            10,
+            "\u00e9 = 1 + \\x\n",
+            1,
+            0
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 0,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "unexpected character after line continuation character",
+        "offset": 10,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "\u00e9 = 1 + \\x\n"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "unexpected character after line continuation character",
+                [
+                  "<string>",
+                  1,
+                  10,
+                  "\u00e9 = 1 + \\x\n",
+                  1,
+                  0
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 0,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "unexpected character after line continuation character",
+              "offset": 10,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "\u00e9 = 1 + \\x\n"
+            },
+            {
+              "args": [
+                "unexpected character after line continuation character",
+                [
+                  "<string>",
+                  1,
+                  10,
+                  "\u00e9 = 1 + \\x\n",
+                  1,
+                  0
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 0,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "unexpected character after line continuation character",
+              "offset": 10,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "\u00e9 = 1 + \\x\n"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    \u00e9 = 1 + \\x\n             ^\nSyntaxError: unexpected character after line continuation character\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    \u00e9 = 1 + \\x\n             ^\nSyntaxError: unexpected character after line continuation character\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "unexpected character after line continuation character",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            10,
+            "\u00e9 = 1 + \\x\n",
+            1,
+            0
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 0,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "unexpected character after line continuation character",
+        "offset": 10,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "\u00e9 = 1 + \\x\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "join-crlf",
+      "mode": "exec",
+      "source_b64": "w6kgPSAxICsgXHgNCjINCg==",
+      "stage": "scan"
+    },
+    {
+      "ast": {
+        "args": [
+          "leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            7,
+            "print(01)",
+            1,
+            8
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 8,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers",
+        "offset": 7,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "print(01)"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers",
+                [
+                  "<string>",
+                  1,
+                  7,
+                  "print(01)",
+                  1,
+                  8
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 8,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers",
+              "offset": 7,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "print(01)"
+            },
+            {
+              "args": [
+                "leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers",
+                [
+                  "<string>",
+                  1,
+                  7,
+                  "print(01)",
+                  1,
+                  8
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 8,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers",
+              "offset": 7,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "print(01)"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    print(01)\n          ^\nSyntaxError: leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    print(01)\n          ^\nSyntaxError: leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            7,
+            "print(01)",
+            1,
+            8
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 8,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers",
+        "offset": 7,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "print(01)"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "leading-zero",
+      "mode": "exec",
+      "source_b64": "cHJpbnQoMDEp",
+      "stage": "scan"
+    },
+    {
+      "ast": {
+        "args": [
+          "invalid decimal literal",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            6,
+            "x = 1__2",
+            1,
+            6
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 6,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "invalid decimal literal",
+        "offset": 6,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = 1__2"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "invalid decimal literal",
+                [
+                  "<string>",
+                  1,
+                  6,
+                  "x = 1__2",
+                  1,
+                  6
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 6,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "invalid decimal literal",
+              "offset": 6,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = 1__2"
+            },
+            {
+              "args": [
+                "invalid decimal literal",
+                [
+                  "<string>",
+                  1,
+                  6,
+                  "x = 1__2",
+                  1,
+                  6
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 6,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "invalid decimal literal",
+              "offset": 6,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = 1__2"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    x = 1__2\n         ^\nSyntaxError: invalid decimal literal\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    x = 1__2\n         ^\nSyntaxError: invalid decimal literal\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "invalid decimal literal",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            6,
+            "x = 1__2",
+            1,
+            6
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 6,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "invalid decimal literal",
+        "offset": 6,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = 1__2"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "numeric-gap",
+      "mode": "exec",
+      "source_b64": "eCA9IDFfXzIK",
+      "stage": "scan"
+    },
+    {
+      "ast": {
+        "args": [
+          "unterminated triple-quoted string literal (detected at line 2)",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            5,
+            "x = '''a",
+            1,
+            5
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 5,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "unterminated triple-quoted string literal (detected at line 2)",
+        "offset": 5,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = '''a"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "unterminated triple-quoted string literal (detected at line 2)",
+                [
+                  "<string>",
+                  1,
+                  5,
+                  "x = '''a",
+                  1,
+                  5
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 5,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "unterminated triple-quoted string literal (detected at line 2)",
+              "offset": 5,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = '''a"
+            },
+            {
+              "args": [
+                "unterminated triple-quoted string literal (detected at line 3)",
+                [
+                  "<string>",
+                  1,
+                  5,
+                  "x = '''a",
+                  1,
+                  5
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 5,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "unterminated triple-quoted string literal (detected at line 3)",
+              "offset": 5,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = '''a"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    x = '''a\n        ^\nSyntaxError: unterminated triple-quoted string literal (detected at line 3)\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    x = '''a\n        ^\nSyntaxError: unterminated triple-quoted string literal (detected at line 2)\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "unterminated triple-quoted string literal (detected at line 2)",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            5,
+            "x = '''a",
+            1,
+            5
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 5,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "unterminated triple-quoted string literal (detected at line 2)",
+        "offset": 5,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = '''a"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "unterminated",
+      "mode": "exec",
+      "source_b64": "eCA9ICcnJ2EKYgo=",
+      "stage": "scan"
+    },
+    {
+      "ast": {
+        "args": [
+          "closing parenthesis ']' does not match opening parenthesis '('",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            7,
+            "x = (1]",
+            1,
+            7
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 7,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "closing parenthesis ']' does not match opening parenthesis '('",
+        "offset": 7,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = (1]"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "closing parenthesis ']' does not match opening parenthesis '('",
+                [
+                  "<string>",
+                  1,
+                  7,
+                  "x = (1]",
+                  1,
+                  7
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 7,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "closing parenthesis ']' does not match opening parenthesis '('",
+              "offset": 7,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = (1]"
+            },
+            {
+              "args": [
+                "closing parenthesis ']' does not match opening parenthesis '('",
+                [
+                  "<string>",
+                  1,
+                  7,
+                  "x = (1]",
+                  1,
+                  7
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 7,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "closing parenthesis ']' does not match opening parenthesis '('",
+              "offset": 7,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = (1]"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    x = (1]\n          ^\nSyntaxError: closing parenthesis ']' does not match opening parenthesis '('\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    x = (1]\n          ^\nSyntaxError: closing parenthesis ']' does not match opening parenthesis '('\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "closing parenthesis ']' does not match opening parenthesis '('",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            7,
+            "x = (1]",
+            1,
+            7
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 7,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "closing parenthesis ']' does not match opening parenthesis '('",
+        "offset": 7,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = (1]"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "closer",
+      "mode": "exec",
+      "source_b64": "eCA9ICgxXQo=",
+      "stage": "scan"
+    },
+    {
+      "ast": {
+        "args": [
+          "'[' was never closed",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            5,
+            "x = [1,",
+            1,
+            0
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 0,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "'[' was never closed",
+        "offset": 5,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = [1,"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "'[' was never closed",
+                [
+                  "<string>",
+                  1,
+                  5,
+                  "x = [1,",
+                  1,
+                  0
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 0,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "'[' was never closed",
+              "offset": 5,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = [1,"
+            },
+            {
+              "args": [
+                "'[' was never closed",
+                [
+                  "<string>",
+                  1,
+                  5,
+                  "x = [1,",
+                  1,
+                  0
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 0,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "'[' was never closed",
+              "offset": 5,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = [1,"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    x = [1,\n        ^\nSyntaxError: '[' was never closed\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    x = [1,\n        ^\nSyntaxError: '[' was never closed\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "'[' was never closed",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            5,
+            "x = [1,",
+            1,
+            0
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 0,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "'[' was never closed",
+        "offset": 5,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = [1,"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "open-list",
+      "mode": "exec",
+      "source_b64": "eCA9IFsxLAogIDIK",
+      "stage": "scan"
+    },
+    {
+      "ast": {
+        "args": [
+          "invalid non-printable character U+00A0",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            6,
+            "x = 1\u00a0+ 2",
+            1,
+            6
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 6,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "invalid non-printable character U+00A0",
+        "offset": 6,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = 1\u00a0+ 2"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "invalid non-printable character U+00A0",
+                [
+                  "<string>",
+                  1,
+                  6,
+                  "x = 1\u00a0+ 2",
+                  1,
+                  6
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 6,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "invalid non-printable character U+00A0",
+              "offset": 6,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = 1\u00a0+ 2"
+            },
+            {
+              "args": [
+                "invalid non-printable character U+00A0",
+                [
+                  "<string>",
+                  1,
+                  6,
+                  "x = 1\u00a0+ 2",
+                  1,
+                  6
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 6,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "invalid non-printable character U+00A0",
+              "offset": 6,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = 1\u00a0+ 2"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    x = 1\u00a0+ 2\n         ^\nSyntaxError: invalid non-printable character U+00A0\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    x = 1\u00a0+ 2\n         ^\nSyntaxError: invalid non-printable character U+00A0\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "invalid non-printable character U+00A0",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            6,
+            "x = 1\u00a0+ 2",
+            1,
+            6
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 6,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "invalid non-printable character U+00A0",
+        "offset": 6,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = 1\u00a0+ 2"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "invalid-char",
+      "mode": "exec",
+      "source_b64": "eCA9IDHCoCsgMgo=",
+      "stage": "scan"
+    },
+    {
+      "ast": {
+        "args": [
+          "expected an indented block after 'if' statement on line 1",
+          [
+            "/proc/self/cwd/diag.py",
+            2,
+            1,
+            "pass\n",
+            2,
+            5
+          ]
+        ],
+        "category": "IndentationError",
+        "end_lineno": 2,
+        "end_offset": 5,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 2,
+        "msg": "expected an indented block after 'if' statement on line 1",
+        "offset": 1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "pass\n"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "expected an indented block after 'if' statement on line 1",
+                [
+                  "<string>",
+                  2,
+                  1,
+                  "pass\n",
+                  2,
+                  5
+                ]
+              ],
+              "category": "IndentationError",
+              "end_lineno": 2,
+              "end_offset": 5,
+              "filename": "<string>",
+              "lineno": 2,
+              "msg": "expected an indented block after 'if' statement on line 1",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "pass\n"
+            },
+            {
+              "args": [
+                "expected an indented block after 'if' statement on line 1",
+                [
+                  "<string>",
+                  2,
+                  1,
+                  "pass\n",
+                  2,
+                  5
+                ]
+              ],
+              "category": "IndentationError",
+              "end_lineno": 2,
+              "end_offset": 5,
+              "filename": "<string>",
+              "lineno": 2,
+              "msg": "expected an indented block after 'if' statement on line 1",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "pass\n"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 2\n    pass\n    ^^^^\nIndentationError: expected an indented block after 'if' statement on line 1\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 2\n    pass\n    ^^^^\nIndentationError: expected an indented block after 'if' statement on line 1\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "expected an indented block after 'if' statement on line 1",
+          [
+            "/proc/self/cwd/diag.py",
+            2,
+            1,
+            "pass\n",
+            2,
+            5
+          ]
+        ],
+        "category": "IndentationError",
+        "end_lineno": 2,
+        "end_offset": 5,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 2,
+        "msg": "expected an indented block after 'if' statement on line 1",
+        "offset": 1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "pass\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "missing-suite",
+      "mode": "exec",
+      "source_b64": "aWYgVHJ1ZToKcGFzcwo=",
+      "stage": "parse"
+    },
+    {
+      "ast": {
+        "args": [
+          "expected ':'",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            5,
+            "if x\n",
+            1,
+            6
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 6,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "expected ':'",
+        "offset": 5,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "if x\n"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "expected ':'",
+                [
+                  "<string>",
+                  1,
+                  5,
+                  "if x\n",
+                  1,
+                  6
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 6,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "expected ':'",
+              "offset": 5,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "if x\n"
+            },
+            {
+              "args": [
+                "expected ':'",
+                [
+                  "<string>",
+                  1,
+                  5,
+                  "if x\n",
+                  1,
+                  6
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 6,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "expected ':'",
+              "offset": 5,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "if x\n"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    if x\n        ^\nSyntaxError: expected ':'\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    if x\n        ^\nSyntaxError: expected ':'\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "expected ':'",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            5,
+            "if x\n",
+            1,
+            6
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 6,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "expected ':'",
+        "offset": 5,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "if x\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "missing-colon",
+      "mode": "exec",
+      "source_b64": "aWYgeAogICAgcGFzcwo=",
+      "stage": "parse"
+    },
+    {
+      "ast": {
+        "args": [
+          "named arguments must follow bare *",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            7,
+            "def f(*): pass\n",
+            1,
+            8
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 8,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "named arguments must follow bare *",
+        "offset": 7,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "def f(*): pass\n"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "named arguments must follow bare *",
+                [
+                  "<string>",
+                  1,
+                  7,
+                  "def f(*): pass\n",
+                  1,
+                  8
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 8,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "named arguments must follow bare *",
+              "offset": 7,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "def f(*): pass\n"
+            },
+            {
+              "args": [
+                "named arguments must follow bare *",
+                [
+                  "<string>",
+                  1,
+                  7,
+                  "def f(*): pass\n",
+                  1,
+                  8
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 8,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "named arguments must follow bare *",
+              "offset": 7,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "def f(*): pass\n"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    def f(*): pass\n          ^\nSyntaxError: named arguments must follow bare *\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    def f(*): pass\n          ^\nSyntaxError: named arguments must follow bare *\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "named arguments must follow bare *",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            7,
+            "def f(*): pass\n",
+            1,
+            8
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 8,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "named arguments must follow bare *",
+        "offset": 7,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "def f(*): pass\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "bare-star",
+      "mode": "exec",
+      "source_b64": "ZGVmIGYoKik6IHBhc3MK",
+      "stage": "parse"
+    },
+    {
+      "ast": {
+        "args": [
+          "cannot assign to expression here. Maybe you meant '==' instead of '='?",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            1,
+            "a + b = 3\n",
+            1,
+            6
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 6,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "cannot assign to expression here. Maybe you meant '==' instead of '='?",
+        "offset": 1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "a + b = 3\n"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "cannot assign to expression here. Maybe you meant '==' instead of '='?",
+                [
+                  "<string>",
+                  1,
+                  1,
+                  "a + b = 3\n",
+                  1,
+                  6
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 6,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "cannot assign to expression here. Maybe you meant '==' instead of '='?",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "a + b = 3\n"
+            },
+            {
+              "args": [
+                "cannot assign to expression here. Maybe you meant '==' instead of '='?",
+                [
+                  "<string>",
+                  1,
+                  1,
+                  "a + b = 3\n",
+                  1,
+                  6
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 6,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "cannot assign to expression here. Maybe you meant '==' instead of '='?",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "a + b = 3\n"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    a + b = 3\n    ^^^^^\nSyntaxError: cannot assign to expression here. Maybe you meant '==' instead of '='?\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    a + b = 3\n    ^^^^^\nSyntaxError: cannot assign to expression here. Maybe you meant '==' instead of '='?\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "cannot assign to expression here. Maybe you meant '==' instead of '='?",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            1,
+            "a + b = 3\n",
+            1,
+            6
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 6,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "cannot assign to expression here. Maybe you meant '==' instead of '='?",
+        "offset": 1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "a + b = 3\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "assignment",
+      "mode": "exec",
+      "source_b64": "YSArIGIgPSAzCg==",
+      "stage": "parse"
+    },
+    {
+      "ast": {
+        "args": [
+          "invalid syntax",
+          [
+            "/proc/self/cwd/diag.py",
+            2,
+            9,
+            "\u00e9 = \ud801\udc00 + * 1\n",
+            2,
+            10
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 2,
+        "end_offset": 10,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 2,
+        "msg": "invalid syntax",
+        "offset": 9,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "\u00e9 = \ud801\udc00 + * 1\n"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "invalid syntax",
+                [
+                  "<string>",
+                  2,
+                  9,
+                  "\u00e9 = \ud801\udc00 + * 1\n",
+                  2,
+                  10
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 2,
+              "end_offset": 10,
+              "filename": "<string>",
+              "lineno": 2,
+              "msg": "invalid syntax",
+              "offset": 9,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "\u00e9 = \ud801\udc00 + * 1\n"
+            },
+            {
+              "args": [
+                "invalid syntax",
+                [
+                  "<string>",
+                  2,
+                  9,
+                  "\u00e9 = \ud801\udc00 + * 1\n",
+                  2,
+                  10
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 2,
+              "end_offset": 10,
+              "filename": "<string>",
+              "lineno": 2,
+              "msg": "invalid syntax",
+              "offset": 9,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "\u00e9 = \ud801\udc00 + * 1\n"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 2\n    \u00e9 = \ud801\udc00 + * 1\n            ^\nSyntaxError: invalid syntax\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 2\n    \u00e9 = \ud801\udc00 + * 1\n            ^\nSyntaxError: invalid syntax\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "invalid syntax",
+          [
+            "/proc/self/cwd/diag.py",
+            2,
+            9,
+            "\u00e9 = \ud801\udc00 + * 1\n",
+            2,
+            10
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 2,
+        "end_offset": 10,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 2,
+        "msg": "invalid syntax",
+        "offset": 9,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "\u00e9 = \ud801\udc00 + * 1\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "unicode-crlf",
+      "mode": "exec",
+      "source_b64": "8JCQgCA9ICfDqScNCsOpID0g8JCQgCArICogMQ0K",
+      "stage": "parse"
+    },
+    {
+      "ast": {
+        "args": [
+          "invalid syntax. Perhaps you forgot a comma?",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            8,
+            "xs = [(1 +",
+            2,
+            11
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 2,
+        "end_offset": 11,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "invalid syntax. Perhaps you forgot a comma?",
+        "offset": 8,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "xs = [(1 +"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "invalid syntax. Perhaps you forgot a comma?",
+                [
+                  "<string>",
+                  1,
+                  8,
+                  "xs = [(1 +",
+                  2,
+                  11
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 2,
+              "end_offset": 11,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "invalid syntax. Perhaps you forgot a comma?",
+              "offset": 8,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "xs = [(1 +"
+            },
+            {
+              "args": [
+                "invalid syntax. Perhaps you forgot a comma?",
+                [
+                  "<string>",
+                  1,
+                  8,
+                  "xs = [(1 +",
+                  2,
+                  11
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 2,
+              "end_offset": 11,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "invalid syntax. Perhaps you forgot a comma?",
+              "offset": 8,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "xs = [(1 +"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    xs = [(1 +\n           ^^\nSyntaxError: invalid syntax. Perhaps you forgot a comma?\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    xs = [(1 +\n           ^^^\nSyntaxError: invalid syntax. Perhaps you forgot a comma?\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "invalid syntax. Perhaps you forgot a comma?",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            8,
+            "xs = [(1 +",
+            2,
+            11
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 2,
+        "end_offset": 11,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "invalid syntax. Perhaps you forgot a comma?",
+        "offset": 8,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "xs = [(1 +"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "missing-comma",
+      "mode": "exec",
+      "source_b64": "eHMgPSBbKDEgKwogICAgICAgMikgM10K",
+      "stage": "parse"
+    },
+    {
+      "ast": {
+        "args": [
+          "invalid syntax",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            8,
+            "x = * +\n",
+            1,
+            9
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 9,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "invalid syntax",
+        "offset": 8,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = * +\n"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "invalid syntax",
+                [
+                  "<string>",
+                  1,
+                  8,
+                  "x = * +\n",
+                  1,
+                  9
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 9,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "invalid syntax",
+              "offset": 8,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = * +\n"
+            },
+            {
+              "args": [
+                "invalid syntax",
+                [
+                  "<string>",
+                  1,
+                  8,
+                  "x = * +\n",
+                  1,
+                  9
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 9,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "invalid syntax",
+              "offset": 8,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "x = * +\n"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    x = * +\n           ^\nSyntaxError: invalid syntax\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    x = * +\n           ^\nSyntaxError: invalid syntax\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "invalid syntax",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            8,
+            "x = * +\n",
+            1,
+            9
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 9,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "invalid syntax",
+        "offset": 8,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "x = * +\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "first-error",
+      "mode": "exec",
+      "source_b64": "eCA9ICogKwppZiA6Cg==",
+      "stage": "parse"
+    },
+    {
+      "ast": {
+        "args": [
+          "f-string: valid expression required before '}'",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            4,
+            "f'{}'\n",
+            1,
+            5
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 5,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "f-string: valid expression required before '}'",
+        "offset": 4,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "f'{}'\n"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "f-string: valid expression required before '}'",
+                [
+                  "<string>",
+                  1,
+                  4,
+                  "f'{}'\n",
+                  1,
+                  5
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 5,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "f-string: valid expression required before '}'",
+              "offset": 4,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "f'{}'\n"
+            },
+            {
+              "args": [
+                "f-string: valid expression required before '}'",
+                [
+                  "<string>",
+                  1,
+                  4,
+                  "f'{}'\n",
+                  1,
+                  5
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 5,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "f-string: valid expression required before '}'",
+              "offset": 4,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "f'{}'\n"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    f'{}'\n       ^\nSyntaxError: f-string: valid expression required before '}'\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    f'{}'\n       ^\nSyntaxError: f-string: valid expression required before '}'\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "f-string: valid expression required before '}'",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            4,
+            "f'{}'\n",
+            1,
+            5
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 5,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "f-string: valid expression required before '}'",
+        "offset": 4,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "f'{}'\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "empty-field",
+      "mode": "exec",
+      "source_b64": "Zid7fScK",
+      "stage": "parse"
+    },
+    {
+      "ast": {
+        "args": [
+          "f-string: invalid conversion character 'q': expected 's', 'r', or 'a'",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            6,
+            "f'{x!q}'\n",
+            1,
+            7
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 7,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "f-string: invalid conversion character 'q': expected 's', 'r', or 'a'",
+        "offset": 6,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "f'{x!q}'\n"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "f-string: invalid conversion character 'q': expected 's', 'r', or 'a'",
+                [
+                  "<string>",
+                  1,
+                  6,
+                  "f'{x!q}'\n",
+                  1,
+                  7
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 7,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "f-string: invalid conversion character 'q': expected 's', 'r', or 'a'",
+              "offset": 6,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "f'{x!q}'\n"
+            },
+            {
+              "args": [
+                "f-string: invalid conversion character 'q': expected 's', 'r', or 'a'",
+                [
+                  "<string>",
+                  1,
+                  6,
+                  "f'{x!q}'\n",
+                  1,
+                  7
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 7,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "f-string: invalid conversion character 'q': expected 's', 'r', or 'a'",
+              "offset": 6,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": "f'{x!q}'\n"
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\n    f'{x!q}'\n         ^\nSyntaxError: f-string: invalid conversion character 'q': expected 's', 'r', or 'a'\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    f'{x!q}'\n         ^\nSyntaxError: f-string: invalid conversion character 'q': expected 's', 'r', or 'a'\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "f-string: invalid conversion character 'q': expected 's', 'r', or 'a'",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            6,
+            "f'{x!q}'\n",
+            1,
+            7
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 7,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "f-string: invalid conversion character 'q': expected 's', 'r', or 'a'",
+        "offset": 6,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "f'{x!q}'\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "bad-conversion",
+      "mode": "exec",
+      "source_b64": "Zid7eCFxfScK",
+      "stage": "parse"
+    },
+    {
+      "ast": {
+        "args": [
+          "invalid syntax",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            3,
+            "1 2",
+            1,
+            4
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 4,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "invalid syntax",
+        "offset": 3,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "1 2"
+      },
+      "cli": {
+        "skip": "not exec"
+      },
+      "compile": {
+        "args": [
+          "invalid syntax",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            3,
+            "1 2",
+            1,
+            4
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 4,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "invalid syntax",
+        "offset": 3,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "1 2"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "eval-trailing",
+      "mode": "eval",
+      "source_b64": "MSAy",
+      "stage": "parse"
+    },
+    {
+      "ast": {
+        "args": [
+          "multiple statements found while compiling a single statement",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            5,
+            "pass\n",
+            1,
+            6
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 6,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "multiple statements found while compiling a single statement",
+        "offset": 5,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "pass\n"
+      },
+      "cli": {
+        "skip": "not exec"
+      },
+      "compile": {
+        "args": [
+          "multiple statements found while compiling a single statement",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            5,
+            "pass\n",
+            1,
+            6
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 6,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "multiple statements found while compiling a single statement",
+        "offset": 5,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": "pass\n"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "single-many",
+      "mode": "single",
+      "source_b64": "cGFzcwpwYXNzCg==",
+      "stage": "parse"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "no binding for nonlocal 'x' found"
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 2,
+              "end_offset": 15,
+              "filename": "<string>",
+              "lineno": 2,
+              "msg": "no binding for nonlocal 'x' found",
+              "offset": 5,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "no binding for nonlocal 'x' found"
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 2,
+              "end_offset": 15,
+              "filename": "<string>",
+              "lineno": 2,
+              "msg": "no binding for nonlocal 'x' found",
+              "offset": 5,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 2\nSyntaxError: no binding for nonlocal 'x' found\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 2\n    nonlocal x\n    ^^^^^^^^^^\nSyntaxError: no binding for nonlocal 'x' found\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "no binding for nonlocal 'x' found"
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 2,
+        "end_offset": 15,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 2,
+        "msg": "no binding for nonlocal 'x' found",
+        "offset": 5,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "missing-binding",
+      "mode": "exec",
+      "source_b64": "ZGVmIGYoKToKICAgIG5vbmxvY2FsIHgK",
+      "stage": "scope"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "nonlocal declaration not allowed at module level"
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 11,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "nonlocal declaration not allowed at module level",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "nonlocal declaration not allowed at module level"
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 11,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "nonlocal declaration not allowed at module level",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\nSyntaxError: nonlocal declaration not allowed at module level\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    nonlocal x\n    ^^^^^^^^^^\nSyntaxError: nonlocal declaration not allowed at module level\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "nonlocal declaration not allowed at module level"
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 11,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "nonlocal declaration not allowed at module level",
+        "offset": 1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "module-nonlocal",
+      "mode": "exec",
+      "source_b64": "bm9ubG9jYWwgeAo=",
+      "stage": "scope"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "duplicate argument 'x' in function definition"
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 11,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "duplicate argument 'x' in function definition",
+              "offset": 10,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "duplicate argument 'x' in function definition"
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 11,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "duplicate argument 'x' in function definition",
+              "offset": 10,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\nSyntaxError: duplicate argument 'x' in function definition\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    def f(x, x): pass\n             ^\nSyntaxError: duplicate argument 'x' in function definition\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "duplicate argument 'x' in function definition"
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 11,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "duplicate argument 'x' in function definition",
+        "offset": 10,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "duplicate-arg",
+      "mode": "exec",
+      "source_b64": "ZGVmIGYoeCwgeCk6IHBhc3MK",
+      "stage": "scope"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "duplicate argument '\u00e9' in function definition"
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 19,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "duplicate argument '\u00e9' in function definition",
+              "offset": 17,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "duplicate argument '\u00e9' in function definition"
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 19,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "duplicate argument '\u00e9' in function definition",
+              "offset": 17,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\nSyntaxError: duplicate argument '\u00e9' in function definition\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    def f(\u00e9, /, *, \u00e9): pass\n                    ^^\nSyntaxError: duplicate argument '\u00e9' in function definition\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "duplicate argument '\u00e9' in function definition"
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 19,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "duplicate argument '\u00e9' in function definition",
+        "offset": 17,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "duplicate-kwonly",
+      "mode": "exec",
+      "source_b64": "ZGVmIGYow6ksIC8sICosIMOpKTogcGFzcwo=",
+      "stage": "scope"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "name 'x' is used prior to global declaration"
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 3,
+              "end_offset": 13,
+              "filename": "<string>",
+              "lineno": 3,
+              "msg": "name 'x' is used prior to global declaration",
+              "offset": 5,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "name 'x' is used prior to global declaration"
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 3,
+              "end_offset": 13,
+              "filename": "<string>",
+              "lineno": 3,
+              "msg": "name 'x' is used prior to global declaration",
+              "offset": 5,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 3\nSyntaxError: name 'x' is used prior to global declaration\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 3\n    global x\n    ^^^^^^^^\nSyntaxError: name 'x' is used prior to global declaration\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "name 'x' is used prior to global declaration"
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 3,
+        "end_offset": 13,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 3,
+        "msg": "name 'x' is used prior to global declaration",
+        "offset": 5,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "global-after-use",
+      "mode": "exec",
+      "source_b64": "ZGVmIGYoKToKICAgIHgKICAgIGdsb2JhbCB4Cg==",
+      "stage": "scope"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "assignment expression cannot rebind comprehension iteration variable 'x'"
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 4,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "assignment expression cannot rebind comprehension iteration variable 'x'",
+              "offset": 3,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "assignment expression cannot rebind comprehension iteration variable 'x'"
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 4,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "assignment expression cannot rebind comprehension iteration variable 'x'",
+              "offset": 3,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\nSyntaxError: assignment expression cannot rebind comprehension iteration variable 'x'\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    [(x := 0) for x in xs]\n      ^\nSyntaxError: assignment expression cannot rebind comprehension iteration variable 'x'\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "assignment expression cannot rebind comprehension iteration variable 'x'"
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 4,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "assignment expression cannot rebind comprehension iteration variable 'x'",
+        "offset": 3,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "walrus-rebind",
+      "mode": "exec",
+      "source_b64": "Wyh4IDo9IDApIGZvciB4IGluIHhzXQo=",
+      "stage": "scope"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "'return' outside function",
+                [
+                  "<string>",
+                  1,
+                  1,
+                  null,
+                  1,
+                  9
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 9,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "'return' outside function",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "'return' outside function",
+                [
+                  "<string>",
+                  1,
+                  1,
+                  null,
+                  1,
+                  9
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 9,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "'return' outside function",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\nSyntaxError: 'return' outside function\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    return 1\n    ^^^^^^^^\nSyntaxError: 'return' outside function\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "'return' outside function",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            1,
+            null,
+            1,
+            9
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 9,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "'return' outside function",
+        "offset": 1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "return",
+      "mode": "exec",
+      "source_b64": "cmV0dXJuIDE=",
+      "stage": "compile"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "'break' outside loop",
+                [
+                  "<string>",
+                  1,
+                  1,
+                  null,
+                  1,
+                  6
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 6,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "'break' outside loop",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "'break' outside loop",
+                [
+                  "<string>",
+                  1,
+                  1,
+                  null,
+                  1,
+                  6
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 6,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "'break' outside loop",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\nSyntaxError: 'break' outside loop\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    break\n    ^^^^^\nSyntaxError: 'break' outside loop\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "'break' outside loop",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            1,
+            null,
+            1,
+            6
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 6,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "'break' outside loop",
+        "offset": 1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "break",
+      "mode": "exec",
+      "source_b64": "YnJlYWs=",
+      "stage": "compile"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "'continue' not properly in loop",
+                [
+                  "<string>",
+                  1,
+                  1,
+                  null,
+                  1,
+                  9
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 9,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "'continue' not properly in loop",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "'continue' not properly in loop",
+                [
+                  "<string>",
+                  1,
+                  1,
+                  null,
+                  1,
+                  9
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 9,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "'continue' not properly in loop",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\nSyntaxError: 'continue' not properly in loop\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    continue\n    ^^^^^^^^\nSyntaxError: 'continue' not properly in loop\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "'continue' not properly in loop",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            1,
+            null,
+            1,
+            9
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 9,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "'continue' not properly in loop",
+        "offset": 1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "continue",
+      "mode": "exec",
+      "source_b64": "Y29udGludWUK",
+      "stage": "compile"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "'yield' outside function",
+                [
+                  "<string>",
+                  1,
+                  1,
+                  null,
+                  1,
+                  8
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 8,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "'yield' outside function",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "'yield' outside function",
+                [
+                  "<string>",
+                  1,
+                  1,
+                  null,
+                  1,
+                  8
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 8,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "'yield' outside function",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\nSyntaxError: 'yield' outside function\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    yield 1\n    ^^^^^^^\nSyntaxError: 'yield' outside function\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "'yield' outside function",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            1,
+            null,
+            1,
+            8
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 8,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "'yield' outside function",
+        "offset": 1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "yield",
+      "mode": "exec",
+      "source_b64": "eWllbGQgMQo=",
+      "stage": "compile"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "skip": "not exec"
+      },
+      "compile": {
+        "args": [
+          "'await' outside function",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            1,
+            null,
+            1,
+            10
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 10,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "'await' outside function",
+        "offset": 1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "await",
+      "mode": "eval",
+      "source_b64": "YXdhaXQgZigp",
+      "stage": "compile"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "skip": "not exec"
+      },
+      "compile": {
+        "args": [
+          "'return' outside function",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            1,
+            null,
+            1,
+            9
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 9,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "'return' outside function",
+        "offset": 1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "single-return",
+      "mode": "single",
+      "source_b64": "cmV0dXJuIDEK",
+      "stage": "compile"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "'return' with value in async generator",
+                [
+                  "<string>",
+                  3,
+                  5,
+                  null,
+                  3,
+                  13
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 3,
+              "end_offset": 13,
+              "filename": "<string>",
+              "lineno": 3,
+              "msg": "'return' with value in async generator",
+              "offset": 5,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "'return' with value in async generator",
+                [
+                  "<string>",
+                  3,
+                  5,
+                  null,
+                  3,
+                  13
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 3,
+              "end_offset": 13,
+              "filename": "<string>",
+              "lineno": 3,
+              "msg": "'return' with value in async generator",
+              "offset": 5,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 3\nSyntaxError: 'return' with value in async generator\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 3\n    return 2\n    ^^^^^^^^\nSyntaxError: 'return' with value in async generator\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "'return' with value in async generator",
+          [
+            "/proc/self/cwd/diag.py",
+            3,
+            5,
+            null,
+            3,
+            13
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 3,
+        "end_offset": 13,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 3,
+        "msg": "'return' with value in async generator",
+        "offset": 5,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "async-return",
+      "mode": "exec",
+      "source_b64": "YXN5bmMgZGVmIGYoKToKICAgIHlpZWxkIDEKICAgIHJldHVybiAyCg==",
+      "stage": "compile"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "'break', 'continue' and 'return' cannot appear in an except* block",
+                [
+                  "<string>",
+                  3,
+                  16,
+                  null,
+                  3,
+                  22
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 3,
+              "end_offset": 22,
+              "filename": "<string>",
+              "lineno": 3,
+              "msg": "'break', 'continue' and 'return' cannot appear in an except* block",
+              "offset": 16,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "'break', 'continue' and 'return' cannot appear in an except* block",
+                [
+                  "<string>",
+                  3,
+                  16,
+                  null,
+                  3,
+                  22
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 3,
+              "end_offset": 22,
+              "filename": "<string>",
+              "lineno": 3,
+              "msg": "'break', 'continue' and 'return' cannot appear in an except* block",
+              "offset": 16,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 3\nSyntaxError: 'break', 'continue' and 'return' cannot appear in an except* block\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 3\n    except* E: return\n               ^^^^^^\nSyntaxError: 'break', 'continue' and 'return' cannot appear in an except* block\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "'break', 'continue' and 'return' cannot appear in an except* block",
+          [
+            "/proc/self/cwd/diag.py",
+            3,
+            16,
+            null,
+            3,
+            22
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 3,
+        "end_offset": 22,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 3,
+        "msg": "'break', 'continue' and 'return' cannot appear in an except* block",
+        "offset": 16,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "except-star",
+      "mode": "exec",
+      "source_b64": "ZGVmIGYoKToKICAgIHRyeTogcGFzcwogICAgZXhjZXB0KiBFOiByZXR1cm4K",
+      "stage": "compile"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "multiple assignments to name 'a' in pattern",
+                [
+                  "<string>",
+                  2,
+                  14,
+                  null,
+                  2,
+                  15
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 2,
+              "end_offset": 15,
+              "filename": "<string>",
+              "lineno": 2,
+              "msg": "multiple assignments to name 'a' in pattern",
+              "offset": 14,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "multiple assignments to name 'a' in pattern",
+                [
+                  "<string>",
+                  2,
+                  14,
+                  null,
+                  2,
+                  15
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 2,
+              "end_offset": 15,
+              "filename": "<string>",
+              "lineno": 2,
+              "msg": "multiple assignments to name 'a' in pattern",
+              "offset": 14,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 2\nSyntaxError: multiple assignments to name 'a' in pattern\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 2\n    case [a, a]: pass\n             ^\nSyntaxError: multiple assignments to name 'a' in pattern\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "multiple assignments to name 'a' in pattern",
+          [
+            "/proc/self/cwd/diag.py",
+            2,
+            14,
+            null,
+            2,
+            15
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 2,
+        "end_offset": 15,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 2,
+        "msg": "multiple assignments to name 'a' in pattern",
+        "offset": 14,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "pattern-capture",
+      "mode": "exec",
+      "source_b64": "bWF0Y2ggeDoKICAgIGNhc2UgW2EsIGFdOiBwYXNzCg==",
+      "stage": "compile"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "from __future__ imports must occur at the beginning of the file",
+                [
+                  "<string>",
+                  2,
+                  1,
+                  null,
+                  2,
+                  35
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 2,
+              "end_offset": 35,
+              "filename": "<string>",
+              "lineno": 2,
+              "msg": "from __future__ imports must occur at the beginning of the file",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "from __future__ imports must occur at the beginning of the file",
+                [
+                  "<string>",
+                  2,
+                  1,
+                  null,
+                  2,
+                  35
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 2,
+              "end_offset": 35,
+              "filename": "<string>",
+              "lineno": 2,
+              "msg": "from __future__ imports must occur at the beginning of the file",
+              "offset": 1,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 2\nSyntaxError: from __future__ imports must occur at the beginning of the file\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 2\n    from __future__ import annotations\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nSyntaxError: from __future__ imports must occur at the beginning of the file\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "from __future__ imports must occur at the beginning of the file",
+          [
+            "/proc/self/cwd/diag.py",
+            2,
+            1,
+            null,
+            2,
+            35
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 2,
+        "end_offset": 35,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 2,
+        "msg": "from __future__ imports must occur at the beginning of the file",
+        "offset": 1,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "late-future",
+      "mode": "exec",
+      "source_b64": "cGFzcwpmcm9tIF9fZnV0dXJlX18gaW1wb3J0IGFubm90YXRpb25zCg==",
+      "stage": "compile"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "keyword argument repeated: a",
+                [
+                  "<string>",
+                  1,
+                  8,
+                  null,
+                  1,
+                  11
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 11,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "keyword argument repeated: a",
+              "offset": 8,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "keyword argument repeated: a",
+                [
+                  "<string>",
+                  1,
+                  8,
+                  null,
+                  1,
+                  11
+                ]
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 11,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "keyword argument repeated: a",
+              "offset": 8,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\nSyntaxError: keyword argument repeated: a\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    f(a=1, a=2)\n           ^^^\nSyntaxError: keyword argument repeated: a\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "keyword argument repeated: a",
+          [
+            "/proc/self/cwd/diag.py",
+            1,
+            8,
+            null,
+            1,
+            11
+          ]
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 11,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "keyword argument repeated: a",
+        "offset": 8,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "duplicate-keyword",
+      "mode": "exec",
+      "source_b64": "ZihhPTEsIGE9MikK",
+      "stage": "compile"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "skip": "valid"
+      },
+      "compile": {
+        "status": "accepted"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "zero-ok",
+      "mode": "exec",
+      "source_b64": "cHJpbnQoMDAp",
+      "stage": "valid"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "skip": "valid"
+      },
+      "compile": {
+        "status": "accepted"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "join-ok",
+      "mode": "exec",
+      "source_b64": "eCA9IDEgKyBcCjIK",
+      "stage": "valid"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "skip": "valid"
+      },
+      "compile": {
+        "status": "accepted"
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "arg-ok",
+      "mode": "exec",
+      "source_b64": "ZGVmIGYoeCwgeSk6IHBhc3MK",
+      "stage": "valid"
+    },
+    {
+      "ast": {
+        "status": "accepted"
+      },
+      "cli": {
+        "command": {
+          "preflight": [
+            {
+              "args": [
+                "duplicate argument 'x' in function definition"
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 10,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "duplicate argument 'x' in function definition",
+              "offset": 9,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            },
+            {
+              "args": [
+                "duplicate argument 'x' in function definition"
+              ],
+              "category": "SyntaxError",
+              "end_lineno": 1,
+              "end_offset": 10,
+              "filename": "<string>",
+              "lineno": 1,
+              "msg": "duplicate argument 'x' in function definition",
+              "offset": 9,
+              "print_file_and_line": null,
+              "status": "rejected",
+              "text": null
+            }
+          ],
+          "status": 1,
+          "stderr": "  File \"<string>\", line 1\nSyntaxError: duplicate argument 'x' in function definition\n",
+          "stdout": ""
+        },
+        "file": {
+          "status": 1,
+          "stderr": "  File \"/proc/self/cwd/diag.py\", line 1\n    def f(x,x): pass\n            ^\nSyntaxError: duplicate argument 'x' in function definition\n",
+          "stdout": ""
+        }
+      },
+      "compile": {
+        "args": [
+          "duplicate argument 'x' in function definition"
+        ],
+        "category": "SyntaxError",
+        "end_lineno": 1,
+        "end_offset": 10,
+        "filename": "/proc/self/cwd/diag.py",
+        "lineno": 1,
+        "msg": "duplicate argument 'x' in function definition",
+        "offset": 9,
+        "print_file_and_line": null,
+        "status": "rejected",
+        "text": null
+      },
+      "filename": "/proc/self/cwd/diag.py",
+      "id": "arg-still-duplicate",
+      "mode": "exec",
+      "source_b64": "ZGVmIGYoeCx4KTogcGFzcwo=",
+      "stage": "scope"
+    }
+  ],
+  "cli_env": {
+    "LC_ALL": "C.UTF-8",
+    "TZ": "UTC"
+  },
+  "cli_options": [
+    "-I",
+    "-S",
+    "-B",
+    "-X",
+    "utf8"
+  ],
+  "dont_inherit": true,
+  "flags": 0,
+  "mutations": [
+    [
+      "zero-ok",
+      "leading-zero",
+      "01",
+      "00"
+    ],
+    [
+      "join-ok",
+      "join-space",
+      "\\ ",
+      "\\"
+    ],
+    [
+      "arg-ok",
+      "duplicate-arg",
+      ", x",
+      ", y"
+    ],
+    [
+      "arg-still-duplicate",
+      "duplicate-arg",
+      ", ",
+      ","
+    ]
+  ],
+  "optimize": 0,
+  "producer": "CPython 3.12.16",
+  "schema": "diag-v1",
+  "seed": 0
+}
