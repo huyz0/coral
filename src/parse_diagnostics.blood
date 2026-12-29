@@ -185,12 +185,16 @@ fn at_match_subject(p: Parser, i: u64) -> bool {
 }
 
 fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode,
-    move prior: Option<Diagnostic>) -> Option<Diagnostic> fails { SourceError } {
+    move prior: Option<Diagnostic>, compile: bool) -> Option<Diagnostic> fails { SourceError } {
     let stream = TokenStream { source: source_text(source.normalized)?, tokens: move tokens }
     let cursor = stream.cursor()
     let p = Parser { stream: move stream, cursor, scanner: Scanner { layout: new_layout() },
         arena: coral.ast.new_arena() }
-    if !((try grammar_root(mut p, mode, [])) is .Err(.Unsupported)) { return .None }
+    let parsed = try grammar_root(mut p, mode, [])
+    if parsed is .Ok(root) && compile {
+        return context_issue(p.arena, root, p.flags.annotations, file)
+    }
+    if !(parsed is .Err(.Unsupported)) { return .None }
     let i = p.cursor.index
     let t = p.stream.tokens[i]
     let misplaced = p.at_word("elif") || p.at_word("else") || p.at_word("except") || p.at_word("finally")

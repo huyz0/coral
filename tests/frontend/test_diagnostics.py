@@ -99,7 +99,21 @@ def check(stage, adapter, rows, counts, raw, label, stage_name, filename, parsed
     issue = json.loads(out, object_pairs_hook=oracle.unique)
     rows.append((raw, filename, out.strip(), mode))
     scoped = stage_name in ("decode", "scan", "parse")
-    if scoped:
+    if stage_name in ("scope", "compile"):
+        if parsed["status"] != "accepted" or compiled["status"] != "rejected":
+            raise ValueError((label, parsed, compiled))
+        if run(adapter, path, "syntax", filename, mode) != (0, b"null", b""):
+            raise ValueError((label, "context failure during AST request"))
+        expected = dict(stage=stage_name, **compiled)
+        compare(expected, issue, label + ".compile")
+        if counts[stage_name] == 0:
+            for key, wrong in (("stage", "parse"), ("args", []), ("text", "line"),
+                               ("end_offset", None), ("offset", issue["offset"]+1)):
+                negative(expected, issue, key, wrong)
+                counts["context_controls"] += 1
+        counts[stage_name] += 1
+        scoped = True
+    elif scoped:
         expected = dict(stage=stage_name, **parsed)
         compare(expected, issue, label + ".ast")
         if compiled is not None:
@@ -150,7 +164,12 @@ test "diagnostic fields {start}" {{
             let parsed = parse_input(compilation_source(raw)?, mode)?
             assert parsed.valid_context()
         }}
-        let issue = source_issue_mode(raw, file, mode)
+        let issue = input_issue(raw, file, mode, mode != .FuncType)
+        if issue is .Some(d) && d.contextual() {{
+            assert source_issue_mode(raw, file, mode).is_none()
+            let parsed = parse_input(compilation_source(raw)?, mode)?
+            assert !parsed.valid_context()
+        }}
         let report = if issue is .Some(d) {{ d.diagnostic_json() }} else {{ "null" }}
         assert report.len() == spec[i+2]-spec[i+1]
         for j in 0..report.len() {{ assert report.byte(j) == bytes[spec[i+1]+j] }}
@@ -464,6 +483,134 @@ def parser_check(stage, adapter, rows, cases=parser_cases):
     return counts
 
 
+def context_cases():
+    # Compilation after successful parsing, plus acceptance controls.
+    scope = [
+        "def f():\n return 1\n nonlocal y", "def f():\n global x\n def g(): nonlocal x",
+        "[i for i in a if (j:=i) for j in b]", "[i for i in a if (j:=i) for (j,k) in b]",
+        "[(j:=1) for i in a for j in b]", "[i for i in a if (i:=2) for j in b]",
+        "class C[T: await f()](Base): pass", "type X = await f()", "type T = (yield x)",
+        "def f[T](x: await f()): pass", "class C[T](await f()): pass", "def f[T,T](): pass",
+        "class C: type T = lambda: 0", "def f[T: (x:=1)](): pass", "type X=(y:=1)",
+        "[(yield x) for x in y]", "((yield from x) for x in y)", "{x:(yield x) for x in y}",
+        "nonlocal x, y", "def f():\n nonlocal a, b", "def f[T](): nonlocal T",
+        "class C:\n def f(self): nonlocal __x", "def f():\n x=1\n nonlocal x",
+        "def f():\n nonlocal x\n global x", "global a\nnonlocal a",
+        "x: int\nglobal x", "def f():\n global x\n x:T", "def f(x): nonlocal x",
+        "def f():\n a: y\n global y", "def f():\n x=1\n x\n global x",
+        "def f(): from m import *", "from __future__ import cheese",
+        "from __future__ import braces", "class C:\n def f(__x): global __x",
+        "class C:\n def f(self,_C__a,__a): pass", "def f(*a,a):pass",
+        "def f(a,/,*a): pass", "def f(x,*,y=0,**x): pass",
+        "def f(a,\n a: int): pass", "def f(a, a: list[\n int]): pass",
+        "def f():\n [x:=y for y in z]\n global x", "[x for x in (y:=z)]",
+        "class C: [(x:=y) for z in y]", "class C:\n def f(self): return [(__x:=0) for _C__x in y]",
+        "from __future__ import annotations\nx:(y:=1)",
+        "from __future__ import annotations\nx:(await f())",
+    ]
+    compiler = [
+        "async def f():\n return 1\n break\n yield 2", "async def f():\n return 1\n yield from x",
+        "async def f():\n break\n return 1\n yield 2", "async def f():\n return g(x=1,x=2)\n yield 2",
+        "async def f():\n try: pass\n except* E: return 2\n yield 1",
+        "def f():\n try: pass\n except* E: return f(x=1,x=2)",
+        "f(x=1,x=2),g(y=1,y=2)", "[f(x=1,x=2),g(y=1,y=2)]", "h(f(x=1,x=2),g(y=1,y=2))",
+        "match s:\n case [*_, *_]:pass", "match s:\n case C(x=1,x=2):pass",
+        "match s:\n case (a as b):pass\n case 0:pass", "def f():\n try:pass\n except* E:return 2*3",
+        "class C[T](Base, a=1,a=2): pass", "f(x=1,x=2)+g(y=1,y=2)", "[await x for x in y]",
+        "def f():\n try:pass\n except* E:return x", "def f():\n try:pass\n except* E:return (1+2)",
+        "return", "return (\n 1\n)", "if a:\n\treturn α", "class C: return 1",
+        "break", "continue", "while a: pass\nelse: break",
+        "yield from xs", "class C: yield x", "def f(): await x", "class C: await f()",
+        "async for x in xs: pass", "async with a: pass", "[x async for x in xs]",
+        "async def f(): yield from x", "async def f():\n return 2\n yield x",
+        "async def f():\n yield 1\n if p: return x", "try: pass\nexcept* E: break",
+        "try: pass\nexcept* E: continue", "try: pass\nexcept* E: return",
+        "def f():\n try: pass\n except* E: return 3", "try:pass\nexcept:pass\nexcept E:pass",
+        "def f(): from __future__ import annotations", "pass;from __future__ import annotations",
+        "match s:\n case [a,*a]:pass", "match s:\n case [a]|[b]: pass",
+        "match s:\n case a:pass\n case 1:pass", "match s:\n case _:pass\n case 1:pass",
+        "match s:\n case {'x': x, **x}: pass", "f(a=1, **d, a=2)", "class C(A, a=1, a=2): pass",
+    ]
+    valid = [
+        "class C[T: int](Base): pass", "type X = list[int]", "def f[T](x: T): pass",
+        "def f(): a: lambda: [x async for x in z]", "async def f(): a: lambda: [x async for x in z]",
+        "def f(): a: lambda: await x", "def f(): a: f(x=1,x=2)", "def f(): a: [x async for x in xs]",
+        "def f():\n def g(): nonlocal x\n x=1", "class C:\n def f(self): nonlocal __class__",
+        "def f(): global x; x = 1", "def f(a, /, *b, c, **d): return a",
+        "async def f():\n yield x\n return", "async def f(): return await g()",
+        "while p:\n try: pass\n except* E:\n  while x: break", "for i in xs: continue",
+        "from __future__ import annotations\nx:f(a=1,a=2)", "match s:\n case [a,b]: pass",
+        "match s:\n case x if y:pass\n case _:pass", "def f(): yield from xs",
+    ]
+    for name in ("π", "𐐀", "x"):
+        scope.extend((f"def f({name}, /, *, {name}): pass", f"def f():\n nonlocal {name}",
+                      f"def f({name}): global {name}", f"({name}:=0)\nglobal {name}",
+                      f"{name}=1\nglobal {name}", f"def f():\n {name}\n global {name}"))
+        compiler.extend((f"{name}=0; return {name}", f"match x:\n case [{name},{name}]: pass"))
+    for kind, bodies in (("scope", scope), ("compile", compiler), ("accepted", valid)):
+        for body in bodies:
+            for mode in ("exec", "single"):
+                if mode == "single" and "\n" in body and any(
+                        line and not line[0].isspace() and not line.startswith(("else:", "except"))
+                        for line in body.splitlines()[1:]):
+                    continue
+                for nl in ("\n", "\r\n"):
+                    yield kind, mode, (body.replace("\n", nl) + nl).encode()
+    for name in ("a", "β", "𐐀"):
+        for kind, expr in (("scope", f"lambda {name}, {name}: 1"),
+                           ("scope", f"[({name}:=1) for {name} in xs]"),
+                           ("compile", f"f({name}=1, {name}=2)"),
+                           ("compile", f"await {name}"), ("compile", f"(yield {name})"),
+                           ("accepted", f"[({name}:=1) for z in xs]")):
+            for mode in ("eval", "exec", "single"):
+                yield kind, mode, expr.encode()
+    for suffix, kind in (("return 1", "compile"), ("break", "compile"), ("nonlocal x", "scope"),
+                         ("def f(x,x): pass", "scope"), ("f(a=1,a=2)", "compile")):
+        for tail, stage in (("", kind), ("\nx =", "parse"), ("\n0o8", "scan"), ("\n)", "scan"),
+                            ("\nif q", "parse"), ("\ndef g(z,z): pass", "scope")):
+            yield stage, "exec", ("print(19)\n" + suffix + tail + "\n").encode()
+        yield "decode", "exec", b"# coding: utf-8\n" + suffix.encode() + b"\nx=\xff\n"
+
+
+def context_check(stage, adapter, rows):
+    from test_ast import compare as compare_ast, expand
+    counts = Counter()
+    name = "β-probe.py"
+    for i, (kind, mode, raw) in enumerate(dict.fromkeys(context_cases())):
+        label = f"context-{i}-{mode}"
+        def observe(flags):
+            return json.loads(json.dumps(REF["observe"](raw, name, mode, flags)))
+        parsed, compiled = observe(ast.PyCF_ONLY_AST), observe(0)
+        if (compiled["status"] == "accepted") != (kind == "accepted"):
+            raise ValueError((label, raw, compiled))
+        launches = REF["cli"](stage, raw, compiled) if mode == "exec" and kind != "accepted" else {}
+        check(stage, adapter, rows, counts, raw, label, kind, name, parsed, compiled, launches, mode)
+        path = stage / "diag.py"
+        if parsed["status"] != "accepted":
+            expected = (1, b"", b"blood failure: coral.SourceError\n") if kind == "decode" else FAILURE
+            result = run(adapter, path, "input", mode, "0")
+            if result != expected:
+                raise ValueError((label, raw, result))
+            continue
+        rc, out, err = run(adapter, path, "input", mode, "0")
+        if rc or err:
+            raise ValueError((label, raw, rc, err))
+        sample = json.loads(out, object_pairs_hook=oracle.unique)
+        tree = compile(raw, name, mode, ast.PyCF_ONLY_AST, dont_inherit=True)
+        compare_ast(label, oracle.tree(tree), expand(sample["tree"]))
+        if sample["valid_context"] != (kind == "accepted"):
+            raise ValueError((label, raw, sample["valid_context"]))
+        counts["trees"] += 1
+        if mode == "exec" and kind == "accepted":
+            for args in ((FILE,), ("-c", raw.decode())):
+                r = subprocess.run([ROOT / "build/coral", *args], cwd=stage, env=REF["ENV"],
+                                   stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+                if (r.returncode, r.stdout, r.stderr) != FAILURE:
+                    raise ValueError((label, args, r))
+                counts["unsupported"] += 1
+    return counts
+
+
 def alias_gap(stage, adapter, rows):
     # A file decoder traceback remains distinct from the compile(bytes) error.
     raw = b"# coding:utf8\nx=\n#\xe2\x80"
@@ -511,6 +658,7 @@ def main():
             competing = competing_check(stage, adapter, rows)
             syntax = parser_check(stage, adapter, rows)
             headers = parser_check(stage, adapter, rows, header_cases)
+            context = context_check(stage, adapter, rows)
             alias = alias_gap(stage, adapter, rows)
             ranges = order_check(stage, adapter, rows, ranges=True)
             ordered = order_check(stage, adapter, rows)
@@ -526,10 +674,13 @@ def main():
                 launches = REF["cli"](stage, raw, compiled)
                 check(stage, adapter, rows, counts, raw, f"{group}-{counts[kind]}", kind, filename,
                       json.loads(json.dumps(parsed)), json.loads(json.dumps(compiled)), launches)
-    with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
-        vm(Path(folder), rows, check_accepted=True)
+    # Bound the compiler's live generated test source. Each invocation
+    # validates its complete verdict count before the next batch runs.
+    for start in range(0, len(rows), 600):
+        with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
+            vm(Path(folder), rows[start:start+600], check_accepted=True)
     print(json.dumps(dict(public=public, generated=extra, malformed=malformed, ordered=ordered, cookies=cookies,
-                          syntax=syntax, headers=headers, alias=alias, deferred=deferred,
+                          syntax=syntax, headers=headers, context=context, alias=alias, deferred=deferred,
                           competing=competing, ranges=ranges, vm=len(rows))))
 
 

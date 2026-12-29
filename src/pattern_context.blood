@@ -4,8 +4,12 @@ namespace coral.ast
 // mangling. Each OR arm must introduce the same set, in any order.
 struct Captures { ids: Set<str>, irrefutable: bool = false }
 
-fn Captures.add(mut c: Captures, id: str) -> bool {
-    if id == "__debug__" || c.ids.contains(id) { return false }
+fn Captures.add(mut c: Captures, id: str, span: Span, mut names: Symbols) -> bool {
+    if id == "__debug__" { return false }
+    if c.ids.contains(id) {
+        names.compiler_error(span, "multiple assignments to name '$id' in pattern")
+        return true
+    }
     c.ids.insert(id.clone())
     true
 }
@@ -19,13 +23,24 @@ fn Arena.check_match(a: Arena, subject: ExprId, cases: Vec<MatchCase>, mut names
         for id in captures.ids.items_view() { names.bind(id) }
         if arm.guard is .Some(guard) {
             if !a.check_value(guard, mut names) { return false }
-        } else if captures.irrefutable && i+1 < cases.len() { return false }
+        } else if captures.irrefutable && i+1 < cases.len() {
+            a.unreachable(arm.pattern, mut names)
+        }
         if !a.check_suite(arm.body, mut names, flow) { return false }
     }
     true
 }
 
+fn Arena.unreachable(a: Arena, id: PatternId, mut names: Symbols) {
+    let pattern = a.patterns[id.index]
+    if pattern.node is .MatchAs { pattern: .Some(inner), .. } { a.unreachable(inner, mut names) }
+    else if pattern.node is .MatchAs { name: .Some(key), .. } {
+        names.compiler_error(pattern.span, "name capture '$key' makes remaining patterns unreachable")
+    } else { names.compiler_error(pattern.span, "wildcard makes remaining patterns unreachable") }
+}
+
 fn Arena.check_pattern(a: Arena, id: PatternId, mut captures: Captures, mut names: Symbols) -> bool {
+    let span = a.patterns[id.index].span
     captures.irrefutable = false
     match a.patterns[id.index].node {
         .MatchSingleton(_) => true,
@@ -37,13 +52,13 @@ fn Arena.check_pattern(a: Arena, id: PatternId, mut captures: Captures, mut name
             a.check_value(value, mut names)
         }
         .MatchStar(name) => {
-            if name is .Some(target) { return captures.add(target) }
+            if name is .Some(target) { return captures.add(target, span, mut names) }
             true
         }
         .MatchAs { pattern, name } => {
             captures.irrefutable = true
             if pattern is .Some(inner) && !a.check_pattern(inner, mut captures, mut names) { return false }
-            if name is .Some(target) { return captures.add(target) }
+            if name is .Some(target) { return captures.add(target, span, mut names) }
             true
         }
         .MatchOr(patterns) => {
@@ -51,16 +66,18 @@ fn Arena.check_pattern(a: Arena, id: PatternId, mut captures: Captures, mut name
             for i in 0..patterns.len() {
                 let arm = Captures { ids: Set.new<str>() }
                 if !a.check_pattern(patterns[i], mut arm, mut names) { return false }
-                if arm.irrefutable && i+1 < patterns.len() { return false }
+                if arm.irrefutable && i+1 < patterns.len() { a.unreachable(patterns[i], mut names) }
                 captures.irrefutable = arm.irrefutable
                 if i == 0 {
                     for key in arm.ids.items_view() {
-                        if !captures.add(key) { return false }
+                        if !captures.add(key, span, mut names) { return false }
                         expected.insert(key.clone())
                     }
                 } else {
-                    if expected.len() != arm.ids.len() { return false }
-                    for key in arm.ids.items_view() { if !expected.contains(key) { return false } }
+                    if expected.len() != arm.ids.len() {
+                        names.compiler_error(span, "alternative patterns bind different names")
+                    }
+                    for key in arm.ids.items_view() { if !expected.contains(key) { names.compiler_error(span, "alternative patterns bind different names") } }
                 }
             }
             true
@@ -72,7 +89,8 @@ fn Arena.check_pattern(a: Arena, id: PatternId, mut captures: Captures, mut name
                 if a.patterns[item.index].node is .MatchStar(name) {
                     // Only a binding star needs UNPACK_EX's eight-bit prefix
                     // count. A wildcard still disallows any second star.
-                    if star || (name.is_some() && i >= 256) { return false }
+                    if star { names.compiler_error(span, "multiple starred names in sequence pattern") }
+                    if name.is_some() && i >= 256 { return false }
                     star = true
                 }
                 if !a.check_pattern(item, mut captures, mut names) { return false }
@@ -94,14 +112,18 @@ fn Arena.check_pattern(a: Arena, id: PatternId, mut captures: Captures, mut name
                 if !a.check_pattern(item, mut captures, mut names) { return false }
             }
             captures.irrefutable = false
-            if rest is .Some(target) { return captures.add(target) }
+            if rest is .Some(target) { return captures.add(target, span, mut names) }
             true
         }
         .MatchClass { cls, patterns, kwd_attrs, kwd_patterns } => {
             if !a.check_value(cls, mut names) { return false }
             let fields = Set.new<str>()
-            for attr in kwd_attrs {
-                if attr == "__debug__" || fields.contains(attr) { return false }
+            for i in 0..kwd_attrs.len() {
+                let attr = kwd_attrs[i]
+                if attr == "__debug__" { return false }
+                if fields.contains(attr) {
+                    names.compiler_error(a.patterns[kwd_patterns[i].index].span, "attribute name repeated in class pattern: $attr")
+                }
                 fields.insert(attr.clone())
             }
             for item in patterns {

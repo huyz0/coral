@@ -176,3 +176,28 @@ test "a physical newline preserves the comment range for a missing function colo
         assert d.msg == "expected ':'" && d.offset == 9 && d.end_offset is .Some(12)
     }
 }
+
+test "only ordinary compilation reports scope and compiler failures" {
+    let raw = std.bytes.of_str("return 1\ndef f(é, é): pass")
+    assert source_issue_mode(raw, "api", .Exec).is_none()
+    let .Some(d) = input_issue(raw, "api", .Exec, true) else { assert false; return }
+    assert d.stage == "scope" && d.lineno == 2 && d.offset == 11 && d.end_offset is .Some(13)
+    assert d.text.is_none() && d.msg == "duplicate argument 'é' in function definition"
+    let .Some(c) = input_issue(std.bytes.of_str("return 1"), "api", .Single, true) else { assert false; return }
+    assert c.stage == "compile" && c.offset == 1 && c.end_offset is .Some(9)
+    assert c.text.is_none() && c.msg == "'return' outside function"
+}
+
+test "incomplete token windows cannot promote a context error" {
+    for text in ["return 1\nx =", "def f(x,x): pass\nif q", "nonlocal y\n1 + * 2"] {
+        let .Some(d) = input_issue(std.bytes.of_str(text), "api", .Exec, true) else { assert false; return }
+        assert d.stage == "parse" && d.lineno == 2
+    }
+}
+
+test "local annotations do not emit nested async comprehensions" {
+    for text in ["def f(): a: lambda: [x async for x in z]", "async def f(): a: lambda: [x async for x in z]"] {
+        assert parse_input(source_text(text)?, .Exec)?.valid_context()
+        assert input_issue(std.bytes.of_str(text), "api", .Exec, true).is_none()
+    }
+}

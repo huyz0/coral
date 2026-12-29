@@ -11,8 +11,13 @@ struct Diagnostic {
     end_lineno: Option<u64> = .None, end_offset: Option<i64> = .None
 }
 
+fn Diagnostic.contextual(d: Diagnostic) -> bool { d.stage == "scope" || d.stage == "compile" }
+
 fn Diagnostic.render(d: Diagnostic) -> str {
     let out = ""
+    if d.contextual() && d.text.is_none() {
+        out.push("  File \"${d.filename}\", line ${d.lineno}\n")
+    }
     if d.text is .Some(line) {
         let first: u64 = 0
         while first < line.len() && horizontal(line.byte(first)) { first += 1 }
@@ -212,6 +217,10 @@ fn Diagnostic.diagnostic_json(d: Diagnostic) -> str {
     out.push(std.json.encode(d.end_offset))
     out.push(",\"status\":\"rejected\",\"print_file_and_line\":null,\"args\":[")
     out.push(std.json.encode(d.msg))
+    if d.stage == "scope" {
+        out.push("]}")
+        return out
+    }
     out.push(",[")
     out.push(std.json.encode(d.filename))
     out.push(",${d.lineno},${d.offset},")

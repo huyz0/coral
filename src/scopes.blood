@@ -9,13 +9,18 @@ struct Symbols {
     allow_await: bool = false, uses_async: bool = false,
     remaining_futures: u64 = 0, postponed: bool = false, deferring: bool = false,
     kind: BlockKind, private_prefix: str = "",
+    annotation_site: str = "the definition of a generic",
     class_annotation: bool = false, local_annotation: bool = false,
     seen: Set<str>, locals: Set<str>, globals: Set<str>, nonlocals: Set<str>,
-    required: Vec<str> = [], generator: bool = false, returns_value: bool = false
+    reads: Set<str>, annotated: Set<str>, parameters: Set<str>,
+    directives: Vec<Requirement> = [], required: Vec<Requirement> = [],
+    fault: Option<ContextFault> = .None, diagnosing: bool = false,
+    generator: bool = false, first_return: Option<Span> = .None
 }
 
 fn symbols(kind: BlockKind) -> Symbols {
-    Symbols { kind, seen: Set.new<str>(), locals: Set.new<str>(),
+    Symbols { kind, reads: Set.new<str>(), annotated: Set.new<str>(), parameters: Set.new<str>(),
+        seen: Set.new<str>(), locals: Set.new<str>(),
         globals: Set.new<str>(), nonlocals: Set.new<str>() }
 }
 
@@ -49,19 +54,38 @@ fn Symbols.bind(mut s: Symbols, id: str) {
     let _ = s.locals.insert(name.clone())
 }
 
-fn Symbols.finish(s: Symbols, mut outer: Symbols, types: Set<str>) -> bool {
-    if s.kind == .Coroutine && s.generator && s.returns_value { return false }
-    for id in s.required {
+fn Symbols.finish(mut s: Symbols, mut outer: Symbols, types: Set<str>, complete: bool) -> bool {
+    if !complete || !s.resolve() {
+        outer.inherit_fault(s)
+        return false
+    }
+    if s.kind == .Coroutine && s.generator && s.first_return is .Some(span) {
+        s.fault = .Some(ContextFault { stage: "compile", span, msg: "'return' with value in async generator" })
+    }
+    outer.inherit_fault(s)
+    // A scope's own nonlocals skip its bindings. Nested requirements
+    // can use a later local assignment or either implicit class cell.
+    for item in s.directives {
+        if !s.nonlocals.contains(item.id) { continue }
+        if types.contains(item.id) {
+            return outer.scope_error(item.span, "nonlocal binding not allowed for type parameter '${item.id}'")
+        }
+        outer.required.push(item.clone())
+    }
+    for item in s.required {
+        let id = item.id
         if s.function() && !s.nonlocals.contains(id) {
-            if s.globals.contains(id) { return false }
+            if s.globals.contains(id) {
+                return outer.scope_error(item.span, "no binding for nonlocal '$id' found")
+            }
             if s.locals.contains(id) { continue }
         }
-        // Nested scopes may close over either implicit class cell in 3.12.
-        // A directive in the class suite itself still needs an outer binding.
         if s.kind == .Class && (id == "__class__" || id == "__classdict__") &&
             !s.nonlocals.contains(id) { continue }
-        if types.contains(id) { return false }
-        outer.required.push(id.clone())
+        if types.contains(id) {
+            return outer.scope_error(item.span, "nonlocal binding not allowed for type parameter '$id'")
+        }
+        outer.required.push(item.clone())
     }
     true
 }
@@ -71,13 +95,19 @@ fn Arena.check_types(a: Arena, params: Vec<LocatedParameter>, mut types: Set<str
         match param.node {
             .TypeVar { name, bound } => {
                 let key = annotation.key(name)
-                if name == "__debug__" || types.contains(key) { return false }
+                if name == "__debug__" { return false }
+                if types.contains(key) { return annotation.scope_error(param.span, "duplicate type parameter '$name'") }
                 types.insert(move key)
-                if bound is .Some(value) && !a.check_value(value, mut annotation) { return false }
+                if bound is .Some(value) {
+                    annotation.annotation_site = "a TypeVar bound"
+                    if !a.check_value(value, mut annotation) { return false }
+                    annotation.annotation_site = "the definition of a generic"
+                }
             }
             .ParamSpec(name) | .TypeVarTuple(name) => {
                 let key = annotation.key(name)
-                if name == "__debug__" || types.contains(key) { return false }
+                if name == "__debug__" { return false }
+                if types.contains(key) { return annotation.scope_error(param.span, "duplicate type parameter '$name'") }
                 types.insert(move key)
             }
         }
@@ -87,7 +117,11 @@ fn Arena.check_types(a: Arena, params: Vec<LocatedParameter>, mut types: Set<str
 
 fn Arena.formal(a: Arena, arg: Arg, mut child: Symbols, mut annotations: Symbols) -> bool {
     let key = child.key(arg.arg)
-    if arg.arg == "__debug__" || child.locals.contains(key) { return false }
+    if arg.arg == "__debug__" { return false }
+    if child.locals.contains(key) {
+        return child.scope_error(arg.span, "duplicate argument '${arg.arg}' in function definition")
+    }
+    child.parameters.insert(move key)
     child.bind(arg.arg)
     if arg.annotation is .Some(id) && !a.check_expression(id, mut annotations, true) { return false }
     true
@@ -97,15 +131,15 @@ fn Arena.check_formals(a: Arena, signature: Arguments, returns: Option<ExprId>,
     mut child: Symbols, mut annotations: Symbols) -> bool {
     for arg in signature.posonlyargs { if !a.formal(arg, mut child, mut annotations) { return false } }
     for arg in signature.args { if !a.formal(arg, mut child, mut annotations) { return false } }
-    if signature.vararg is .Some(arg) && !a.formal(arg, mut child, mut annotations) { return false }
     for arg in signature.kwonlyargs { if !a.formal(arg, mut child, mut annotations) { return false } }
+    if signature.vararg is .Some(arg) && !a.formal(arg, mut child, mut annotations) { return false }
     if signature.kwarg is .Some(arg) && !a.formal(arg, mut child, mut annotations) { return false }
     if returns is .Some(id) && !a.check_value(id, mut annotations) { return false }
     true
 }
 
 fn Arena.check_bases(a: Arena, bases: Vec<ExprId>, keywords: Vec<Keyword>, mut context: Symbols) -> bool {
-    if !valid_keywords(keywords) { return false }
+    context.keywords(keywords)
     for base in bases { if !a.check_expression(base, mut context, true) { return false } }
     for kw in keywords {
         if !a.check_value(kw.value, mut context) { return false }
@@ -114,14 +148,21 @@ fn Arena.check_bases(a: Arena, bases: Vec<ExprId>, keywords: Vec<Keyword>, mut c
 }
 
 fn Arena.check_definition(a: Arena, node: Compound, mut outer: Symbols) -> bool {
-    let types = Set.new<str>()
     let annotation = symbols(.Annotation)
     annotation.class_annotation = outer.kind == .Class
     annotation.private_prefix = outer.private_prefix.clone()
+    let valid = a.definition_scope(node, mut outer, mut annotation)
+    outer.inherit_fault(annotation)
+    valid
+}
+
+fn Arena.definition_scope(a: Arena, node: Compound, mut outer: Symbols, mut annotation: Symbols) -> bool {
+    let types = Set.new<str>()
     match node {
         .TypeAlias { name, type_params, value } => {
-            a.check_value(name, mut outer) && a.check_types(type_params, mut types, mut annotation) &&
-                a.check_value(value, mut annotation)
+            if !a.check_value(name, mut outer) || !a.check_types(type_params, mut types, mut annotation) { return false }
+            annotation.annotation_site = "a type alias"
+            a.check_value(value, mut annotation)
         }
         .FunctionDef { name, args, body, decorator_list, returns, type_params, .. } |
         .AsyncFunctionDef { name, args, body, decorator_list, returns, type_params, .. } => {
@@ -138,14 +179,21 @@ fn Arena.check_definition(a: Arena, node: Compound, mut outer: Symbols) -> bool 
             }
             if type_params.is_empty() {
                 outer.deferring = outer.postponed
-                if !a.check_formals(signature, returns, mut child, mut outer) { return false }
+                if !a.check_formals(signature, returns, mut child, mut outer) {
+                    outer.inherit_fault(child)
+                    return false
+                }
                 outer.deferring = false
             } else {
                 annotation.deferring = outer.postponed
                 if outer.postponed { annotation.class_annotation = false }
-                if !a.check_formals(signature, returns, mut child, mut annotation) { return false }
+                if !a.check_formals(signature, returns, mut child, mut annotation) {
+                    outer.inherit_fault(child)
+                    return false
+                }
             }
-            a.check_suite(body, mut child, Flow {}) && child.finish(mut outer, types)
+            let complete = a.check_suite(body, mut child, Flow {})
+            child.finish(mut outer, types, complete)
         }
         .ClassDef { name, bases, keywords, body, decorator_list, type_params } => {
             annotation.private_prefix = class_prefix(name)
@@ -158,7 +206,8 @@ fn Arena.check_definition(a: Arena, node: Compound, mut outer: Symbols) -> bool 
             let child = symbols(.Class)
             child.postponed = outer.postponed
             child.private_prefix = class_prefix(name)
-            a.check_suite(body, mut child, Flow {}) && child.finish(mut outer, types)
+            let complete = a.check_suite(body, mut child, Flow {})
+            child.finish(mut outer, types, complete)
         }
         _ => false
     }

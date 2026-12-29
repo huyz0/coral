@@ -159,7 +159,7 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool,
         // The incremental decoder delivers complete lines before it
         // flushes an incomplete trailing sequence at physical EOF.
         let before = source_text(normalized[0..i]) ?? return .None
-        if module_issue(before, file) is .Some(previous) && !previous.msg.ends_with("was never closed") &&
+        if grammar_issue(before, file, .Exec, false) is .Some(previous) && !previous.msg.ends_with("was never closed") &&
             !previous.msg.contains("unterminated triple-quoted") &&
             (previous.stage == "scan" || previous.msg == "unexpected indent") {
             return .Some(previous.clone())
@@ -354,13 +354,17 @@ fn source_issue(raw: [u8], file: str) -> Option<Diagnostic> {
 }
 
 fn source_issue_mode(raw: [u8], file: str, mode: InputMode) -> Option<Diagnostic> {
+    input_issue(raw, file, mode, false)
+}
+
+fn input_issue(raw: [u8], file: str, mode: InputMode, compile: bool) -> Option<Diagnostic> {
     let decoded = try source_bytes(raw)
     if decoded is .Err(reason) {
         let recovered: Option<Source> = .None
         let issue = decode_issue(raw, reason, file, false, mut recovered)
-        if recovered is .Some(s) { return grammar_issue(s, file, mode) }
+        if recovered is .Some(s) { return grammar_issue(s, file, mode, compile) }
         return issue
     }
     let .Ok(source) = decoded else { return .None }
-    grammar_issue(source, file, mode)
+    grammar_issue(source, file, mode, compile)
 }

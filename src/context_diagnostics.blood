@@ -1,0 +1,141 @@
+namespace coral.ast
+
+// Keep locations in AST byte coordinates until the reporting boundary.
+// Symbol collection precedes closure resolution and code generation.
+// A deferred compiler fault must not hide a later symbol table error.
+pub struct ContextFault { stage: str, msg: str, span: Span }
+
+struct Requirement { id: str, span: Span }
+
+fn Symbols.scope_error(mut s: Symbols, span: Span, move msg: str) -> bool {
+    s.fault = .Some(ContextFault { stage: "scope", span, msg: move msg })
+    false
+}
+
+fn Symbols.annotation_error(mut s: Symbols, span: Span, kind: str) -> bool {
+    let site = if s.deferring { "an annotation" } else { s.annotation_site.clone() }
+    s.scope_error(span, "$kind expression cannot be used within $site")
+}
+
+fn Symbols.compiler_error(mut s: Symbols, span: Span, move msg: str) {
+    if s.fault.is_none() {
+        s.fault = .Some(ContextFault { stage: "compile", span, msg: move msg })
+    }
+}
+
+fn Symbols.inherit_fault(mut s: Symbols, child: Symbols) {
+    if child.fault is .Some(d) && (s.fault.is_none() || d.stage == "scope") {
+        s.fault = .Some(d.clone())
+    }
+}
+
+fn Symbols.directive(mut s: Symbols, ids: Vec<str>, span: Span, global: bool) -> bool {
+    let kind = if global { "global" } else { "nonlocal" }
+    for raw in ids {
+        let id = s.key(raw)
+        if s.parameters.contains(id) { return s.scope_error(span, "name '$raw' is parameter and $kind") }
+        if s.reads.contains(id) { return s.scope_error(span, "name '$raw' is used prior to $kind declaration") }
+        if s.annotated.contains(id) { return s.scope_error(span, "annotated name '$raw' can't be $kind") }
+        if s.seen.contains(id) { return s.scope_error(span, "name '$raw' is assigned to before $kind declaration") }
+        if !s.nonlocals.contains(id) && !s.globals.contains(id) {
+            s.directives.push(Requirement { id: id.clone(), span })
+        }
+        if global { s.globals.insert(move id) }
+        else { s.nonlocals.insert(move id) }
+    }
+    true
+}
+
+fn Symbols.resolve(mut s: Symbols) -> bool {
+    for item in s.directives {
+        let id = item.id
+        if !s.nonlocals.contains(id) { continue }
+        if s.globals.contains(id) { return s.scope_error(item.span, "name '$id' is nonlocal and global") }
+        if s.kind == .Module {
+            return s.scope_error(item.span, "nonlocal declaration not allowed at module level")
+        }
+    }
+    if s.kind == .Module && !s.required.is_empty() {
+        let item = s.required[0]
+        let span = item.span
+        let msg = "no binding for nonlocal '${item.id}' found"
+        return s.scope_error(span, move msg)
+    }
+    true
+}
+
+// A constant return leaves its value location active when the compiler
+// unwinds an except* block. Recognize literals, literal tuples and simple
+// integer folds without evaluating the source or recursing down a chain.
+fn Arena.return_constant(a: Arena, id: ExprId) -> bool {
+    let work: Vec<ExprId> = [id]
+    while !work.is_empty() {
+        let item = work.pop() catch { NotFound => return false }
+        match a.expressions[item.index].node {
+            .Constant { .. } => {}
+            .Tuple { elts, .. } => { for part in elts { work.push(part) } }
+            .UnaryOp { operand, .. } => {
+                if !(a.expressions[operand.index].node is .Constant { value: .Int { .. }, .. }) { return false }
+            }
+            .BinOp { op, left, right } => {
+                if op == .Mult {
+                    // Two small magnitudes stay below the optimizer's
+                    // 128-bit integer multiplication limit.
+                    for side in [left, right] {
+                        let .Constant { value: .Int { digits }, .. } = a.expressions[side.index].node else { return false }
+                        if digits.len() > 18 { return false }
+                    }
+                } else if op != .Add && op != .Sub { return false }
+                if !(a.expressions[left.index].node is .Constant { value: .Int { .. }, .. }) ||
+                    !(a.expressions[right.index].node is .Constant { value: .Int { .. }, .. }) { return false }
+            }
+            _ => return false
+        }
+    }
+    true
+}
+
+fn Symbols.blocked_jump(mut s: Symbols, span: Span) {
+    s.compiler_error(span, "'break', 'continue' and 'return' cannot appear in an except* block")
+}
+
+fn Symbols.keywords(mut s: Symbols, keywords: Vec<Keyword>) {
+    let seen = Set.new<str>()
+    for keyword in keywords {
+        if keyword.arg is .Some(name) {
+            if name == "__debug__" { s.compiler_error(keyword.span, "cannot assign to __debug__") }
+            if seen.contains(name) { s.compiler_error(keyword.span, "keyword argument repeated: $name") }
+            seen.insert(name.clone())
+        }
+    }
+}
+
+pub fn Arena.context_fault(a: Arena, root: Root, postponed: bool) -> Option<ContextFault> {
+    let names = symbols(.Module)
+    names.postponed = postponed
+    match root {
+        .Expression(value) => {
+            names.kind = .Eval
+            names.diagnosing = true
+            let _ = a.check_expression(value, mut names, false)
+        }
+        .Module { body, .. } | .Interactive(body) => {
+            names.remaining_futures = a.future_prefix(body)
+            if a.check_suite(body, mut names, Flow {}) {
+                let _ = names.resolve()
+            }
+        }
+        .FunctionType { .. } => {}
+    }
+    names.fault.clone()
+}
+
+namespace coral
+
+fn context_issue(a: coral.ast.Arena, root: coral.ast.Root, postponed: bool, file: str) -> Option<Diagnostic> {
+    let .Some(d) = a.context_fault(root, postponed) else { return .None }
+    let span = d.span
+    .Some(Diagnostic { stage: d.stage.clone(), msg: d.msg.clone(), filename: file.clone(),
+        lineno: span.lineno, offset: span.col_offset.to_i64()+1,
+        end_lineno: span.end_lineno, end_offset: .Some((span.end_col_offset ?? span.col_offset).to_i64()+1) })
+}

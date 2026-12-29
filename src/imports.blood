@@ -103,14 +103,23 @@ fn Arena.future_prefix(a: Arena, body: Vec<StmtId>) -> u64 {
     count
 }
 
-fn Symbols.import_aliases(mut s: Symbols, aliases: Vec<Alias>, future: bool) -> bool {
+fn Symbols.import_aliases(mut s: Symbols, aliases: Vec<Alias>, span: Span, future: bool) -> bool {
     if future {
-        if s.remaining_futures == 0 { return false }
+        if s.remaining_futures == 0 {
+            s.compiler_error(span, "from __future__ imports must occur at the beginning of the file")
+            return true
+        }
         s.remaining_futures -= 1
     }
     for alias in aliases {
-        if future && !valid_feature(alias.name) { return false }
-        if alias.name == "*" { return s.kind == .Module }
+        if future && !valid_feature(alias.name) {
+            if alias.name == "braces" { return s.scope_error(alias.span, "not a chance") }
+            return s.scope_error(alias.span, "future feature ${alias.name} is not defined")
+        }
+        if alias.name == "*" {
+            if s.kind != .Module { return s.scope_error(alias.span, "import * only allowed at module level") }
+            return true
+        }
         let end: u64 = 0
         while end < alias.name.len() && alias.name.byte(end) != 46 { end += 1 }
         let name = if alias.asname is .Some(id) { id.clone() } else { alias.name[0..end].clone() }

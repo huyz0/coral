@@ -22,10 +22,15 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native [parsed AST](findings/m1-08.md) | print modules, eight rejected inputs skipped | 131 / 143 | 0 | 4 | 8 | 0 |
 | Native parser command | stdout, stderr and exit | 135 / 141 | 0 | 6 | 0 | 0 |
 | Native parser file | includes two byte-only cases | 137 / 143 | 0 | 6 | 0 | 0 |
-| Native [DIAG](findings/m1-11.md) | structured errors, 3 valid controls excluded | 27 / 45 | 0 | 18 | 0 | 0 |
-| VM DIAG | serialized error records | 27 / 45 | 0 | 18 | 0 | 0 |
-| Native file DIAG | exact stderr, stdout and exit | 25 / 41 | 16 | 0 | 0 | 0 |
-| Native command DIAG | exact stderr, stdout and exit | 22 / 38 | 16 | 0 | 0 | 0 |
+| Native [DIAG](findings/m1-11.md) | structured errors, 3 valid controls excluded | 45 / 45 | 0 | 0 | 0 | 0 |
+| VM DIAG | serialized error records | 45 / 45 | 0 | 0 | 0 | 0 |
+| Native file DIAG | exact stderr, stdout and exit | 41 / 41 | 0 | 0 | 0 | 0 |
+| Native command DIAG | exact stderr, stdout and exit | 38 / 38 | 0 | 0 | 0 | 0 |
+| Native contextual diagnostics | 509 contextual failures, 25 earlier errors and 87 controls | 621 / 621 | 0 | 0 | 0 | 0 |
+| VM contextual diagnostics | serialized results, AST-only and context checks | 621 / 621 | 0 | 0 | 0 | 0 |
+| Native file contextual diagnostics | exact status and both streams | 288 / 288 | 0 | 0 | 0 | 0 |
+| Native command contextual diagnostics | eligible UTF-8 commands | 283 / 283 | 0 | 0 | 0 | 0 |
+| Native contextual execution controls | valid programs outside M0, file and command | 0 / 86 | 0 | 86 | 0 | 0 |
 | Native parser diagnostics | 320 failures, 54 accepted trees across three modes | 374 / 374 | 0 | 0 | 0 | 0 |
 | VM parser diagnostics | serialized failures or accepted parse and context | 374 / 374 | 0 | 0 | 0 | 0 |
 | Native file parser diagnostics | exact stderr, stdout and exit | 210 / 210 | 0 | 0 | 0 | 0 |
