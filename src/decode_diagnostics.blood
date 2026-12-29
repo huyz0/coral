@@ -159,14 +159,15 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool,
         // The incremental decoder delivers complete lines before it
         // flushes an incomplete trailing sequence at physical EOF.
         let before = source_text(normalized[0..i]) ?? return .None
-        if grammar_issue(before, file, .Exec, false) is .Some(previous) && !previous.msg.ends_with("was never closed") &&
-            !previous.msg.contains("unterminated triple-quoted") &&
-            (previous.stage == "scan" || previous.msg == "unexpected indent") {
-            return .Some(previous.clone())
+        let reason = unicode_reason(lead, width, 0, true)
+        if grammar_window(before, file, .Exec, false, true) is .Some(previous) && !previous.requires_eof {
+            if previous.stage == "scan" || previous.msg == "unexpected indent" { return .Some(previous.clone()) }
+            let failure = decode_failure(file, reason)
+            failure.category = "UnicodeDecodeError"
+            return .Some(move failure)
         }
         let line = i-1
         while line > 0 && normalized.byte(line-1) != 10 { line -= 1 }
-        let reason = unicode_reason(lead, width, 0, true)
         let d = decode_failure(file, "(unicode error) $reason")
         d.lineno = normalized.count("\n")
         d.text = .Some(normalized[line..i].clone())

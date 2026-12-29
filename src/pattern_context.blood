@@ -2,10 +2,10 @@ namespace coral.ast
 
 // Pattern rules compare capture spellings after NFKC, before symbol-table
 // mangling. Each OR arm must introduce the same set, in any order.
-struct Captures { ids: Set<str>, irrefutable: bool = false }
+struct Captures { ids: Set<str> }
 
 fn Captures.add(mut c: Captures, id: str, span: Span, mut names: Symbols) -> bool {
-    if id == "__debug__" { return false }
+    names.check_store(id, span)
     if c.ids.contains(id) {
         names.compiler_error(span, "multiple assignments to name '$id' in pattern")
         return true
@@ -19,29 +19,22 @@ fn Arena.check_match(a: Arena, subject: ExprId, cases: Vec<MatchCase>, mut names
     for i in 0..cases.len() {
         let arm = cases[i]
         let captures = Captures { ids: Set.new<str>() }
-        if !a.check_pattern(arm.pattern, mut captures, mut names) { return false }
+        let require_refutable = arm.guard.is_none() && i+1 < cases.len()
+        if !a.check_pattern(arm.pattern, mut captures, mut names, require_refutable) { return false }
         for id in captures.ids.items_view() { names.bind(id) }
         if arm.guard is .Some(guard) {
             if !a.check_value(guard, mut names) { return false }
-        } else if captures.irrefutable && i+1 < cases.len() {
-            a.unreachable(arm.pattern, mut names)
         }
         if !a.check_suite(arm.body, mut names, flow) { return false }
     }
     true
 }
 
-fn Arena.unreachable(a: Arena, id: PatternId, mut names: Symbols) {
-    let pattern = a.patterns[id.index]
-    if pattern.node is .MatchAs { pattern: .Some(inner), .. } { a.unreachable(inner, mut names) }
-    else if pattern.node is .MatchAs { name: .Some(key), .. } {
-        names.compiler_error(pattern.span, "name capture '$key' makes remaining patterns unreachable")
-    } else { names.compiler_error(pattern.span, "wildcard makes remaining patterns unreachable") }
-}
-
-fn Arena.check_pattern(a: Arena, id: PatternId, mut captures: Captures, mut names: Symbols) -> bool {
+// Propagate the reachability constraint only through as-patterns and OR
+// arms. Nested sequence, class and mapping captures may always bind.
+fn Arena.check_pattern(a: Arena, id: PatternId, mut captures: Captures, mut names: Symbols,
+    require_refutable: bool) -> bool {
     let span = a.patterns[id.index].span
-    captures.irrefutable = false
     match a.patterns[id.index].node {
         .MatchSingleton(_) => true,
         .MatchValue(value) => {
@@ -56,8 +49,13 @@ fn Arena.check_pattern(a: Arena, id: PatternId, mut captures: Captures, mut name
             true
         }
         .MatchAs { pattern, name } => {
-            captures.irrefutable = true
-            if pattern is .Some(inner) && !a.check_pattern(inner, mut captures, mut names) { return false }
+            if pattern is .Some(inner) {
+                if !a.check_pattern(inner, mut captures, mut names, require_refutable) { return false }
+            } else if require_refutable {
+                if name is .Some(key) {
+                    names.compiler_error(span, "name capture '$key' makes remaining patterns unreachable")
+                } else { names.compiler_error(span, "wildcard makes remaining patterns unreachable") }
+            }
             if name is .Some(target) { return captures.add(target, span, mut names) }
             true
         }
@@ -65,9 +63,7 @@ fn Arena.check_pattern(a: Arena, id: PatternId, mut captures: Captures, mut name
             let expected = Set.new<str>()
             for i in 0..patterns.len() {
                 let arm = Captures { ids: Set.new<str>() }
-                if !a.check_pattern(patterns[i], mut arm, mut names) { return false }
-                if arm.irrefutable && i+1 < patterns.len() { a.unreachable(patterns[i], mut names) }
-                captures.irrefutable = arm.irrefutable
+                if !a.check_pattern(patterns[i], mut arm, mut names, require_refutable || i+1 < patterns.len()) { return false }
                 if i == 0 {
                     for key in arm.ids.items_view() {
                         if !captures.add(key, span, mut names) { return false }
@@ -93,9 +89,10 @@ fn Arena.check_pattern(a: Arena, id: PatternId, mut captures: Captures, mut name
                     if name.is_some() && i >= 256 { return false }
                     star = true
                 }
-                if !a.check_pattern(item, mut captures, mut names) { return false }
             }
-            captures.irrefutable = false
+            for item in patterns {
+                if !a.check_pattern(item, mut captures, mut names, false) { return false }
+            }
             true
         }
         .MatchMapping { keys, patterns, rest } => {
@@ -109,9 +106,8 @@ fn Arena.check_pattern(a: Arena, id: PatternId, mut captures: Captures, mut name
                 constants.insert(move text)
             }
             for item in patterns {
-                if !a.check_pattern(item, mut captures, mut names) { return false }
+                if !a.check_pattern(item, mut captures, mut names, false) { return false }
             }
-            captures.irrefutable = false
             if rest is .Some(target) { return captures.add(target, span, mut names) }
             true
         }
@@ -120,19 +116,18 @@ fn Arena.check_pattern(a: Arena, id: PatternId, mut captures: Captures, mut name
             let fields = Set.new<str>()
             for i in 0..kwd_attrs.len() {
                 let attr = kwd_attrs[i]
-                if attr == "__debug__" { return false }
+                names.check_store(attr, a.patterns[kwd_patterns[i].index].span)
                 if fields.contains(attr) {
                     names.compiler_error(a.patterns[kwd_patterns[i].index].span, "attribute name repeated in class pattern: $attr")
                 }
                 fields.insert(attr.clone())
             }
             for item in patterns {
-                if !a.check_pattern(item, mut captures, mut names) { return false }
+                if !a.check_pattern(item, mut captures, mut names, false) { return false }
             }
             for item in kwd_patterns {
-                if !a.check_pattern(item, mut captures, mut names) { return false }
+                if !a.check_pattern(item, mut captures, mut names, false) { return false }
             }
-            captures.irrefutable = false
             true
         }
     }

@@ -23,6 +23,14 @@ fn Symbols.compiler_error(mut s: Symbols, span: Span, move msg: str) {
     }
 }
 
+// The reserved name is legal in the AST and participates in symbol
+// resolution. Reject stores only where the compiler would emit them.
+fn Symbols.check_store(mut s: Symbols, id: str, span: Span) {
+    if id == "__debug__" && !s.deferring && !s.local_annotation {
+        s.compiler_error(span, "cannot assign to __debug__")
+    }
+}
+
 fn Symbols.inherit_fault(mut s: Symbols, child: Symbols) {
     if child.fault is .Some(d) && (s.fault.is_none() || d.stage == "scope") {
         s.fault = .Some(d.clone())

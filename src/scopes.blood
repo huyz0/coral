@@ -95,7 +95,7 @@ fn Arena.check_types(a: Arena, params: Vec<LocatedParameter>, mut types: Set<str
         match param.node {
             .TypeVar { name, bound } => {
                 let key = annotation.key(name)
-                if name == "__debug__" { return false }
+                annotation.check_store(name, param.span)
                 if types.contains(key) { return annotation.scope_error(param.span, "duplicate type parameter '$name'") }
                 types.insert(move key)
                 if bound is .Some(value) {
@@ -106,7 +106,7 @@ fn Arena.check_types(a: Arena, params: Vec<LocatedParameter>, mut types: Set<str
             }
             .ParamSpec(name) | .TypeVarTuple(name) => {
                 let key = annotation.key(name)
-                if name == "__debug__" { return false }
+                annotation.check_store(name, param.span)
                 if types.contains(key) { return annotation.scope_error(param.span, "duplicate type parameter '$name'") }
                 types.insert(move key)
             }
@@ -117,7 +117,6 @@ fn Arena.check_types(a: Arena, params: Vec<LocatedParameter>, mut types: Set<str
 
 fn Arena.formal(a: Arena, arg: Arg, mut child: Symbols, mut annotations: Symbols) -> bool {
     let key = child.key(arg.arg)
-    if arg.arg == "__debug__" { return false }
     if child.locals.contains(key) {
         return child.scope_error(arg.span, "duplicate argument '${arg.arg}' in function definition")
     }
@@ -125,6 +124,16 @@ fn Arena.formal(a: Arena, arg: Arg, mut child: Symbols, mut annotations: Symbols
     child.bind(arg.arg)
     if arg.annotation is .Some(id) && !a.check_expression(id, mut annotations, true) { return false }
     true
+}
+
+// Parameter names are checked before decorators and defaults. Ordinary
+// symbol conflicts still take precedence over these deferred faults.
+fn Symbols.check_parameters(mut s: Symbols, args: Arguments) {
+    for arg in args.posonlyargs { s.check_store(arg.arg, arg.span) }
+    for arg in args.args { s.check_store(arg.arg, arg.span) }
+    for arg in args.kwonlyargs { s.check_store(arg.arg, arg.span) }
+    if args.vararg is .Some(arg) { s.check_store(arg.arg, arg.span) }
+    if args.kwarg is .Some(arg) { s.check_store(arg.arg, arg.span) }
 }
 
 fn Arena.check_formals(a: Arena, signature: Arguments, returns: Option<ExprId>,
@@ -147,12 +156,22 @@ fn Arena.check_bases(a: Arena, bases: Vec<ExprId>, keywords: Vec<Keyword>, mut c
     true
 }
 
-fn Arena.check_definition(a: Arena, node: Compound, mut outer: Symbols) -> bool {
+fn Arena.check_definition(a: Arena, node: Compound, span: Span, mut outer: Symbols) -> bool {
     let annotation = symbols(.Annotation)
     annotation.class_annotation = outer.kind == .Class
     annotation.private_prefix = outer.private_prefix.clone()
     let valid = a.definition_scope(node, mut outer, mut annotation)
     outer.inherit_fault(annotation)
+    if valid {
+        match node {
+            .FunctionDef { name, .. } | .AsyncFunctionDef { name, .. } | .ClassDef { name, .. } =>
+                outer.check_store(name, span),
+            .TypeAlias { name, .. } => {
+                if a.expressions[name.index].node is .Name { id, .. } { outer.check_store(id, span) }
+            }
+            _ => {}
+        }
+    }
     valid
 }
 
@@ -160,19 +179,23 @@ fn Arena.definition_scope(a: Arena, node: Compound, mut outer: Symbols, mut anno
     let types = Set.new<str>()
     match node {
         .TypeAlias { name, type_params, value } => {
-            if !a.check_value(name, mut outer) || !a.check_types(type_params, mut types, mut annotation) { return false }
+            let .Name { id, .. } = a.expressions[name.index].node else { return false }
+            outer.bind(id)
+            if !a.check_types(type_params, mut types, mut annotation) { return false }
             annotation.annotation_site = "a type alias"
             a.check_value(value, mut annotation)
         }
         .FunctionDef { name, args, body, decorator_list, returns, type_params, .. } |
         .AsyncFunctionDef { name, args, body, decorator_list, returns, type_params, .. } => {
-            if name == "__debug__" || !a.check_types(type_params, mut types, mut annotation) { return false }
+            let signature = a.arguments[args.index]
+            outer.check_parameters(signature)
+            if !a.check_types(type_params, mut types, mut annotation) { return false }
+            outer.inherit_fault(annotation)
             outer.bind(name)
             for d in decorator_list { if !a.check_value(d, mut outer) { return false } }
             let child = symbols(if node is .AsyncFunctionDef { .. } { .Coroutine } else { .Function })
             child.postponed = outer.postponed
             child.private_prefix = outer.private_prefix.clone()
-            let signature = a.arguments[args.index]
             for value in signature.defaults { if !a.check_value(value, mut outer) { return false } }
             for item in signature.kw_defaults {
                 if item is .Some(value) && !a.check_value(value, mut outer) { return false }
@@ -197,7 +220,8 @@ fn Arena.definition_scope(a: Arena, node: Compound, mut outer: Symbols, mut anno
         }
         .ClassDef { name, bases, keywords, body, decorator_list, type_params } => {
             annotation.private_prefix = class_prefix(name)
-            if name == "__debug__" || !a.check_types(type_params, mut types, mut annotation) { return false }
+            if !a.check_types(type_params, mut types, mut annotation) { return false }
+            outer.inherit_fault(annotation)
             outer.bind(name)
             for d in decorator_list { if !a.check_value(d, mut outer) { return false } }
             if type_params.is_empty() {

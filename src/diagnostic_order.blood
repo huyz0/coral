@@ -75,6 +75,8 @@ fn prefix_issue(s: Source, tokens: Vec<Token>, file: str, retry: bool)
             let at = t.start
             if at == text.len() && at > 0 && text.byte(at-1) == 10 { at -= 1 }
             let d = indentation_point(s, file, at, msg)?
+            // A DEDENT can be emitted at EOF or before a real token.
+            d.requires_eof = t.start == text.len()
             if t.kind == "ENDMARKER" { d.offset = s.logical_column(at, 1)? }
             if t.kind == "DEDENT" && t.start < text.len() { d.offset -= 1 }
             else if t.end > t.start { d.end_offset = .Some(s.at_normalized(t.end)?.column.to_i64()+1) }
@@ -183,6 +185,10 @@ fn completed_issue(source: Source, move tokens: Vec<Token>, file: str, mode: Inp
 }
 
 fn grammar_issue(source: Source, file: str, mode: InputMode, compile: bool) -> Option<Diagnostic> {
+    grammar_window(source, file, mode, compile, false)
+}
+
+priv fn grammar_window(source: Source, file: str, mode: InputMode, compile: bool, streaming: bool) -> Option<Diagnostic> {
     let scanner = Scanner { layout: new_layout() }
     let tokens: Vec<Token> = []
     let field: Option<PendingField> = .None
@@ -194,6 +200,14 @@ fn grammar_issue(source: Source, file: str, mode: InputMode, compile: bool) -> O
         retry = retry_allowed(scanner, source.normalized, error)
     }
     let prior = prefix_issue(source, tokens, file, retry) ?? .None
+    // The file decoder has delivered only a prefix. An unfinished last
+    // logical line can already have closed a suite or ruled out a handler.
+    // Retain real tokens, including DEDENT, and mark the lookup boundary.
+    if streaming && field.is_none() && issue is .Some(d) && d.requires_eof {
+        let end = source.normalized.len()
+        emit(mut tokens, "ENDMARKER", end, end)
+        return parse_issue(source, move tokens, file, mode, move prior, false) ?? .None
+    }
     if result is .Ok(_) && field.is_none() {
         return parse_issue(source, move tokens, file, mode, move prior, compile) ?? .None
     }

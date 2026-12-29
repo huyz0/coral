@@ -12,7 +12,7 @@ struct Scope {
 struct Binding { names: Set<str>, targets: Vec<ExprId>, parent: Option<u64>, kind: str, span: Span }
 
 @derive(Copy)
-struct Visit { id: ExprId, scope: Scope }
+struct Visit { id: ExprId, scope: Scope, store: bool = false }
 
 struct Checks { uses_async: bool = false, postponed: bool = false, pending: Vec<Visit> = [], bindings: Vec<Binding> = [] }
 
@@ -45,7 +45,7 @@ fn Checks.bound(c: Checks, scope: Scope, name: str) -> bool {
 
 fn add_parameter(mut names: Set<str>, arg: Arg, mut context: Symbols) -> bool {
     let key = context.key(arg.arg)
-    if arg.arg == "__debug__" { return false }
+    context.check_store(arg.arg, arg.span)
     if names.contains(key) {
         return context.scope_error(arg.span, "duplicate argument '${arg.arg}' in function definition")
     }
@@ -72,10 +72,9 @@ fn Arena.collect_target(a: Arena, root: ExprId, prefix: str, mut names: Set<str>
         let id = pending.pop() catch { NotFound => return false }
         match a.expressions[id.index].node {
             .Name { id: name, .. } => {
-                if name == "__debug__" { return false }
                 names.insert(private_key(prefix, name))
             }
-            .Attribute { attr, .. } => { if attr == "__debug__" { return false } }
+            .Attribute { .. } => {}
             .Subscript { .. } => {}
             .Tuple { elts, .. } | .List { elts, .. } => {
                 let star = false
@@ -204,7 +203,7 @@ fn Arena.check_expression(a: Arena, root: ExprId, mut names: Symbols, track: boo
                 }
                 if scope.target { return false }
                 let .Name { id, .. } = a.expressions[target.index].node else { return false }
-                if id == "__debug__" { return false }
+                if id == "__debug__" { c.push(target, scope) }
                 let at = a.expressions[target.index].span
                 if c.bound(scope, names.key(id)) {
                     if scope.condition && scope.binding is .Some(index) &&
@@ -301,7 +300,17 @@ fn Arena.check_expression(a: Arena, root: ExprId, mut names: Symbols, track: boo
                     c.optional(keys[i], scope)
                 }
             }
-            .Starred { value, .. } | .Attribute { value, .. } => c.push(value, scope),
+            .Starred { value, .. } => c.push(value, scope),
+            .Attribute { value, attr, ctx } => {
+                if visit.store { names.check_store(attr, span) }
+                else {
+                    // Evaluate the receiver before the attribute store.
+                    if ctx == .Store && attr == "__debug__" {
+                        c.pending.push(Visit { id: visit.id, scope, store: true })
+                    }
+                    c.push(value, scope)
+                }
+            }
             .Subscript { value, slice, .. } => {
                 c.push(slice, scope)
                 c.push(value, scope)
@@ -327,7 +336,8 @@ fn Arena.check_expression(a: Arena, root: ExprId, mut names: Symbols, track: boo
                 c.push(condition, scope)
             }
             .Name { id, ctx } => {
-                if ctx != .Load && id == "__debug__" { return false }
+                if ctx == .Store { names.check_store(id, span) }
+                if ctx == .Del && id == "__debug__" { names.compiler_error(span, "cannot delete __debug__") }
                 if track && !c.postponed && !scope.lambda_body && scope.binding.is_none() {
                     if ctx == .Load { let key = names.key(id); names.reads.insert(move key) }
                     else { names.bind(id) }
@@ -420,12 +430,12 @@ fn Arena.check_suite(a: Arena, body: Vec<StmtId>, mut names: Symbols, flow: Flow
                         if msg is .Some(m) && !a.check_value(m, mut names) { return false }
                     }
                     .Assign { targets, value, .. } => {
+                        if !a.check_value(value, mut names) { return false }
                         for target in targets {
                             if !a.collect_target(target, names.private_prefix, mut names.seen) || !a.check_value(target, mut names) {
                                 return false
                             }
                         }
-                        if !a.check_value(value, mut names) { return false }
                     }
                     .AnnAssign { target, annotation, value, simple } => {
                         if simple != 0 &&
@@ -436,6 +446,15 @@ fn Arena.check_suite(a: Arena, body: Vec<StmtId>, mut names: Symbols, flow: Flow
                                 return names.scope_error(span, "annotated name '$id' can't be $kind")
                             }
                             names.annotated.insert(move key)
+                        }
+                        if value is .Some(v) {
+                            if !a.check_value(v, mut names) { return false }
+                        } else {
+                            // No emitted store. The compiler checks the whole annotation.
+                            match a.expressions[target.index].node {
+                                .Name { id, .. } | .Attribute { attr: id, .. } => names.check_store(id, span),
+                                _ => {}
+                            }
                         }
                         // An uninitialized grouped name is neither bound nor read.
                         // Target legality and annotation uses still matter.
@@ -453,10 +472,20 @@ fn Arena.check_suite(a: Arena, body: Vec<StmtId>, mut names: Symbols, flow: Flow
                         if !a.check_value(annotation, mut names) { return false }
                         names.local_annotation = false
                         names.deferring = false
-                        if value is .Some(v) && !a.check_value(v, mut names) { return false }
                     }
                     .AugAssign { target, value, .. } => {
-                        if !a.check_value(target, mut names) || !a.check_value(value, mut names) { return false }
+                        // Augmented attributes evaluate the receiver, bypassing the
+                        // ordinary attribute store check. Names store after the RHS.
+                        match a.expressions[target.index].node {
+                            .Attribute { value: receiver, .. } => {
+                                if !a.check_value(receiver, mut names) { return false }
+                            }
+                            .Name { .. } => {}
+                            _ => { if !a.check_value(target, mut names) { return false } }
+                        }
+                        if !a.check_value(value, mut names) { return false }
+                        if a.expressions[target.index].node is .Name { .. } &&
+                            !a.check_value(target, mut names) { return false }
                     }
                 }
             }
@@ -471,7 +500,7 @@ fn Arena.check_compound(a: Arena, index: u64, span: Span, mut names: Symbols, fl
     let node = a.compounds[index]
     match node {
         .TypeAlias { .. } | .FunctionDef { .. } | .AsyncFunctionDef { .. } | .ClassDef { .. } =>
-            a.check_definition(node, mut names),
+            a.check_definition(node, span, mut names),
         .Match { subject, cases } => a.check_match(subject, cases, mut names, flow),
         .If { .. } => a.check_branches(index, mut names, flow),
         .While { r#test: condition, body, orelse } => {
@@ -486,8 +515,8 @@ fn Arena.check_compound(a: Arena, index: u64, span: Span, mut names: Symbols, fl
                 }
                 names.uses_async = true
             }
-            a.collect_target(target, names.private_prefix, mut names.seen) && a.check_value(target, mut names) &&
-                a.check_value(iter, mut names) && a.check_suite(body, mut names, flow.loop_body()) &&
+            a.check_value(iter, mut names) && a.collect_target(target, names.private_prefix, mut names.seen) &&
+                a.check_value(target, mut names) && a.check_suite(body, mut names, flow.loop_body()) &&
                 a.check_suite(orelse, mut names, flow)
         }
         .With { items, body, .. } | .AsyncWith { items, body, .. } => {
@@ -523,7 +552,7 @@ fn Arena.check_compound(a: Arena, index: u64, span: Span, mut names: Symbols, fl
                     names.compiler_error(handler.span, "default 'except:' must be last")
                 }
                 if handler.name is .Some(name) {
-                    if name == "__debug__" { return false }
+                    names.check_store(name, handler.span)
                     names.bind(name)
                 }
                 if !a.check_suite(handler.body, mut names, caught) {

@@ -123,7 +123,7 @@ fn Symbols.import_aliases(mut s: Symbols, aliases: Vec<Alias>, span: Span, futur
         let end: u64 = 0
         while end < alias.name.len() && alias.name.byte(end) != 46 { end += 1 }
         let name = if alias.asname is .Some(id) { id.clone() } else { alias.name[0..end].clone() }
-        if name == "__debug__" { return false }
+        s.check_store(name, span)
         // DEF_IMPORT supplies a closure binding, but does not by itself
         // count as a use or assignment before a global/nonlocal directive.
         let key = s.key(name)

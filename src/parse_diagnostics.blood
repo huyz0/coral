@@ -31,7 +31,11 @@ fn syntax_token(p: Parser, s: Source, file: str, msg: str, mode: InputMode)
     -> Option<Diagnostic> fails { SourceError } {
     let i = p.cursor.index
     let t = p.stream.tokens[i]
-    if t.kind != "NEWLINE" { return .Some(syntax_span(s, file, t.start, t.end, msg, mode)?) }
+    if t.kind != "NEWLINE" {
+        let d = syntax_span(s, file, t.start, t.end, msg, mode)?
+        d.requires_eof = t.kind == "ENDMARKER" || (t.kind == "DEDENT" && t.start == s.normalized.len())
+        return .Some(move d)
+    }
     // A trailing comment belongs to the logical newline for the parser.
     let at = t.start
     if i > 0 && p.stream.tokens[i-1].kind == "COMMENT" { at = p.stream.tokens[i-1].start }
@@ -166,6 +170,7 @@ fn handler_issue(p: Parser, s: Source, file: str, mode: InputMode)
     let suffix: u64 = if eof && (mode == .Exec || terminated) { 1 } else { 0 }
     let d = scan_point(s, file, at, msg, suffix == 1 || mode == .Exec || s.at_normalized(at)?.line < s.lines.len())?
     d.stage = "parse"
+    d.requires_eof = eof
     d.offset = s.logical_column(at, suffix)?
     d.end_offset = .Some(-1)
     .Some(move d)

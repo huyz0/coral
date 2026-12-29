@@ -5,6 +5,9 @@ struct CodecFailure { hex: str, start: u64, end: u64, reason: str }
 
 struct Diagnostic {
     virtual_newline: bool = false,
+    // Internal provenance only. A stream decoder may still supply the
+    // next token when the parser saw a synthetic end of its input.
+    requires_eof: bool = false,
     codec: Option<CodecFailure> = .None,
     stage: str, category: str = "SyntaxError", msg: str, filename: str,
     lineno: u64, offset: i64, text: Option<str> = .None,
@@ -15,6 +18,10 @@ fn Diagnostic.contextual(d: Diagnostic) -> bool { d.stage == "scope" || d.stage 
 
 fn Diagnostic.render(d: Diagnostic) -> str {
     let out = ""
+    if d.category == "UnicodeDecodeError" && d.codec.is_none() {
+        // CPython 3.12's incremental stream decoder failed on parser retry.
+        out.push("Traceback (most recent call last):\n  File \"<frozen codecs>\", line 322, in decode\n")
+    }
     if d.contextual() && d.text.is_none() {
         out.push("  File \"${d.filename}\", line ${d.lineno}\n")
     }
@@ -107,6 +114,7 @@ fn delimiter_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, at: u64, fil
         let final_line = last.line == before.line || (last.line == before.line+1 && text.ends_with("\n"))
         let d = scan_point(s, file, start, "'${text[start..start+1]}' was never closed", final_line)?
         d.end_offset = .Some(0)
+        d.requires_eof = true
         return .Some(move d)
     }
     let close = text[at..at+1]
@@ -159,6 +167,7 @@ fn lexical_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanErr
                 let msg = if eof { "unexpected EOF while parsing" }
                     else { "unexpected character after line continuation character" }
                 let d = scan_point(s, file, at+1, msg, true)?
+                d.requires_eof = eof
                 d.end_offset = .Some(if eof { -1 } else { 0 })
                 return .Some(move d)
             }
@@ -170,6 +179,7 @@ fn lexical_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanErr
             let lit = literal_extent(text, scanner.offset)
             if lit.kind != "ERROR" { return .None }
             let d = scan_point(s, file, lit.at, lit.message, false)?
+            d.requires_eof = lit.message.contains("unterminated triple-quoted")
             if lit.message.starts_with("leading zeros") {
                 // This tokenizer diagnostic uses byte columns through
                 // the zero/underscore prefix, unlike ordinary bad digits.

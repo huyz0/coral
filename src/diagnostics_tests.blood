@@ -201,3 +201,38 @@ test "local annotations do not emit nested async comprehensions" {
         assert input_issue(std.bytes.of_str(text), "api", .Exec, true).is_none()
     }
 }
+
+test "reserved stores preserve symbol errors and nested target spans" {
+    let raw = std.bytes.of_str("π, *__debug__ = xs")
+    assert source_issue_mode(raw, "api", .Exec).is_none()
+    let .Some(d) = input_issue(raw, "api", .Exec, true) else { assert false; return }
+    assert d.stage == "compile" && d.msg == "cannot assign to __debug__"
+    assert d.offset == 6 && d.end_offset is .Some(15)
+    let .Some(del) = input_issue(std.bytes.of_str("del __debug__"), "api", .Exec, true) else { assert false; return }
+    assert del.msg == "cannot delete __debug__" && del.offset == 5
+    let .Some(s) = input_issue(std.bytes.of_str("__debug__=1\nglobal __debug__"), "api", .Exec, true) else { assert false; return }
+    assert s.stage == "scope" && s.lineno == 2
+    for text in ["del a.__debug__", "a.__debug__ += 1", "__debug__.x = y", "import __debug__ as x"] {
+        assert parse_input(source_text(text)?, .Exec)?.valid_context()
+    }
+}
+
+test "indirect UTF-8 flush during parser retry is a file traceback" {
+    let raw = std.enc.hex_decode_vec("2320636f64696e673a757466380a783d0a23e280")?
+    let .Some(api) = source_issue(raw, "case") else { assert false; return }
+    assert api.category == "SyntaxError" && api.msg.ends_with("invalid continuation byte")
+    let recovered: Option<Source> = .None
+    let .Some(file) = decode_issue(raw, .InvalidUtf8, "case", true, mut recovered) else { assert false; return }
+    assert file.category == "UnicodeDecodeError"
+    assert file.render().starts_with("Traceback (most recent call last):\n")
+    assert file.msg.ends_with("position 0-1: unexpected end of data")
+}
+
+test "pending handler and suite errors retain the origin of a dedent" {
+    for prefix in ["def f():\n try: pass\n", "def f():\n if q:\n"] {
+        let .Some(pending) = grammar_issue(source_text(prefix)?, "file", .Exec, false) else { assert false; return }
+        let .Some(complete) = grammar_issue(source_text("${prefix}pass\n")?, "file", .Exec, false) else { assert false; return }
+        assert pending.msg == complete.msg
+        assert pending.requires_eof && !complete.requires_eof
+    }
+}

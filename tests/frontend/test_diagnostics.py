@@ -572,11 +572,59 @@ def context_cases():
         yield "decode", "exec", b"# coding: utf-8\n" + suffix.encode() + b"\nx=\xff\n"
 
 
-def context_check(stage, adapter, rows):
+def target_cases():
+    # Compiler checks run after AST construction and scope resolution.
+    for prefix in ("", "def f():\n ", "async def f():\n ", "while True:\n "):
+        for body in ("__debug__ = 3", "del __debug__"):
+            for tail in ("", "  # π🌿\r\n"):
+                yield "compile", "exec", (prefix + body + tail).encode()
+    groups = {
+        "accepted": ("D", "a.D", "D.a=3", "del D.a", "a[D]=3", "del a[D]", "del a.D",
+                     "a.D += 1", "import D as x", "import D.a as m", "from x import D as y",
+                     "from D import x", "global D", "def f(): x: (D:=1)", "def f(): x: lambda D:1",
+                     "def f(): x: [1 for D in xs]", "def f(): x: f(D=1)", "class C: __debug=3",
+                     "from __future__ import annotations\nx: f(D=1)", "match v:\n case C.D: pass"),
+        "compile": ("D += 1", "D: int", "(D): int", "D: int=1", "a.D = 1", "a.D: int",
+                    "a.D: int=1", "x=D=1", "π, D=1,2", "x,*D=xs", "del π,D", "del (D,)",
+                    "(D:=3)", "[D:=x for x in y]", "[x for D in y]", "[x for a.D in y]",
+                    "[x for x in y if (D:=1)]", "for D in x: pass", "with f() as D: pass",
+                    "try: pass\nexcept E as D: pass", "try: pass\nexcept* E as D: pass",
+                    "def D(): pass", "async def D(): pass", "@foo\ndef D(π): pass",
+                    "class D: pass", "type D=int", "def f[D](): pass", "type T[D]=D",
+                    "class C[D]: pass", "def f[*D](): pass", "def f[**D](): pass",
+                    "def f(*D):pass", "def f(D): pass", "def f(D: T): pass", "lambda D: D",
+                    "def f(**D):pass", "f(D=1)", "class C(D=3): pass", "import D", "import D.a",
+                    "import x as D", "from x import D", "from x import a as D",
+                    "def f(): (D): int", "def f(): a.D: int", "class C: D=1", "if False: D=1",
+                    "D=await x", "D+=await x", "D:T=await x", "(D:=await x)", "D=f(a=1,a=2)",
+                    "def D(D): pass", "def D(): break", "for D in await t: pass",
+                    "match v:\n case D: pass\n case _: pass", "match v:\n case D | 1:pass",
+                    "(await x).D=0", "(await x).D:T=1", "(await x).D:T", "def f[D](D):pass",
+                    "def f[D](): break", "def f(D=await z): pass", "def f(D: await z):pass",
+                    "class D: return 1", "D=1;del D", "del D;D=2", "import x as D;global D",
+                    "print(73)\nD=2", "__ｄebug__=1"),
+        "scope": ("nonlocal D", "def f(): nonlocal D", "D=1\nglobal D", "D=1\nnonlocal x",
+                  "def f(D,D):pass", "def f(D):global D", "[D:=x for D in z]"),
+        "parse": ("D=1\nif x", "del D\nx="),
+        "scan": ("D=1\n0o9", "del D\n)"),
+    }
+    for pattern in ("D", "[D,D]", "[D,x,x]", "[x,x,D]", "[D,*x,*y]", "[*D]", "{'x': x, **D}", "C(D=x)", "C(a=D)", "1 as D"):
+        groups["compile"] += (f"match v:\n case {pattern}:pass",)
+    for kind, bodies in groups.items():
+        for body in bodies:
+            text = body.replace("D", "__debug__")
+            yield kind, "exec", text.encode()
+            if "\n" not in text:
+                yield kind, "single", (text + " # β\r\n").encode()
+    for text in ("lambda __debug__: 1", "(__debug__:=1)", "[1 for __debug__ in xs]"):
+        yield "compile", "eval", text.encode()
+
+
+def context_check(stage, adapter, rows, cases=context_cases):
     from test_ast import compare as compare_ast, expand
     counts = Counter()
     name = "β-probe.py"
-    for i, (kind, mode, raw) in enumerate(dict.fromkeys(context_cases())):
+    for i, (kind, mode, raw) in enumerate(dict.fromkeys(cases())):
         label = f"context-{i}-{mode}"
         def observe(flags):
             return json.loads(json.dumps(REF["observe"](raw, name, mode, flags)))
@@ -611,26 +659,84 @@ def context_check(stage, adapter, rows):
     return counts
 
 
-def alias_gap(stage, adapter, rows):
+def alias_cases():
+    for codec in ("utf8", "UTF8", "u8", "utf", "cp65001", "utf8-ucs2", "utf8-ucs4"):
+        for nl in ("\n", "\r\n"):
+            for body in ("x=", "if π", "__debug__=3", "pass", "0o8"):
+                for tail in (b"\xc2", b"\xe2\x80", b"\xf0\x90\x80", b"\xff", b"\xc2\n"):
+                    yield (f"# coding:{codec}{nl}{body}{nl}#").encode() + tail
+    for body in (" x=1", "if True:\npass", "try:pass", "if x:\n  pass", "if x:\n pass\n y=",
+                 "x=\\", "x=(", "if x:\n# foo", "x=\n#ok", "x=\n0o8", "return 1\nif q",
+                 "try:\n pass\nexcept E:", "def f(a,a):pass", "f'{}'", "1 +", "a+b=3",
+                 "def f():", "if x:", "print(73)\nx=", "x=1\nif q"):
+        yield (f"# coding:utf8\n{body}\n#").encode() + b"\xe2\x80"
+
+
+def handler_cases():
+    for alias in ("utf8", "utf", "UTF8", "cp65001", "u8", "utf8-ucs2", "utf8-ucs4"):
+        for body in ("try: pass", "try:\n pass"):
+            for after in ("", "pass\n", "x=1\n", "# hi\n", "finally: pass\n"):
+                for newline in ("\n", "\r\n"):
+                    prefix = f"# coding:{alias}\n{body}\n{after}".replace("\n", newline)
+                    for tail in (b"#\xc2", b"#\xe2\x80", b"#\xf0\x90\x80"):
+                        yield prefix.encode() + tail
+    # A real dedent may have the same end offset as a synthetic one.
+    for body in ("def f():\n try: pass", "def f():\n if q:", "match v:\n case _:"):
+        for after in ("", "# comment\n", "pass\n", "x=(\n"):
+            for newline in ("\n", "\r\n"):
+                prefix = f"# coding:utf8\n{body}\n{after}".replace("\n", newline)
+                yield prefix.encode() + b"#\xc2"
+
+
+def handler_check(stage, adapter, rows):
+    name = "β-probe.py"
+    counts = Counter()
+    for i, data in enumerate(handler_cases()):
+        observed = observe_bytes(data, name)
+        syntax = observe_bytes(data, name, ast.PyCF_ONLY_AST)
+        launches = REF["cli"](stage, data, observed)
+        check(stage, adapter, rows, counts, data, f"retry-{i}", "decode", name,
+              json.loads(json.dumps(syntax)), json.loads(json.dumps(observed)), launches)
+        rc, out, err = run(adapter, stage / "diag.py", "syntax", name, "exec")
+        if rc or err or out.strip() != rows[-1][2]:
+            raise ValueError(("syntax", data, rc, err, out))
+        if launches["file"]["stderr"].startswith("Traceback"):
+            counts["tracebacks"] += 1
+    return counts
+
+
+def alias_check(stage, adapter, rows):
     # A file decoder traceback remains distinct from the compile(bytes) error.
     raw = b"# coding:utf8\nx=\n#\xe2\x80"
     name = "β-probe.py"
     result = observe_bytes(raw, name)
     parsed = observe_bytes(raw, name, ast.PyCF_ONLY_AST)
-    check(stage, adapter, rows, Counter(), raw, "alias", "decode", name,
+    counts = Counter()
+    check(stage, adapter, rows, counts, raw, "alias", "decode", name,
           json.loads(json.dumps(parsed)), json.loads(json.dumps(result)), {})
     ref = REF["cli"](stage, raw, result)["file"]
+    cli(stage, raw, {"file": ref}, True, counts)
     reason = "'utf-8' codec can't decode bytes in position 0-1: unexpected end of data\n"
     traceback = ('Traceback (most recent call last):\n  File "<frozen codecs>", line 322, in decode\n'
                  'UnicodeDecodeError: ' + reason)
-    current = f'  File "{FILE}", line 2\n    x=\nSyntaxError: (unicode error) ' + reason
     actual = subprocess.run([ROOT / "build/coral", FILE], cwd=stage, env=REF["ENV"],
                             capture_output=True, stdin=subprocess.DEVNULL, timeout=10)
     if (ref["status"], ref["stdout"], ref["stderr"]) != (1, "", traceback):
         raise ValueError(ref)
-    if (actual.returncode, actual.stdout, actual.stderr) != (1, b"", current.encode()):
+    if (actual.returncode, actual.stdout, actual.stderr) != (1, b"", traceback.encode()):
         raise ValueError(actual)
-    return dict(api=1, file_different=1)
+    counts["tracebacks"] += 1
+    for i, data in enumerate(alias_cases()):
+        if data == raw:
+            continue
+        observed = observe_bytes(data, name)
+        syntax = observe_bytes(data, name, ast.PyCF_ONLY_AST)
+        launches = REF["cli"](stage, data, observed)
+        check(stage, adapter, rows, counts, data, f"alias-{i}", "decode", name,
+              json.loads(json.dumps(syntax)), json.loads(json.dumps(observed)), launches)
+        if launches["file"]["stderr"].startswith("Traceback"):
+            counts["tracebacks"] += 1
+    return counts
 
 
 def main():
@@ -659,7 +765,9 @@ def main():
             syntax = parser_check(stage, adapter, rows)
             headers = parser_check(stage, adapter, rows, header_cases)
             context = context_check(stage, adapter, rows)
-            alias = alias_gap(stage, adapter, rows)
+            targets = context_check(stage, adapter, rows, target_cases)
+            alias = alias_check(stage, adapter, rows)
+            retry = handler_check(stage, adapter, rows)
             ranges = order_check(stage, adapter, rows, ranges=True)
             ordered = order_check(stage, adapter, rows)
             cookies = order_check(stage, adapter, rows, cookies=True)
@@ -680,7 +788,8 @@ def main():
         with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
             vm(Path(folder), rows[start:start+600], check_accepted=True)
     print(json.dumps(dict(public=public, generated=extra, malformed=malformed, ordered=ordered, cookies=cookies,
-                          syntax=syntax, headers=headers, context=context, alias=alias, deferred=deferred,
+                          syntax=syntax, headers=headers, context=context, targets=targets, alias=alias,
+                          retry=retry, deferred=deferred,
                           competing=competing, ranges=ranges, vm=len(rows))))
 
 

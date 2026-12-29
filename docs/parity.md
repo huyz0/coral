@@ -31,6 +31,11 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native file contextual diagnostics | exact status and both streams | 288 / 288 | 0 | 0 | 0 | 0 |
 | Native command contextual diagnostics | eligible UTF-8 commands | 283 / 283 | 0 | 0 | 0 | 0 |
 | Native contextual execution controls | valid programs outside M0, file and command | 0 / 86 | 0 | 86 | 0 | 0 |
+| Native reserved targets | 175 contextual failures, 4 earlier errors and 38 controls | 217 / 217 | 0 | 0 | 0 | 0 |
+| VM reserved targets | serialized diagnostics and context checks | 217 / 217 | 0 | 0 | 0 | 0 |
+| Native file reserved targets | exact status and both streams | 107 / 107 | 0 | 0 | 0 | 0 |
+| Native command reserved targets | exact status and both streams | 107 / 107 | 0 | 0 | 0 | 0 |
+| Native target execution controls | valid programs outside M0, file and command | 0 / 40 | 0 | 40 | 0 | 0 |
 | Native parser diagnostics | 320 failures, 54 accepted trees across three modes | 374 / 374 | 0 | 0 | 0 | 0 |
 | VM parser diagnostics | serialized failures or accepted parse and context | 374 / 374 | 0 | 0 | 0 | 0 |
 | Native file parser diagnostics | exact stderr, stdout and exit | 210 / 210 | 0 | 0 | 0 | 0 |
@@ -47,9 +52,12 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | VM compound headers | serialized failures or accepted parse and context | 876 / 876 | 0 | 0 | 0 | 0 |
 | Native file compound headers | exact status and both streams | 216 / 216 | 0 | 0 | 0 | 0 |
 | Native command compound headers | exact status and both streams | 216 / 216 | 0 | 0 | 0 | 0 |
-| Native indirect UTF-8 | structured compile error | 1 / 1 | 0 | 0 | 0 | 0 |
-| VM indirect UTF-8 | serialized compile error | 1 / 1 | 0 | 0 | 0 | 0 |
-| Native file indirect UTF-8 | codec traceback missing | 0 / 1 | 1 | 0 | 0 | 0 |
+| Native indirect UTF-8 | structured byte compilation errors | 370 / 370 | 0 | 0 | 0 | 0 |
+| VM indirect UTF-8 | serialized byte compilation errors | 370 / 370 | 0 | 0 | 0 | 0 |
+| Native file indirect UTF-8 | includes 93 incremental decoder tracebacks | 370 / 370 | 0 | 0 | 0 | 0 |
+| Native handler retries | exact exceptions from both byte compilation requests | 444 / 444 | 0 | 0 | 0 | 0 |
+| VM handler retries | serialized byte compilation errors | 444 / 444 | 0 | 0 | 0 | 0 |
+| Native file handler retries | includes 180 decoder tracebacks | 444 / 444 | 0 | 0 | 0 | 0 |
 | Native generated diagnostics | decode and scan errors | 178 / 178 | 0 | 0 | 0 | 0 |
 | VM generated diagnostics | serialized error records | 178 / 178 | 0 | 0 | 0 | 0 |
 | Native file generated diagnostics | exact stderr, stdout and exit | 178 / 178 | 0 | 0 | 0 | 0 |

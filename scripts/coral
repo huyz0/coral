@@ -246,10 +246,14 @@ def diagnostics():
         headers=dict(parse=864, accepted=12, file=216, command=216, controls=6),
         context=dict(scope=261, compile=248, accepted=87, parse=10, scan=10, decode=5,
                      file=288, command=283, unsupported=86, trees=596, controls=6, context_controls=10),
-        alias=dict(api=1, file_different=1), deferred=dict(unsupported=12, refusals=8),
+        targets=dict(scope=12, compile=163, accepted=38, parse=2, scan=2, file=107, command=107,
+                     unsupported=40, trees=213, controls=6, context_controls=10),
+        alias=dict(decode=370, file=370, tracebacks=93, controls=3),
+        retry=dict(decode=444, file=444, tracebacks=180, controls=3),
+        deferred=dict(unsupported=12, refusals=8),
         competing=dict(scan=104, parse=96, decode=48, file=248, command=144, controls=6),
         ranges=dict(parse=270, accepted=30, file=300, file_refused=278, file_accepted=22,
-                    command=72, controls=6), vm=3361,
+                    command=72, controls=6), vm=4391,
     )
     if report != expected:
         raise ValueError(f"incomplete diagnostic verification: {report}")
