@@ -1,7 +1,7 @@
 [
   {"id": "M1-01", "title": "Fixture schema and CPython oracle", "needs": [], "status": "done", "owner": null, "evidence": "findings/m1-01.md"},
   {"id": "M1-02", "title": "Source map", "needs": [], "status": "done", "owner": null, "evidence": "findings/m1-02.md"},
-  {"id": "M1-03", "title": "Tokenizer core", "needs": ["M1-01", "M1-02"], "status": "queued", "owner": null, "evidence": null},
+  {"id": "M1-03", "title": "Tokenizer core", "needs": ["M1-01", "M1-02"], "status": "active", "owner": "cloud-m1-03", "evidence": null},
   {"id": "M1-04", "title": "Indentation", "needs": ["M1-03"], "status": "queued", "owner": null, "evidence": null},
   {"id": "M1-05", "title": "Literal forms", "needs": ["M1-03"], "status": "queued", "owner": null, "evidence": null},
   {"id": "M1-06", "title": "F-strings", "needs": ["M1-04", "M1-05"], "status": "queued", "owner": null, "evidence": null},
