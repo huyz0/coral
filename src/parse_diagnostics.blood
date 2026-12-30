@@ -5,6 +5,7 @@ namespace coral
 @derive(Copy)
 enum Failure {
     Other, Deferred, Colon, TokenColon, Parameters, ExceptionTypes, Handler, Multiple,
+    SecondStar, DefaultOperand { first: u64 }, RequiredParameter { at: u64, end: u64 },
     ParameterList { first: u64, subscription: bool }, DictKey { item: coral.ast.ExprId }, CallOrder { mapping: bool, depth: u64 },
     Condition { first: u64, value: coral.ast.ExprId },
     Bare { at: u64, end: u64 }, Assignment { value: coral.ast.ExprId, first: bool }
@@ -144,6 +145,16 @@ fn condition_issue(mut p: Parser, first: u64, value: coral.ast.ExprId, file: str
     }
     let msg = "cannot assign to $kind here. Maybe you meant '==' instead of '='?"
     .Some(syntax_span(s, file, start.normalized, end.normalized, msg, mode)?)
+}
+
+// The second star in invalid_star_etc must itself introduce a
+// comma or an entire param_no_default. Called only on a closed stream.
+fn second_star(mut p: Parser) -> bool {
+    p.advance() ?? return false
+    if p.at("COMMA") { return true }
+    let arg = parameter(mut p, 0, .Function, false) ?? return false
+    let more = parameter_end(mut p, mut arg, .Function) ?? return false
+    more || p.at("RPAR")
 }
 
 fn assignment_issue(p: Parser, value: coral.ast.ExprId, first: bool, file: str, mode: InputMode)
@@ -390,6 +401,45 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         .Colon | .TokenColon => return syntax_token(p, source, file, "expected ':'", mode)?,
         .Multiple => return syntax_token(p, source, file, "multiple statements found while compiling a single statement", mode)?,
         .Bare { at, end } => return .Some(syntax_span(source, file, at, end, "named arguments must follow bare *", mode)?),
+        .DefaultOperand { first } => {
+            // The comma must belong to this signature. An incomplete
+            // starred display inside the default has its own diagnostic.
+            if complete {
+                let depth: u64 = 0
+                let j = i
+                while j > 0 {
+                    j -= 1
+                    let token = p.stream.tokens[j]
+                    if token.start < first { break }
+                    match token.exact {
+                        "RPAR" | "RSQB" | "RBRACE" => depth += 1,
+                        "LPAR" | "LSQB" | "LBRACE" => {
+                            if depth == 0 { return .None }
+                            depth -= 1
+                        }
+                        _ => {}
+                    }
+                }
+                return syntax_token(p, source, file, "invalid syntax", mode)?
+            }
+        }
+        .RequiredParameter { at, end } => {
+            if complete {
+                let msg = "parameter without a default follows parameter with a default"
+                let d = syntax_span(source, file, at, end, msg, mode)?
+                return adjacency_line(p.stream, p.cursor, .Some(move d))?
+            }
+        }
+        .SecondStar => {
+            if complete {
+                let fallback = syntax_token(p, source, file, "invalid syntax", mode)?
+                let at = t.start
+                let stop = t.end
+                if !second_star(mut p) { return fallback }
+                let d = syntax_span(source, file, at, stop, "* argument may appear only once", mode)?
+                return adjacency_line(p.stream, p.cursor, .Some(move d))?
+            }
+        }
         .Condition { first, value } => {
             if !complete { return .None }
             let d = condition_issue(mut p, first, value, file, mode)?

@@ -104,7 +104,11 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | [Feature version wrapper](findings/m1-10.md) | invalid major and argument type, reference only | 0 / 2 | 0 | 2 | 0 | 0 |
 | Native [installed modules](findings/m1-12.md) | trees, public token records and compile flags, exec | 682 / 682 | 0 | 0 | 0 | 0 |
 | Native installed mutations | valid trees, token records and flags | 208 / 208 | 0 | 0 | 0 | 0 |
-| Native invalid mutations | compile exception fields | 460 / 475 | 5 | 10 | 0 | 0 |
+| Native invalid mutations | compile exception fields | 463 / 475 | 4 | 8 | 0 | 0 |
+| Native [function signatures](findings/m1-12-signatures.md) | valid trees and tokens | 68 / 68 | 0 | 0 | 0 | 0 |
+| Native function signatures | exception fields per mask | 204 / 204 | 0 | 0 | 0 | 0 |
+| VM function signatures | classifications and diagnostics | 544 / 544 | 0 | 0 | 0 | 0 |
+| Native function signatures file and command | exit and both streams per lane | 108 / 108 | 0 | 0 | 0 | 0 |
 | Native [condition assignments](findings/m1-12-conditions.md) | AST-only exceptions | 119 / 119 | 0 | 0 | 0 | 0 |
 | Native condition assignments compile | ordinary exceptions | 119 / 119 | 0 | 0 | 0 | 0 |
 | Native condition neighbors | valid trees and tokens | 68 / 68 | 0 | 0 | 0 | 0 |

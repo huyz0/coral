@@ -411,3 +411,33 @@ def debug_fields():
                      "f'''{x:{w}{{{q=\n!s}}'''",
                      "f'{q=}{k=}'", "f'{{{x=}}}'", "f'{x:{w}{k}}'", "f'{x:{w:{k}}}'"):
             yield mode, (prefix + item).encode(), True
+
+
+def signature_ranges():
+    # def and async def share the signature grammar. Lambda has separate
+    # invalid productions and should remain unaffected.
+    for mode in ("exec", "single"):
+        for intro in ("def f", "async def δ", "@dec\ndef wrap[T]"):
+            for params in ("a=1, b=2", "a=1, /, b=2", "a=1, *, b", "*args, x, **kwargs",
+                           "p=None, *, k=0", "p=π * n, q=2", "a, /, *args, b: T = 1"):
+                yield mode, (intro + "(" + params + "): pass\n").encode(), True
+            for params in ("a=None, b", "x=0, /, δ: T", "a, /, b=1, c", "x=1, y,\n z",
+                           "a=1,\n b: list[π]", "a=1, b:(\n T)", "x=0, y, # note\n z",
+                           "*args, *kwargs", "*, *var", "*a, *, b", "*a, b=1, *z: T",
+                           "*v, *w,\n x", "x, /, *args, *kwargs", "*a, *b=2", "*a, *",
+                           "p=None *, k=0", "p=f(π) *,\n k=2", "x=2 **, y", "a=1, b, *, z"):
+                yield mode, (intro + "(" + params + "): pass\r\n").encode(), False
+        yield mode, b"lambda a=1, *, b: b", True
+        for text in ("def f(a=1,b", "def f(*x,*y", "def f(*x,*y): ]"):
+            yield mode, text.encode(), False
+    for before in ("print(73)\n", "x =\n", "f'}'\n", "if ok:\n"):
+        for params in ("a=0,b", "*v,*w", "x=1 *, y=2"):
+            yield "exec", (before + "def f(" + params + "): pass\n").encode(), False
+    # Only the top-level starred annotation excludes invalid_star_etc.
+    # Preserve this distinction across keyword-only arguments.
+    for mode in ("exec", "single"):
+        for intro in ("def f", "async def δ", "@dec\ndef wrap[*Ts]"):
+            for annotation in ("*Ts", "*tuple[*Ts]", "tuple[*Ts]", "T"):
+                for suffix in ("**kw", "*q", "k: T=1, *q", "k=lambda x:x, *, z"):
+                    source = intro + "(*args: " + annotation + ", " + suffix + "): pass\n"
+                    yield mode, source.encode(), suffix == "**kw"

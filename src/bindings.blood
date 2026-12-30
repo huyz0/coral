@@ -49,7 +49,19 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
             signature.kwarg = .Some(move arg)
             break
         } else if p.at("STAR") {
-            if keyword_only { fail .Unsupported }
+            if keyword_only {
+                // invalid_star_etc accepts param_no_default or a bare
+                // comma before the keyword-only run. A leading star in
+                // the annotation selects a different production.
+                if kind == .Function {
+                    if signature.vararg is .Some(arg) && arg.annotation is .Some(id) &&
+                        p.arena.expression(id) is .Some(item) && item.node is .Starred { .. } {
+                        fail .Unsupported
+                    }
+                    p.failure = .SecondStar
+                }
+                fail .Unsupported
+            }
             keyword_only = true
             star = p.stream.tokens[p.cursor.index].start
             p.advance()?
@@ -74,11 +86,23 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
                 continue
             }
         } else {
+            let at = p.stream.tokens[p.cursor.index].start
             let arg = parameter(mut p, depth, kind, false)?
+            let stop = p.end
             let default_value: Option<coral.ast.ExprId> = .None
             if p.at("EQUAL") {
                 p.advance()?
-                default_value = .Some(eval_expression(mut p, depth)?)
+                let first = p.stream.tokens[p.cursor.index].start
+                let value = eval_expression(mut p, depth) catch { error => {
+                    // A multiplication missing its operand can end at the
+                    // next parameter separator. Preserve nested failures.
+                    if kind == .Function && p.failure is .Other && p.at("COMMA") &&
+                        p.end > 0 && p.stream.source.normalized.byte(p.end-1) == 42 {
+                        p.failure = .DefaultOperand { first }
+                    }
+                    fail error
+                } }
+                default_value = .Some(value)
             }
             let more = parameter_end(mut p, mut arg, kind)?
             if keyword_only {
@@ -89,6 +113,13 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
                 if default_value is .Some(value) {
                     signature.defaults.push(value)
                 } else if !signature.defaults.is_empty() {
+                    // Only a comma or the closing delimiter completes
+                    // param_no_default. Do not consume an invalid suffix.
+                    // A repeated positional-only separator has priority.
+                    let repeated = !signature.posonlyargs.is_empty() && p.at("SLASH")
+                    if kind == .Function && !repeated && (more || p.at(end)) {
+                        p.failure = .RequiredParameter { at, end: stop }
+                    }
                     fail .Unsupported
                 }
             }
