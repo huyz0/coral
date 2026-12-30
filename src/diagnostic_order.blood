@@ -278,6 +278,83 @@ fn header_colon(source: Source, move tokens: Vec<Token>, file: str, mode: InputM
     .None
 }
 
+// If the parser already failed on NAME STRING, it never consumed
+// the unexpected indent. Its tokenizer retry can reach an unmatched
+// closer. Prove the failure on the original prefix before dropping
+// the indentation diagnosis. A valid line such as return "x" must
+// continue to report the indentation error.
+fn failed_before_indent(source: Source, move tokens: Vec<Token>, mode: InputMode, line: u64)
+    -> bool fails { SourceError } {
+    let limit = source.checkpoints[source.lines[line-1]].normalized
+    // Blank and comment-only lines don't finish a new statement.
+    while !tokens.is_empty() {
+        let last = tokens[tokens.len()-1]
+        if last.start < limit && last.kind != "NL" && last.kind != "COMMENT" { break }
+        tokens.truncate(tokens.len()-1)
+    }
+    if tokens.is_empty() || tokens[tokens.len()-1].kind != "NEWLINE" { return false }
+    emit(mut tokens, "ENDMARKER", limit, limit)
+    let stream = TokenStream { source: source_text(source.normalized)?, tokens: move tokens }
+    let cursor = stream.cursor()
+    let p = Parser { stream: move stream, cursor, scanner: Scanner { layout: new_layout() },
+        arena: coral.ast.new_arena() }
+    let parsed = try grammar_root(mut p, mode, [])
+    if !(parsed is .Err(.Unsupported)) || !(p.failure is .Other) || !p.at("STRING") { return false }
+    let .Some(left) = p.disjunction else { return false }
+    let word = p.stream.tokens[left.first]
+    let .Some(node) = p.arena.expression(left.id) else { return false }
+    word.kind == "NAME" && word.end == left.end && left.end == p.end && node.node is .Name { .. }
+}
+
+// On a missing field close the quote can end the f-string while the
+// tokenizer still has the field's opening brace on its bracket stack.
+// Retry only a single-line, non-nested spec. Reuse ordinary tokens to
+// distinguish nested brackets, comments and strings from a real close.
+// No tokens from this retry can enter the accepting parser.
+fn spec_close(s: Source, tokens: Vec<Token>, scanner: Scanner, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    if scanner.modes.frames.len() != 2 || tokens.is_empty() { return .None }
+    let frame = scanner.modes.frames[1]
+    let text = s.normalized
+    let i = tokens[tokens.len()-1].end
+    let limit = i
+    while limit < text.len() && text.byte(limit) != 10 { limit += 1 }
+    let window = text[0..limit]
+    let retry = Scanner { layout: new_layout(), offset: i }
+    retry.layout.closers.push(125)
+    let tail: Vec<Token> = []
+    if frame.mode is .Conversion {
+        // The public scanner stops at the first stray conversion
+        // operand. Find a colon at field depth, never one inside a slice.
+        loop {
+            if retry.offset >= limit { return .None }
+            retry.fill(window, mut tail, tail.len()+1) ?? return .None
+            if retry.layout.closers.is_empty() || tail.is_empty() { return .None }
+            if retry.layout.closers.len() == 1 && tail[tail.len()-1].exact == "COLON" { break }
+        }
+        i = retry.offset
+    } else if !(frame.mode is .Spec) || tokens[tokens.len()-1].exact != "COLON" { return .None }
+    while i < limit && text.byte(i) != frame.quote {
+        let c = text.byte(i)
+        if c == 123 || c == 125 || c == 92 { return .None }
+        i += 1
+    }
+    if i+frame.width >= limit { return .None }
+    if frame.width == 3 && (text.byte(i+1) != frame.quote || text.byte(i+2) != frame.quote) { return .None }
+    retry.offset = i+frame.width
+    while retry.offset < limit {
+        let result = try retry.fill(window, mut tail, tail.len()+1)
+        if result is .Err(.Layout) {
+            let at = retry.layout.error_at
+            if at >= limit || !retry.layout.closers.is_empty() { return .None }
+            if text.byte(at) != 41 && text.byte(at) != 93 { return .None }
+            return delimiter_issue(s, tokens, scanner, at, file, mode)?
+        }
+        if result is .Err(_) || retry.layout.closers.is_empty() { break }
+    }
+    .None
+}
+
 priv fn grammar_window(source: Source, file: str, mode: InputMode, compile: bool, streaming: bool) -> Option<Diagnostic> {
     let scanner = Scanner { layout: new_layout() }
     let tokens: Vec<Token> = []
@@ -292,6 +369,16 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, compile: bool
         retry = scanner.modes.lone_close.is_some() || retry_allowed(scanner, source.normalized, error)
     }
     let prior = prefix_issue(source, tokens, file, retry) ?? .None
+    if !streaming && source.repairs.is_empty() && field.is_none() {
+        if prior is .Some(d) && d.msg == "unexpected indent" && issue is .Some(close) &&
+            close.msg.starts_with("unmatched '") && close.lineno == d.lineno &&
+            (failed_before_indent(source, tokens.clone(), mode, d.lineno) ?? false) {
+            prior = .None
+        }
+        if prior.is_none() && issue.is_none() && result is .Err(.Literal) {
+            issue = spec_close(source, tokens, scanner, file, mode) ?? .None
+        }
+    }
     if (mode == .Eval || mode == .FuncType) && prior.is_none() && field.is_none() &&
         issue is .Some(d) && d.msg.ends_with("was never closed") && root_assignment(tokens) is .Some(i) {
         let start = tokens[i].start

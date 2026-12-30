@@ -521,3 +521,31 @@ def completed_ranges():
     for prefix in ("x =\n", "print(73)\n", 'f"}"\n'):
         for body in ("(*x)", "if obj.m() ! n: pass", "a if y = b", 'f(k=1, ｐｒｉｎｔ "x")'):
             yield "exec", (prefix + body + "\n").encode(), False
+
+
+def close_ranges():
+    # A spec quote can leave the field opener on the tokenizer stack.
+    # Keep bracket characters in nested expressions and strings distinct.
+    for mode in ("exec", "single", "eval"):
+        for name in ("x", "π"):
+            for expr in (name, name + "!r", name + "!a (a b)", name + "!s [0:1]"):
+                for end in (":')", ":>4']", ":', arg=f(')'))", ":', flag=1)\r\n"):
+                    yield mode, ("f'{" + expr + end).encode(), False
+            for spec in (":", "!s:>3", "!a", "!r:{width}"):
+                yield mode, ("f'{" + name + spec + "}'\n").encode(), True
+        for start in ("x''", 'E "π"', 'obj "x" # c'):
+            for end in ("\n )", '\n  "z"]', "\r\n\t}", "\n# c\n   v)\n"):
+                yield mode, (start + end).encode(), False
+    for mode in ("exec", "single"):
+        for prefix in ("if ok:\n ", "def f():\n "):
+            for word in ("raise E", "return item"):
+                yield mode, (prefix + word + "'x'\n    'y')\n").encode(), False
+            yield mode, (prefix + "raise E('x'\n    'y')\n").encode(), True
+    # A valid first statement never triggers the malformed-prefix retry.
+    for prefix in ("x", 'raise E("s")', 'assert "test"', 'return "s"', 'a = "s"'):
+        yield "exec", (prefix + '\n   "q")').encode(), False
+    for header in (b"", b"# coding:utf-8\n", b"#coding:utf8\r\n", b"\xef\xbb\xbf"):
+        for src in (b"f'{x!r ():')", b"x''\n )"):
+            yield "exec", header + b"print(73)\n" + src, False
+    for prefix in ("x =\n", "1 2; ", "  "):
+        yield "exec", (prefix + "f'{x!r ():')").encode(), False

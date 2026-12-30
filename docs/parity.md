@@ -104,7 +104,11 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | [Feature version wrapper](findings/m1-10.md) | invalid major and argument type, reference only | 0 / 2 | 0 | 2 | 0 | 0 |
 | Native [installed modules](findings/m1-12.md) | trees, public token records and compile flags, exec | 682 / 682 | 0 | 0 | 0 | 0 |
 | Native installed mutations | valid trees, token records and flags | 208 / 208 | 0 | 0 | 0 | 0 |
-| Native invalid mutations | compile exception fields | 473 / 475 | 1 | 1 | 0 | 0 |
+| Native invalid mutations | compile exception fields | 475 / 475 | 0 | 0 | 0 | 0 |
+| Native [competing delimiters](findings/m1-12-close.md) | valid trees and tokens | 28 / 28 | 0 | 0 | 0 | 0 |
+| Native competing delimiters | exception fields per mask | 156 / 156 | 0 | 0 | 0 | 0 |
+| VM competing delimiters | classification and diagnostic records against native | 368 / 368 | 0 | 0 | 0 | 0 |
+| Native competing delimiters file and command | exit and both streams per lane | 64 / 64 | 0 | 0 | 0 | 0 |
 | Native [completed expressions](findings/m1-12-expressions.md) | valid trees and tokens | 66 / 66 | 0 | 0 | 0 | 0 |
 | Native completed expressions | exception fields per mask | 132 / 132 | 0 | 0 | 0 | 0 |
 | VM completed expressions | classification and diagnostic records against native | 396 / 396 | 0 | 0 | 0 | 0 |
@@ -197,8 +201,9 @@ The [qualification rows](findings/m1-12.md) count distinct inputs to each
 interface. Use bytes for public tokens, mode and bytes within each fixed
 compiler lane, and include stack and flag settings for depth. Path counts,
 repeat runs, independent review and cross-suite overlaps are separate.
-The five unsupported invalid mutations and single unsupported authored error
-per API lack a diagnostic. None earns matching credit.
+The single unsupported authored error per API lacks a diagnostic and earns
+no matching credit. The 475 invalid edits cover one frozen installed corpus.
+Independent probes and reduced cases still contain discrepancies.
 
 The 115 cases are shared across two execution paths. Count them once per path. The original two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python with a statement AST, still unsupported by the evaluator. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
 

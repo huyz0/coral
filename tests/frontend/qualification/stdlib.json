@@ -14,9 +14,7 @@
         },
         "command": {},
         "diagnostic": {
-          "error.category": 1,
-          "match": 473,
-          "missing": 1
+          "match": 475
         },
         "file": {},
         "inputs": 683,
@@ -25,9 +23,7 @@
         },
         "records": 528862,
         "syntax": {
-          "error.category": 1,
-          "match": 473,
-          "missing": 1
+          "match": 475
         },
         "tokens": {
           "match": 208
@@ -46,9 +42,7 @@
         },
         "command": {},
         "diagnostic": {
-          "error.category": 1,
-          "match": 476,
-          "missing": 1
+          "match": 478
         },
         "file": {},
         "inputs": 686,
@@ -57,9 +51,7 @@
         },
         "records": 528862,
         "syntax": {
-          "error.category": 1,
-          "match": 476,
-          "missing": 1
+          "match": 478
         },
         "tokens": {
           "match": 208
@@ -189,7 +181,7 @@
     "vm_distinct_requests": 96
   },
   "cases": 1372,
-  "digest": "e964cd84d24fcef4b3c3eed0963eed28d486199bc7229ba6e26181defd32f45b",
+  "digest": "2b14acd237f062eeeb3913b35e7fbd9d3526620550434f5ba2c2368b520a5f2c",
   "groups": {
     "mutation": {
       "ast": {
@@ -202,15 +194,11 @@
       },
       "compiled": 208,
       "diagnostic": {
-        "different": 1,
-        "match": 684,
-        "missing": 1
+        "match": 686
       },
       "parsed": 208,
       "syntax": {
-        "different": 1,
-        "match": 684,
-        "missing": 1
+        "match": 686
       },
       "tokens": {
         "match": 208
