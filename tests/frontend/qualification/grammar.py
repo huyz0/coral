@@ -18,6 +18,13 @@ DISPATCH = {"simple_stmt": (28, 14, 29, 0, 19, 24, 27, 23, 25, 22, 1, 26, 20, 21
 STRING_ARMS = {
     ("atom", 1): 1, ("atom", 5): 0, ("string", 1): 0, ("strings", 1): 2,
 }
+# Separate non-name fields checked by recovery.debug_fields.
+DEBUG_ARMS = {
+    ("fstring", 1): 0, ("fstring_middle", 1): 0, ("fstring_middle", 2): 0,
+    ("fstring_replacement_field", 1): 0, ("fstring_conversion", 1): 0,
+    ("fstring_full_format_spec", 1): 0, ("fstring_format_spec", 1): 0,
+    ("fstring_format_spec", 2): 1,
+}
 HEADER = re.compile(r"^([a-z_]\w*)(?:\[[^]]+\])?\s*(?:\(memo\))?\s*:")
 # Quotes and comments precede punctuation so pipes inside strings, comments,
 # lookahead groups, brackets and C actions never start new alternatives.
@@ -72,6 +79,8 @@ def extract(raw):
                 kind = "ordinary"
             if rule in DISPATCH:
                 witness = f"root-{DISPATCH[rule][number-1]}-exec"
+            elif (rule, number) in DEBUG_ARMS:
+                witness = f"debug-{DEBUG_ARMS[rule, number]}"
             elif (rule, number) in STRING_ARMS:
                 witness = f"name-{STRING_ARMS[rule, number]}"
             else:

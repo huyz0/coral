@@ -339,3 +339,20 @@ def name_ranges():
             yield mode, (prefix + item).encode(), True
         for item in (r"1 2;'\N{LF}'", r"'\N{LF}' + (", r"'\N{LF}' + ]"):
             yield mode, (prefix + item).encode(), False
+
+
+def debug_fields():
+    # The debug spelling and the Constant's UTF-8 extent can begin
+    # at different fields. Keep adjacent fields and literal gaps paired.
+    for mode in ("exec", "single", "eval", "func_type"):
+        prefix = "(T)->" if mode == "func_type" else ""
+        for item in ("f'π{q= !r:>5}'", "f'{x:{w}{k=}}'", "f'{x:{w}{{{k=}}'",
+                     "f'{x:{w}{{{{{k=}}'", "f'{x:{w}π{k=}}'", "f'{x:{w}π{{{k=}}'",
+                     "f'{x:{w}{{π{k=}}'", "f'{x:{w}{k=:4}}'", "f'{x:{w!r}{k=:4}}'",
+                     "f'{x:>{w}{k=:4}}'", "f'{x:{w}{k=!s:4}}'", "f'{x:{w}{k=}{m=}}'",
+                     "rf'{x:{w:2}{κ = }}'", "Fr'{x:{α:>{z}}{k=}}'", "f'{x:{a:{b}}{k=}}'",
+                     "f'{x:{a}{b!s}{k=}}'", "f'{x:{w}{k=}}'+f'Z'", "f'Z'+f'{x:{w}{k=}}'",
+                     "f'''β{δ= # note\r\n!s}'''", "f'''{x:{w}{k= # x\n:3}}'''",
+                     "f'''{x:{w}{{{q=\n!s}}'''",
+                     "f'{q=}{k=}'", "f'{{{x=}}}'", "f'{x:{w}{k}}'", "f'{x:{w:{k}}}'"):
+            yield mode, (prefix + item).encode(), True

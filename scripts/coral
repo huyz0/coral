@@ -248,6 +248,7 @@ def qualification(full):
     boundary = None if full else dict(inputs=104, vm=184)
     braces = None if full else dict(inputs=143, vm=256)
     prefixes = None if full else dict(inputs=144, vm=288)
+    debug = None if full else dict(inputs=100, vm=175)
     names = None if full else dict(inputs=84, vm=147)
     conditions = None if full else dict(inputs=187, vm=374)
     headers = None if full else dict(inputs=137, vm=274)
@@ -262,7 +263,7 @@ def qualification(full):
     if report != dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded,
                       escapes=escapes, brackets=brackets, indents=indents,
                       delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
-                      conditions=conditions, names=names,
+                      conditions=conditions, names=names, debug=debug,
                       corpus=group,
                       digest=fingerprint, rows=rows, vm=vm,
                       spans=spans, groups=expected["groups"], accounting=expected["accounting"]):
@@ -298,7 +299,7 @@ def diagnostics():
                      unsupported=40, trees=213, controls=6, context_controls=10),
         alias=dict(decode=370, file=370, tracebacks=93, controls=3),
         retry=dict(decode=444, file=444, tracebacks=180, controls=3),
-        deferred=dict(parsed=6, unsupported=6, refusals=8, stream=9),
+        deferred=dict(parsed=6, unsupported=6, refusals=8, stream=9, value_error_refusals=4),
         competing=dict(scan=104, parse=96, decode=48, file=248, command=144, controls=6),
         ranges=dict(parse=270, accepted=30, file=300, file_refused=278, file_accepted=22,
                     command=72, controls=6), vm=4391,

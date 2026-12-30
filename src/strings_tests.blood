@@ -76,3 +76,27 @@ test "decoded-empty continuation anchors the merged format spec constant" {
     assert text.span.lineno == 1 && text.span.col_offset == 8
     assert text.span.end_lineno is .Some(2) && text.span.end_col_offset is .Some(0)
 }
+
+test "debug source in a spec is independent of the local Constant extent" {
+    let sources = ["f'{x:{w}{k=}}'", "f'{x:{w}{{{k=}}'", "f'{x:{w}{k=:4}}'",
+        "f'''{x:{w}{\n k = }}'''"]
+    let expected = ["w}{k=", "{{{k=", "w", "w}{\n k = "]
+    let starts: Vec<u64> = [9, 8, 9, 11]
+    let ends: Vec<u64> = [11, 13, 11, 5]
+    for i in 0..4 {
+        let tree = parse_eval(source_text(sources[i])?)?
+        let .Expression(id) = tree.root else { assert false; return }
+        let .Some(item) = tree.arena.expression(id) else { assert false; return }
+        let .JoinedStr(parts) = item.node else { assert false; return }
+        let .Some(field) = tree.arena.expression(parts[0]) else { assert false; return }
+        let .FormattedValue { format_spec: .Some(spec), .. } = field.node else { assert false; return }
+        let .Some(width) = tree.arena.expression(spec) else { assert false; return }
+        let .JoinedStr(children) = width.node else { assert false; return }
+        let .Some(text) = tree.arena.expression(children[1]) else { assert false; return }
+        assert text.node is .Constant { value: .Text(s), .. } && s == expected[i]
+        assert text.span.lineno == 1 && text.span.col_offset == starts[i]
+        let last: u64 = if i == 3 { 2 } else { 1 }
+        assert text.span.end_lineno is .Some(line) && line == last
+        assert text.span.end_col_offset is .Some(col) && col == ends[i]
+    }
+}

@@ -133,8 +133,8 @@
     "ordinary": 409,
     "retry-reference": 49,
     "rules": 244,
-    "untraced": 557,
-    "witness": 30
+    "untraced": 549,
+    "witness": 38
   },
   "groups": {
     "boundary": {
@@ -326,7 +326,7 @@
       "warnings": 0
     }
   },
-  "index": "d5078ff3718df5ee928caf8ff8d0c7735c7aebc8c940a22546bea07a57cfbdb4",
+  "index": "c6a6dd4a71b157dbe3e9681e6e40bc2ef90a4d865758c333adb3e1a1c57a3d48",
   "kinds": [
     "COLON",
     "COMMA",

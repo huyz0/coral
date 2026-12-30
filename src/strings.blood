@@ -69,7 +69,8 @@ fn string_group(mut p: Parser, start: Mark, depth: u64) -> coral.ast.ExprId fail
             joined = true
             let raw = !lit_quote(p.stream.source.normalized.byte(token.offset+1))
             p.advance()?
-            string_region(mut p, mut parts, raw, false, depth)?
+            let capture = DebugCapture {}
+            string_region(mut p, mut parts, raw, mut capture, 0, depth)?
             p.expect("FSTRING_END")?
         }
         first = false
@@ -86,25 +87,50 @@ fn string_group(mut p: Parser, start: Mark, depth: u64) -> coral.ast.ExprId fail
     p.arena.expr(.Constant { value: move value, kind: move parts.kind }, span)
 }
 
-fn string_region(mut p: Parser, mut parts: StringParts, raw: bool, in_spec: bool, depth: u64) fails { EvalError } {
+// CPython 3.12 keeps one source capture per f-string, including its
+// specs. This spelling can start before the current field's AST span.
+struct DebugCapture {
+    begin: u64 = 0, limit: u64 = 0,
+    spec: bool = false, debug: bool = false
+}
+
+fn string_region(mut p: Parser, mut parts: StringParts, raw: bool,
+    mut capture: DebugCapture, level: u64, depth: u64) fails { EvalError } {
+    let in_spec = level != 0
+    let after_text = false
     while p.at("FSTRING_MIDDLE") || p.at("LBRACE") {
         if p.at("LBRACE") {
-            replacement(mut p, mut parts, depth+1)?
+            // A brace reached through literal text starts a new buffer.
+            // An adjacent brace in a spec tail can reuse the prior one.
+            if after_text { capture.spec = false }
+            if level == 0 || after_text || (level == 1 && (capture.spec || capture.debug)) {
+                capture.begin = p.start().offset+1
+                capture.limit = 0
+            }
+            after_text = false
+            replacement(mut p, mut parts, mut capture, level, depth+1)?
         } else {
             let start = p.start()
             let index = p.cursor.index
             let limit = p.stream.tokens[index].end
-            // The scanner consumes a doubled brace but exposes just one
-            // byte to tokenize. The AST spans both bytes of the spelling.
-            let doubled = index+1 < p.stream.tokens.len() && p.stream.tokens[index+1].start == limit+1 &&
-                limit > start.offset && (p.stream.source.normalized.byte(limit-1) == 123 ||
-                p.stream.source.normalized.byte(limit-1) == 125)
             let extent = LiteralExtent { kind: "STRING", start: start.offset, end: limit,
                 form: "text", radix: 0, raw, body: start.offset, limit, message: "", warning: "", at: 0 }
             let data = literal_value(p.stream.source.normalized, extent, false)
             if data.deferred || data.message != "" { p.failure = .Deferred; fail .Unsupported }
             p.advance()?
-            if doubled { p.end += 1 }
+            // The scanner consumes both braces but exposes the first.
+            // Inspect the next offset only after any required refill.
+            let doubled = limit > start.offset && p.stream.tokens[p.cursor.index].start == limit+1 &&
+                (p.stream.source.normalized.byte(limit-1) == 123 ||
+                p.stream.source.normalized.byte(limit-1) == 125)
+            after_text = !doubled
+            if doubled {
+                p.end += 1
+                if p.stream.source.normalized.byte(limit-1) == 123 {
+                    capture.begin = limit
+                    capture.limit = 0
+                }
+            }
             // In a spec, a physical continuation still anchors the
             // merged constant even when decoding removes all its text.
             // flush omits a wholly empty run. Outer strings discard
@@ -121,14 +147,14 @@ fn string_region(mut p: Parser, mut parts: StringParts, raw: bool, in_spec: bool
 // Debug spelling comes from the normalized source, including trivia after
 // '='. The pinned tokenizer strips hash-to-newline text in this copy even
 // for a hash within a quoted expression. The expression itself is intact.
-fn StringParts.debug_text(mut parts: StringParts, text: str, opening: Mark, end: Mark) {
+fn StringParts.debug_text(mut parts: StringParts, text: str, opening: Mark, end: Mark, capture: DebugCapture) {
     let span = coral.ast.Span { lineno: opening.line, col_offset: opening.column+1,
         end_lineno: .Some(end.line), end_col_offset: .Some(end.column) }
     parts.extend(span, false)
-    let i = opening.offset+1
-    while i < end.offset {
+    let i = capture.begin
+    while i < capture.limit {
         if text.byte(i) == 35 {
-            while i < end.offset && text.byte(i) != 10 { i += 1 }
+            while i < capture.limit && text.byte(i) != 10 { i += 1 }
         } else {
             let scalar = std.text.decode_char(text, i)
             parts.units.push(scalar.c.to_u64())
@@ -137,7 +163,8 @@ fn StringParts.debug_text(mut parts: StringParts, text: str, opening: Mark, end:
     }
 }
 
-fn replacement(mut p: Parser, mut parts: StringParts, depth: u64) fails { EvalError } {
+fn replacement(mut p: Parser, mut parts: StringParts, mut capture: DebugCapture,
+    level: u64, depth: u64) fails { EvalError } {
     if depth > 128 { fail .Limit }
     let start = p.start()
     p.advance()?
@@ -145,9 +172,18 @@ fn replacement(mut p: Parser, mut parts: StringParts, depth: u64) fails { EvalEr
     let value = if p.at_word("yield") { yield_expression(mut p, depth)? } else { star_expressions(mut p, depth)? }
     let debug = p.at("EQUAL")
     if debug {
+        capture.debug = true
         p.advance()?
-        let end = p.start()
-        parts.debug_text(p.stream.source.normalized, start, end)
+    }
+    let end = p.start()
+    // A colon retains an already recorded boundary. Conversion and
+    // closing punctuation can replace it with the current position.
+    if level == 0 || (level == 1 && (capture.spec || capture.debug)) {
+        if !p.at("COLON") || capture.limit == 0 { capture.limit = end.offset }
+    }
+    if debug {
+        if level >= 2 { p.failure = .Deferred; fail .Unsupported }
+        parts.debug_text(p.stream.source.normalized, start, end, capture)
     }
     parts.flush(mut p)
     let conversion: i64 = -1
@@ -165,11 +201,15 @@ fn replacement(mut p: Parser, mut parts: StringParts, depth: u64) fails { EvalEr
         p.advance()?
         let spec = StringParts {}
         // CPython decodes spec escapes even with a raw outer prefix.
-        string_region(mut p, mut spec, false, true, depth)?
+        capture.spec = true
+        string_region(mut p, mut spec, false, mut capture, level+1, depth)?
         spec.flush(mut p)
         let span = p.location(colon)
         format_spec = .Some(p.arena.expr(.JoinedStr(move spec.values), span))
     }
+    if level == 1 && (capture.spec || capture.debug) { capture.limit = p.start().offset }
+    capture.spec = false
+    capture.debug = false
     p.expect("RBRACE")?
     let span = p.location(start)
     parts.values.push(p.arena.expr(.FormattedValue { value, conversion, format_spec }, span))

@@ -434,6 +434,21 @@ def deferred_check(stage, adapter):
             if run(ROOT / "build/coral", *args) != FAILURE:
                 raise ValueError((source, args))
             counts["refusals"] += 1
+    # CPython lacks debug metadata two specs deep and raises ValueError.
+    # Until supported, require an explicit refusal instead of a false tree.
+    for raw in (b"f'{x:{y:{k=}}}'", b"f'{x:{y:>{k=!s}}}'"):
+        path.write_bytes(raw)
+        for mask in (0, ast.PyCF_ONLY_AST):
+            try:
+                compile(raw, FILE, "exec", mask, dont_inherit=True)
+            except ValueError as exc:
+                if str(exc) != "field 'value' is required for Constant":
+                    raise
+            else:
+                raise ValueError(raw)
+            if run(adapter, path, "frontend", "exec", "12", str(mask)) != FAILURE:
+                raise ValueError((raw, mask))
+            counts["value_error_refusals"] += 1
     # The incomplete UTF-8 suffix is delivered only after the
     # incremental decoder has provided the preceding physical line.
     for literal in (br"'\N{LF}'", br"u'\N{HANGUL SYLLABLE GA}'", br"f'\N{LF}'"):

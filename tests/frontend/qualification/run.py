@@ -95,14 +95,18 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
         stage = Path(tmp)
         adapter = build_adapter(stage)
-        name_rows = []
+        name_rows, debug_rows = [], []
         if not args.stdlib:
             name_rows, name_checks = recovery.check(stage, adapter, recovery.name_ranges, "name")
             require(len(name_rows) == 84 and fingerprint(name_rows) ==
                     "25059f3b1eec682832988d057a66c0a9714f2e1381a764558de75dc1fb2b3837",
                     "changed ordinary named string inventory")
+            debug_rows, debug_checks = recovery.check(stage, adapter, recovery.debug_fields, "debug")
+            require(len(debug_rows) == 100 and fingerprint(debug_rows) ==
+                    "ab5f43256b3c8f470f5976c7c1a81ee191057eff359a73598e9233f6a4b09af7",
+                    "changed formatted debug inventory")
         result, cases, spans = collect(stage, adapter, args.stdlib, sys.stderr if args.observations else None,
-                                       witnesses=name_rows)
+                                       witnesses=[*name_rows, *debug_rows])
         if not args.stdlib:
             samples, checks = recovery.check(stage, adapter)
             require(len(samples) == 104 and fingerprint(samples) ==
@@ -167,6 +171,7 @@ def main():
     boundary = None if args.stdlib else dict(inputs=len(samples), vm=engine.vm(checks, 12))
     braces = None if args.stdlib else dict(inputs=len(brace_rows), vm=engine.vm(brace_checks, 12))
     prefixes = None if args.stdlib else dict(inputs=len(prefix_rows), vm=engine.vm(prefix_checks, 12))
+    debug = None if args.stdlib else dict(inputs=len(debug_rows), vm=engine.vm(debug_checks, 12))
     names = None if args.stdlib else dict(inputs=len(name_rows), vm=engine.vm(name_checks, 12))
     conditions = None if args.stdlib else dict(inputs=len(condition_rows), vm=engine.vm(condition_checks, 12))
     headers = None if args.stdlib else dict(inputs=len(header_rows), vm=engine.vm(header_checks, 12))
@@ -182,7 +187,7 @@ def main():
     print(json.dumps(dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded,
                           escapes=escapes, brackets=brackets, indents=indents,
                           delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
-                          conditions=conditions, names=names,
+                          conditions=conditions, names=names, debug=debug,
                           corpus=group,
                           digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],
