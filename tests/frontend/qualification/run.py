@@ -130,6 +130,10 @@ def main():
             require(len(delimiter_rows) == 188 and fingerprint(delimiter_rows) ==
                     "8f5444db3fcfb22da87151372b88a1ff065f71e658b95ec3299d66ddfce8b82c",
                     "changed delimiter retry coverage")
+            root_rows, root_checks = recovery.check(stage, adapter, recovery.root_ranges, "root")
+            require(len(root_rows) == 306 and fingerprint(root_rows) ==
+                    "29eef0f6c030c8c1a674e6709a6e1420587a3937973f9bbb9fd9c75c7426b529",
+                    "changed root precedence coverage")
             valid_files = recovery.encoded_files(stage)
             require(valid_files == 12, "changed valid encoded file inventory")
     if not args.stdlib:
@@ -139,6 +143,7 @@ def main():
     boundary = None if args.stdlib else dict(inputs=len(samples), vm=engine.vm(checks, 12))
     braces = None if args.stdlib else dict(inputs=len(brace_rows), vm=engine.vm(brace_checks, 12))
     prefixes = None if args.stdlib else dict(inputs=len(prefix_rows), vm=engine.vm(prefix_checks, 12))
+    roots = None if args.stdlib else dict(inputs=len(root_rows), vm=engine.vm(root_checks, 12))
     delimiters = None if args.stdlib else dict(inputs=len(delimiter_rows), vm=engine.vm(delimiter_checks, 12))
     indents = None if args.stdlib else dict(inputs=len(indent_rows), vm=engine.vm(indent_checks, 12))
     brackets = None if args.stdlib else dict(inputs=len(bracket_rows), vm=engine.vm(bracket_checks, 12))
@@ -147,7 +152,7 @@ def main():
                                             valid_files=valid_files)
     print(json.dumps(dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded,
                           escapes=escapes, brackets=brackets, indents=indents,
-                          delimiters=delimiters, corpus=group,
+                          delimiters=delimiters, roots=roots, corpus=group,
                           digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],
                           accounting=result["accounting"])))

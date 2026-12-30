@@ -189,3 +189,31 @@ def delimiter_ranges():
     for prefix in (b"print(73)\n", b"01\n", b"x =\n", b'f"{}" + '):
         for body in (b"(\n'\xff'", b"f'\xff' + ]"):
             yield "exec", b"# coding:utf-8\n" + prefix + body, False
+
+
+def root_ranges():
+    # The complete previously changed but still wrong subset of the
+    # 9,720-source delimiter sweep, across four grammar roots.
+    for mode in ("exec", "single", "eval", "func_type"):
+        roots = (b"[\n", b"{\n", "π(\n".encode()) if mode == "func_type" else (b"(T)->(\n",)
+        for root in roots:
+            for token in (b"'?'", b"b'?'", br"'\x0?f'", b'f"{\'?\'}"'):
+                for bad in (b"\xff", b"\xe2\x82"):
+                    for end in (b"", b"\n", b"\n+1", b"\n\n", b" + ']'"):
+                        yield mode, root + token.replace(b"?", bad) + end, False
+        prefix = b"(T)->" if mode == "func_type" else b""
+        for left, right in ((b"(\n", b")"), (b"[\n", b"]"), (b"{\n", b"}")):
+            yield mode, prefix + left + b"1" + right, True
+            yield mode, prefix + left + b"'\xff'\n", False
+        yield mode, prefix + b"(1 + 2)", True
+    for token in (b'f"{}?"', b'f"{v!z}?"'):
+        for bad in (b"\xff", b"\xe2\x82"):
+            for end in (b"\n]", b" + )\n", b" + [}", b"] #\xff", b"\r\n)", b"+1\n]"):
+                yield "single", b"pass\n" + token.replace(b"?", bad) + end, False
+    for prefix in (b"pass\n", b"x = 2\n", b"pass # comment\n", b"pass;\n"):
+        yield "single", prefix + b"'\xff'", False
+        yield "single", prefix + b"1", False
+    for mode in ("single", "exec"):
+        yield mode, b"def f() -> (\n T): pass\n", True
+        yield mode, b"def f() -> (\n'\xff'", False
+        yield mode, b"if x:\n pass\n", True

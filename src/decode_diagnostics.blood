@@ -187,6 +187,29 @@ fn literal_indent(s: Source, tokens: Vec<Token>, repairs: Vec<Repair>, at: u64,
     .None
 }
 
+// An opener on a previous line can still follow a rejected root.
+// Function types require an initial '('. For other roots, an arrow
+// after a complete expression cannot be a return annotation.
+fn rejected_root(s: Source, tokens: Vec<Token>, file: str, mode: InputMode,
+    opening: u64) -> Option<Diagnostic> fails { SourceError } {
+    for i in 0..tokens.len() {
+        let t = tokens[i]
+        if t.kind == "COMMENT" || t.kind == "ENCODING" || t.kind == "NL" { continue }
+        if t.kind == "NEWLINE" || t.kind == "INDENT" { break }
+        if mode == .FuncType {
+            if t.exact == "LPAR" { break }
+        } else {
+            if t.exact != "RARROW" { continue }
+            if !completed_root(s, tokens.clone(), .Eval, i) { break }
+        }
+        if s.at_normalized(t.start)?.line <= opening {
+            return .Some(syntax_span(s, file, t.start, t.end, "invalid syntax", mode)?)
+        }
+        break
+    }
+    .None
+}
+
 fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: InputMode,
     mut recovered: Option<Source>) -> Option<Diagnostic> {
     let bad = start
@@ -329,6 +352,12 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: In
                 prefix.truncate(prefix.len()-1)
             }
             if field is .Some(f) && f.cutoff >= prefix.len() { field = .None }
+            if mode == .Single && earlier_line {
+                let first = completed_issue(s, prefix.clone(), file, .Single, field.clone(), .None)
+                if first is .Some(d) && d.msg == "multiple statements found while compiling a single statement" {
+                    return first
+                }
+            }
             let earlier = completed_issue(s, move prefix, file, .Exec, move field, .None)
             if earlier.is_some() {
                 if closing && token.kind == "FSTRING_MIDDLE" { return lexical }
@@ -349,6 +378,8 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: In
             // only if it precedes the syntax error by a physical line.
             if delimiter && scanner.layout.error_at == s.normalized.len() &&
                 lexical is .Some(open) && open.lineno < (s.at_normalized(token.start) ?? return .None).line {
+                let invalid = rejected_root(s, tokens, file, mode, open.lineno) ?? .None
+                if invalid.is_some() { return invalid }
                 return lexical
             }
             let lit = literal_extent(s.normalized, token.start)

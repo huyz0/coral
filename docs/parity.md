@@ -96,6 +96,11 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native malformed prefixes | AST-only exceptions | 144 / 144 | 0 | 0 | 0 | 0 |
 | Native malformed prefix compile | ordinary compile exceptions | 144 / 144 | 0 | 0 | 0 | 0 |
 | VM malformed prefixes | classification and diagnostics against native | 288 / 288 | 0 | 0 | 0 | 0 |
+| Native [root precedence](findings/m1-12-roots.md) | AST-only exceptions | 286 / 286 | 0 | 0 | 0 | 0 |
+| Native root precedence compile | ordinary exceptions | 163 / 163 | 0 | 0 | 0 | 0 |
+| Native root neighbors | valid AST and tokens | 20 / 20 | 0 | 0 | 0 | 0 |
+| Native root precedence files | atomic refusals | 44 / 44 | 0 | 0 | 0 | 0 |
+| VM root precedence | classifications and diagnostics against native | 485 / 485 | 0 | 0 | 0 | 0 |
 | Native [delimiter retry](findings/m1-12-delimiters.md) | AST-only exceptions | 176 / 176 | 0 | 0 | 0 | 0 |
 | Native delimiter retry compile | ordinary exceptions | 166 / 166 | 0 | 0 | 0 | 0 |
 | Native balanced delimiters | valid AST and tokens | 12 / 12 | 0 | 0 | 0 | 0 |
