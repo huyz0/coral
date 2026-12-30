@@ -194,6 +194,10 @@ def main():
             require(len(deletion_rows) == 156 and fingerprint(deletion_rows) ==
                     "947d8bdcc83c23f6661b297390dc1da9702989913bec42f40911700a28e69cad",
                     "changed deletion or grouped condition controls")
+            recalled_rows, recalled_checks = recovery.check(stage, adapter, recovery.recalled_ranges, "recalled")
+            require(len(recalled_rows) == 210 and fingerprint(recalled_rows) ==
+                    "eb1664378ec45f91a9fec832eefdeffb0895887d56dd3de2adfcd77a91a55bc7",
+                    "changed continued deletion diagnostics or neighbors")
             valid_files = recovery.encoded_files(stage)
             require(valid_files == 12, "changed valid encoded file inventory")
     if not args.stdlib:
@@ -206,6 +210,7 @@ def main():
     debug = None if args.stdlib else dict(inputs=len(debug_rows), vm=engine.vm(debug_checks, 12))
     names = None if args.stdlib else dict(inputs=len(name_rows), vm=engine.vm(name_checks, 12))
     signatures = None if args.stdlib else dict(inputs=len(signature_rows), vm=engine.vm(signature_checks, 12))
+    recalled = None if args.stdlib else dict(inputs=len(recalled_rows), vm=engine.vm(recalled_checks, 12))
     deletion = None if args.stdlib else dict(inputs=len(deletion_rows), vm=engine.vm(deletion_checks, 12))
     items = None if args.stdlib else dict(inputs=len(item_rows), vm=engine.vm(item_checks, 12))
     close = None if args.stdlib else dict(inputs=len(close_rows), vm=engine.vm(close_checks, 12))
@@ -226,7 +231,7 @@ def main():
                           escapes=escapes, brackets=brackets, indents=indents,
                           delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
                           conditions=conditions, signatures=signatures, adjacent=adjacent, expr=expr,
-                          deletion=deletion, items=items, close=close, names=names, debug=debug,
+                          recalled=recalled, deletion=deletion, items=items, close=close, names=names, debug=debug,
                           corpus=group,
                           digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],

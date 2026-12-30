@@ -38,7 +38,9 @@ fn delete_target(p: Parser, id: coral.ast.ExprId, file: str, mode: InputMode)
         .Yield { .. } | .YieldFrom { .. } => "yield expression",
         _ => return .None
     }
-    expression_span(p, id, id, file, mode, "cannot delete $kind")?
+    let .Some(d) = expression_span(p, id, id, file, mode, "cannot delete $kind")? else { return .None }
+    d.recalled_end = item.span.end_col_offset
+    .Some(move d)
 }
 
 // Only replay the item that failed, outside the live parser. Conversion
@@ -50,14 +52,19 @@ fn deletion_issue(p: Parser, first: u64, file: str, mode: InputMode)
     let stop = p.cursor.index
     let leading = p.at("STAR") && stop == first
     if !leading && !p.line_end() && !p.at("COMMA") { return .None }
-    if leading {
+    if stop >= p.stream.tokens.len() { return .None }
+    let boundary = stop
+    if !leading {
+        while stop > first && (p.stream.tokens[stop-1].kind == "COMMENT" ||
+            p.stream.tokens[stop-1].kind == "NL") { stop -= 1 }
+    }
+    let dangling = stop > first && infix(p.stream.tokens[stop-1].exact).is_some()
+    if dangling { stop -= 1 }
+    else {
         while stop < p.stream.tokens.len() && p.stream.tokens[stop].kind != "NEWLINE" &&
-            p.stream.tokens[stop].kind != "ENDMARKER" { stop += 1 }
+            p.stream.tokens[stop].kind != "ENDMARKER" && p.stream.tokens[stop].exact != "SEMI" { stop += 1 }
     }
     if stop <= first || stop >= p.stream.tokens.len() { return .None }
-    let boundary = stop
-    if !leading && infix(p.stream.tokens[stop-1].exact).is_some() { stop -= 1 }
-    if stop <= first { return .None }
     let tokens: Vec<Token> = []
     for i in first..stop { tokens.push(p.stream.tokens[i].clone()) }
     let at = p.stream.tokens[stop].start
@@ -68,14 +75,37 @@ fn deletion_issue(p: Parser, first: u64, file: str, mode: InputMode)
         scanner: Scanner { layout: new_layout() } }
     let item = if leading { starred(mut retry, 0, true) ?? return .None }
         else { eval_expression(mut retry, 0) ?? return .None }
-    if !retry.at("ENDMARKER") && !(leading && (retry.at("COMMA") || retry.at("SEMI"))) { return .None }
-    let d = delete_target(retry, item, file, mode)?
-    if d.is_some() { return adjacency_line(retry.stream, retry.cursor, move d)? }
-    if stop != boundary {
+    if !retry.at("ENDMARKER") && !retry.at("COMMA") { return .None }
+    if dangling && !retry.at("ENDMARKER") { return .None }
+    let issue = delete_target(retry, item, file, mode)?
+    if issue.is_none() && dangling {
         let t = p.stream.tokens[stop]
-        return .Some(syntax_span(p.stream.source, file, t.start, t.end, "invalid syntax", mode)?)
+        let d = syntax_span(p.stream.source, file, t.start, t.end, "invalid syntax", mode)?
+        d.recalled_end = .Some(p.stream.source.at_normalized(t.end)?.utf8_column)
+        issue = .Some(move d)
     }
-    .None
+    let .Some(d) = move issue else { return .None }
+    // invalid_del_stmt consumes star_expressions before selecting its
+    // first invalid child. Follow the remaining items only to determine
+    // whether the tokenizer has already crossed the physical line.
+    // A failed operand has already stopped at its own lookahead.
+    let read = p.stream.tokens[boundary].start
+    if !dangling {
+        while retry.at("COMMA") {
+            retry.advance() ?? break
+            if retry.at("ENDMARKER") { break }
+            if retry.at("STAR") { starred(mut retry, 0, true) ?? break }
+            else { eval_expression(mut retry, 0) ?? break }
+        }
+        read = retry.stream.tokens[retry.cursor.index].start
+    }
+    let s = p.stream.source
+    if s.at_normalized(read)?.line > d.lineno {
+        d.text = .Some(error_line(s.normalized, s.at_column(d.lineno, 0)?, false))
+    } else {
+        d.recalled_end = .None
+    }
+    .Some(move d)
 }
 
 // invalid_named_expression excludes a leading list, tuple, generator,

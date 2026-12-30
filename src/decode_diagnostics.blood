@@ -522,5 +522,39 @@ fn input_issue(raw: [u8], file: str, mode: InputMode, compile: bool) -> Option<D
         return issue
     }
     let .Ok(source) = decoded else { return .None }
-    grammar_issue(source, file, mode, compile)
+    let issue = grammar_issue(source, file, mode, compile)
+    if source.encoding is .Latin1 && issue is .Some(d) && d.recalled_end is .Some(end) {
+        return .Some(recalled_bytes(source, d, end) ?? return issue)
+    }
+    issue
+}
+
+// compile(bytes) rereads an earlier physical line from the original
+// buffer as UTF-8 with replacement. File rendering instead has the
+// decoded line. Reapply the parser's byte columns to the recalled text,
+// counting complete scalars before each boundary.
+fn recalled_column(text: str, column: u64) -> i64 {
+    let i: u64 = 0
+    let result: i64 = 1
+    while i < text.len() {
+        i += std.text.decode_char(text, i).len
+        if i > column { break }
+        result += 1
+    }
+    result
+}
+
+fn recalled_bytes(s: Source, d: Diagnostic, end: u64) -> Diagnostic fails { SourceError } {
+    let start = s.at_column(d.lineno, 0)?.original
+    let stop = start
+    while stop < s.original.len() && s.original[stop] != 10 && s.original[stop] != 13 { stop += 1 }
+    let repairs: Vec<Repair> = []
+    let .Some(display) = display_source(s.original[start..stop], 0, "", mut repairs)
+        else { fail .InvalidPosition }
+    let first = s.at_column(d.lineno, (d.offset-1).to_u64())?.utf8_column
+    let mapped = d.clone()
+    mapped.offset = recalled_column(display.normalized, first)
+    mapped.end_offset = .Some(recalled_column(display.normalized, end))
+    mapped.text = .Some(display.normalized.clone())
+    mapped
 }

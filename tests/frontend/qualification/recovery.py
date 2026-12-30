@@ -627,3 +627,23 @@ def check_deletion(stage, exe):
         rows.append(row)
         cases.append((requests, wires))
     return rows, cases
+
+
+def recalled_ranges():
+    # Current vs earlier physical line, and a join beyond the point
+    # where star_expressions has already stopped. CLI receives decoded
+    # file text, while compile(bytes) can reread the original bytes.
+    for mode in ("exec", "single"):
+        for cookie, codec in (("", "utf8"), ("#coding:latin-1\n", "latin1"),
+                              ("#coding:iso-8859-1\n", "latin1")):
+            for newline in ("\n", "\r\n"):
+                for text in ("é(),\\\n x", "é()\\\n,x", "é(), q\\\n, z", "é(), q;\\\n z",
+                             "é+,\\\n q", "é+\\\n,q", "éé**\\\n,q", "é+ # note",
+                             "f'é', (x,\n y)", "[é, *q],\\\n z", "(é()\n )", "(é() +\n q)",
+                             "'Ã©',\\\n z", "é(), x+,\\\n z", "é(), q +\\\n ,z"):
+                    yield mode, (cookie + "del " + text).replace("\n", newline).encode(codec), False
+                for text in ("é,\\\n obj[k]", "(é,\n [x, f().y])"):
+                    yield mode, (cookie + "del " + text).replace("\n", newline).encode(codec), True
+    for text in ("print(73)\ndel x+,\\\nq", "1 2; del a+,\\\nq", "f'{}'\ndel é(),\\\n x",
+                 "del 1,\\\n q\n]", "del (a +,q)", "del x+, q; pass"):
+        yield "exec", text.encode(), False

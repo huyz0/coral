@@ -4,6 +4,8 @@ namespace coral
 struct CodecFailure { hex: str, start: u64, end: u64, reason: str }
 
 struct Diagnostic {
+    // Byte column retained only when a deletion retry rereads a line.
+    recalled_end: Option<u64> = .None,
     virtual_newline: bool = false,
     file_column: Option<i64> = .None,
     // Internal provenance only. A stream decoder may still supply the
