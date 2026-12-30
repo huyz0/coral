@@ -491,3 +491,33 @@ def check_adjacent(stage, exe):
         rows.append(row)
         cases.append((requests, wires))
     return rows, cases
+
+
+def completed_ranges():
+    # invalid_group and invalid_expression use the operand spans, including
+    # the star but excluding redundant parentheses around the condition.
+    for mode in ("exec", "single", "eval"):
+        for src in ("(*α)", "(*x * b)", "(*obj.π[1:])", "outer((*x))",
+                    "'s' if item[1] = 'f'", "(α) if (β) = 3", "λ if call() = 1",
+                    "[x for x in data if x ! 0]", "{k:v for k,v in data if k[:2] ! '__'}"):
+            yield mode, (src + "\n").encode(), False
+        for src in ("(*α,)", "(*x, *b)", "x if item[1] == 'f' else y",
+                    "[x for x in data if x != 0]", "f'{x!r}'"):
+            yield mode, (src + "\n").encode(), True
+        # Use NFKC only for identifying the two legacy names. Keep the
+        # original spelling for offsets, text, and both forms of stderr.
+        for name in ("print", "exec", "ｐｒｉｎｔ", "ｅｘｅｃ", "prⅰnt"):
+            for fmt in ('@ "x"', 'f(k=1, @ "x")', 'δ(**d, @ "π",)',
+                        'f(k=1, @ "x", y=2)', 'f(k=1, @ "x",\n y=2)'):
+                yield mode, (fmt.replace("@", name) + "\n").encode(), False
+            for fmt in ('@("π")', 'f(@, k=1)', 'f(k=1, v=@("x"))'):
+                yield mode, (fmt.replace("@", name) + "\n").encode(), True
+        for name in ("tag", "Print", "Ｅxec", "ｅｘｅｃｘ"):
+            yield mode, ('f(k=1, ' + name + ' "x")\n').encode(), False
+    for mode in ("exec", "single"):
+        for header in ("if x", "while obj.π()", "if a.lower()"):
+            for op in (" ! ", " != "):
+                yield mode, (header + op + "v: pass\n").encode(), op == " != "
+    for prefix in ("x =\n", "print(73)\n", 'f"}"\n'):
+        for body in ("(*x)", "if obj.m() ! n: pass", "a if y = b", 'f(k=1, ｐｒｉｎｔ "x")'):
+            yield "exec", (prefix + body + "\n").encode(), False

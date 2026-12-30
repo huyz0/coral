@@ -121,7 +121,10 @@ fn sequence_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
             return sequence_comp(mut p, depth, start, item, parens)?
         }
         if parens && elts.is_empty() && !p.at("COMMA") {
-            if star { fail .Unsupported }
+            if star {
+                if p.at("RPAR") { p.failure = .StarredGroup { item } }
+                fail .Unsupported
+            }
             p.expect(close)?
             return item
         }

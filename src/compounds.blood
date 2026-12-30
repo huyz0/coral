@@ -215,6 +215,10 @@ fn compound_statement(mut p: Parser, nesting: Nesting) -> coral.ast.StmtId fails
 fn header_condition(mut p: Parser) -> coral.ast.ExprId fails { EvalError } {
     let first = p.stream.tokens[p.cursor.index].start
     let value = named_expression(mut p, 0)?
+    if p.at("EXCLAMATION") {
+        p.failure = .GuardBang
+        fail .Unsupported
+    }
     if p.at("EQUAL") {
         p.failure = .Condition { first, value }
         fail .Unsupported

@@ -5,6 +5,8 @@ namespace coral
 @derive(Copy)
 enum Failure {
     Other, Deferred, Colon, TokenColon, Parameters, ExceptionTypes, Handler, Multiple,
+    GuardBang, StarredGroup { item: coral.ast.ExprId },
+    MissingElse { body: coral.ast.ExprId, condition: coral.ast.ExprId },
     SecondStar, DefaultOperand { first: u64 }, RequiredParameter { at: u64, end: u64 },
     ParameterList { first: u64, subscription: bool }, DictKey { item: coral.ast.ExprId }, CallOrder { mapping: bool, depth: u64 },
     Condition { first: u64, value: coral.ast.ExprId },
@@ -319,12 +321,16 @@ fn comma_issue(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnostic> 
 
 fn comma_span(p: Parser, left: coral.ast.ExprId, right: coral.ast.ExprId,
     file: str, mode: InputMode) -> Option<Diagnostic> fails { SourceError } {
+    expression_span(p, left, right, file, mode, "invalid syntax. Perhaps you forgot a comma?")?
+}
+
+fn expression_span(p: Parser, left: coral.ast.ExprId, right: coral.ast.ExprId,
+    file: str, mode: InputMode, msg: str) -> Option<Diagnostic> fails { SourceError } {
     let .Some(a) = p.arena.expression(left) else { return .None }
     let .Some(b) = p.arena.expression(right) else { return .None }
     let s = p.stream.source
     let at = s.at_utf8_column(a.span.lineno, a.span.col_offset)?.normalized
     let end = s.at_utf8_column(b.span.end_lineno ?? b.span.lineno, b.span.end_col_offset ?? b.span.col_offset)?.normalized
-    let msg = "invalid syntax. Perhaps you forgot a comma?"
     .Some(syntax_span(p.stream.source, file, at, end, msg, mode)?)
 }
 
@@ -383,6 +389,37 @@ fn simple_reference(s: TokenStream, stop: u64) -> bool {
     true
 }
 
+// The legacy NAME STRING production runs before the invalid_arguments
+// retry. Its decision uses the normalized Name id, its range the original
+// nodes. An attribute, a group or a composite left side cannot qualify.
+fn legacy_string(mut p: Parser, first: u64, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let .Some(left) = p.disjunction else { return .None }
+    let t = p.stream.tokens[first]
+    if first != left.first || t.kind != "NAME" || t.end != left.end || p.end != left.end { return .None }
+    let .Some(node) = p.arena.expression(left.id) else { return .None }
+    let .Name { id, .. } = node.node else { return .None }
+    let msg = if id == "print" { "Missing parentheses in call to 'print'. Did you mean print(...)?" }
+        else if id == "exec" { "Missing parentheses in call to 'exec'. Did you mean exec(...)?" }
+        else { return .None }
+    let cursor = p.cursor
+    let line = p.line
+    let start = p.line_start
+    let failure = p.failure
+    let rhs = try star_expressions(mut p, 0)
+    if rhs is .Ok(right) && (p.value_end() || p.at("RSQB")) {
+        let d = expression_span(p, left.id, right, file, mode, msg)?
+        return adjacency_line(p.stream, p.cursor, move d)?
+    }
+    p.cursor = cursor
+    p.line = line
+    p.line_start = start
+    p.end = left.end
+    p.failure = failure
+    p.disjunction = .Some(left)
+    .None
+}
+
 // invalid_arguments can finish its second args with a single NAME.
 // NAME STRING is excluded from the comma hint. Legacy lookahead then
 // reads the string and stops at the close or the next keyword's '='.
@@ -391,8 +428,7 @@ fn string_after_argument(mut p: Parser, first: u64) -> bool {
     let t = p.stream.tokens[first]
     if left.first != first || left.end != t.end || t.kind != "NAME" { return false }
     let .Some(node) = p.arena.expression(left.id) else { return false }
-    if !(node.node is .Name { .. }) { return false }
-    let name = p.stream.source.normalized[t.start..t.end]
+    let .Name { id: name, .. } = node.node else { return false }
     if name == "print" || name == "exec" { return false }
     let raw = p.stream.source.normalized
     let extent = literal_extent(raw, p.stream.tokens[p.cursor.index].start)
@@ -543,6 +579,10 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
                 if suffix is .Ok(_) {
                     return .Some(syntax_span(source, file, p.end-1, p.end, msg, mode)?)
                 }
+                if p.at("STRING") {
+                    let issue = legacy_string(mut p, saved.index, file, mode)?
+                    if issue.is_some() { return issue }
+                }
                 if p.at("STRING") && string_after_argument(mut p, saved.index) {
                     return syntax_token(p, source, file, msg, mode)?
                 }
@@ -551,6 +591,21 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
                 p.line_start = start
                 p.end = end
                 p.failure = .CallOrder { mapping, depth }
+            }
+        }
+        .GuardBang => {
+            if complete { return syntax_token(p, source, file, "invalid syntax", mode)? }
+        }
+        .StarredGroup { item } => {
+            if complete {
+                let d = expression_span(p, item, item, file, mode, "cannot use starred expression here")?
+                return adjacency_line(p.stream, p.cursor, move d)?
+            }
+        }
+        .MissingElse { body, condition } => {
+            if complete {
+                let d = expression_span(p, body, condition, file, mode, "expected 'else' after 'if' expression")?
+                return adjacency_line(p.stream, p.cursor, move d)?
             }
         }
         .Deferred => return .None,
@@ -571,6 +626,10 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
     if complete && p.failure is .Other {
+        if p.at("STRING") && p.disjunction is .Some(left) {
+            let issue = legacy_string(mut p, left.first, file, mode)?
+            if issue.is_some() { return issue }
+        }
         // An empty subscript lacks a slice. A nested [] can instead
         // begin the second operand of a missing-comma production.
         if p.at("RSQB") && before == "LSQB" && simple_reference(p.stream, i-1) {

@@ -24,7 +24,10 @@ fn eval_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalEr
     }
     p.advance()?
     let condition = boolean_chain(mut p, depth, .Or)?
-    if !p.at_word("else") { fail .Unsupported }
+    if !p.at_word("else") {
+        if p.at("EQUAL") { p.failure = .MissingElse { body, condition } }
+        fail .Unsupported
+    }
     p.advance()?
     let alternative = eval_expression(mut p, depth+1)?
     let span = p.location(start)

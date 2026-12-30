@@ -246,7 +246,7 @@ def arm_qualification():
 
 def qualification(full):
     group, rows, vm, spans, fingerprint = (
-        ("stdlib", 1372, 96, 0, "066c6f653b615f1995e8cc20ab8c71b0cac80e3f900396716309a84a2c32eafc")
+        ("stdlib", 1372, 96, 0, "e964cd84d24fcef4b3c3eed0963eed28d486199bc7229ba6e26181defd32f45b")
         if full else
         ("authored", 371, 802, 5, "f06eae1c36ffe50190ea5f2dce0738637476ef44ee8e7268969066b649a8f2fd"))
     args = ["--stdlib"] if full else []
@@ -259,6 +259,7 @@ def qualification(full):
     debug = None if full else dict(inputs=100, vm=175)
     names = None if full else dict(inputs=184, vm=322)
     signatures = None if full else dict(inputs=272, vm=544)
+    expr = None if full else dict(inputs=198, vm=396)
     adjacent = None if full else dict(inputs=200, vm=400)
     conditions = None if full else dict(inputs=187, vm=374)
     headers = None if full else dict(inputs=137, vm=274)
@@ -273,7 +274,7 @@ def qualification(full):
     if report != dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded,
                       escapes=escapes, brackets=brackets, indents=indents,
                       delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
-                      conditions=conditions, signatures=signatures, adjacent=adjacent, names=names, debug=debug,
+                      conditions=conditions, signatures=signatures, adjacent=adjacent, expr=expr, names=names, debug=debug,
                       corpus=group,
                       digest=fingerprint, rows=rows, vm=vm,
                       spans=spans, groups=expected["groups"], accounting=expected["accounting"]):

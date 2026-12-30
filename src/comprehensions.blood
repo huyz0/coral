@@ -47,6 +47,10 @@ fn clauses(mut p: Parser, depth: u64) -> Vec<coral.ast.Comprehension> fails { Ev
         while p.at_word("if") {
             p.advance()?
             ifs.push(boolean_chain(mut p, depth, .Or)?)
+            if !p.in_replacement && p.at("EXCLAMATION") {
+                p.failure = .GuardBang
+                fail .Unsupported
+            }
         }
         generators.push(coral.ast.Comprehension { target, iter, ifs: move ifs, is_async })
     }
