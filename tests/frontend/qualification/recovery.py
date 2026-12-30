@@ -119,3 +119,26 @@ def escape_ranges():
         root = b"(A)->" if mode == "func_type" else b""
         for body in ("'\\nδ".encode(), b"'abc\\N{", b"'a\\x"):
             yield mode, root + body + b"\xe2\x82z'", False
+
+
+def bracket_ranges():
+    # Cross the prior 72 file failures with every closing delimiter.
+    for header in (b"# coding:utf-8\n", b"\xef\xbb\xbf"):
+        for template in (b"'?'", b"x='a?z'", b"b'?'", b"r'?'", b'"?"', b"'''?'''"):
+            for sep in (b"\n", b" + ", b"; "):
+                for bad in (b"\xff", b"\xc3"):
+                    for close in (b"]", b")", b"}"):
+                        yield "exec", header + template.replace(b"?", bad) + sep + close, False
+    for mode in ("exec", "eval", "single", "func_type"):
+        root = b"(A)->" if mode == "func_type" else b""
+        for token in ("'πδ'".encode(), b"b'ab'", b"r'x'"):
+            yield mode, root + b"[" + token + b"]", True
+        for token in ("'π".encode() + b"\xff'", b"b'\xe2\x82'", b"'\\x\xc3z'"):
+            for left, right in ((b"(\r\n", b"]"), (b"[", b"\n}"), (b"", b" + )\n")):
+                yield mode, root + left + token + right, False
+    for header in (b"", b"# coding:utf-8\n", b"\xef\xbb\xbf"):
+        for body in (b"print(73)\n'\xff'\n]", b"f'\xff' + ]", b"'\xff' + (", b"'\xff' + f'}'",
+                     b"'\xff' + f'{(]}'", b"'\xff' + 1 # ]", b"'\xff' + ']'"):
+            yield "exec", header + body, False
+    for left in (b"01\n", b"x =\n", b"f'{}' + ", b"  "):
+        yield "exec", b"# coding:utf-8\n" + left + b"'\xff' + ]", False

@@ -96,6 +96,11 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native malformed prefixes | AST-only exceptions | 144 / 144 | 0 | 0 | 0 | 0 |
 | Native malformed prefix compile | ordinary compile exceptions | 144 / 144 | 0 | 0 | 0 | 0 |
 | VM malformed prefixes | classification and diagnostics against native | 288 / 288 | 0 | 0 | 0 | 0 |
+| Native [competing closers](findings/m1-12-brackets.md) | AST-only exceptions | 277 / 277 | 0 | 0 | 0 | 0 |
+| Native competing closer compile | ordinary exceptions | 268 / 268 | 0 | 0 | 0 | 0 |
+| Native closing bracket neighbors | valid AST and tokens | 12 / 12 | 0 | 0 | 0 | 0 |
+| Native competing closer files | atomic refusals | 250 / 250 | 0 | 0 | 0 | 0 |
+| VM competing closers | classifications and diagnostics against native | 566 / 566 | 0 | 0 | 0 | 0 |
 | Native [escape ranges](findings/m1-12-escapes.md) | AST-only exceptions | 132 / 132 | 0 | 0 | 0 | 0 |
 | Native escape range compile | ordinary exceptions | 129 / 129 | 0 | 0 | 0 | 0 |
 | Native escape range neighbors | valid AST and tokens | 12 / 12 | 0 | 0 | 0 | 0 |
