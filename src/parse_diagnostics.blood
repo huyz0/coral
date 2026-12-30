@@ -6,6 +6,7 @@ namespace coral
 enum Failure {
     Other, Deferred, Colon, TokenColon, Parameters, ExceptionTypes, Handler, Multiple,
     ParameterList { first: u64, subscription: bool }, DictKey { item: coral.ast.ExprId }, CallOrder { mapping: bool, depth: u64 },
+    Condition { first: u64, value: coral.ast.ExprId },
     Bare { at: u64, end: u64 }, Assignment { value: coral.ast.ExprId, first: bool }
 }
 
@@ -93,6 +94,56 @@ fn field_issue(s: Source, file: str, scanner: Scanner, mode: InputMode) -> Optio
     }
     let msg = "f-string: invalid conversion character '${text[start..end]}': expected 's', 'r', or 'a'"
     .Some(syntax_span(s, file, start, end, msg, mode)?)
+}
+
+// invalid_named_expression uses a bitwise-or on the right. A bare
+// name spans both operands and suggests a walrus as well. For an
+// invalid target, underline only the left node, excluding grouping.
+fn condition_issue(mut p: Parser, first: u64, value: coral.ast.ExprId, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let .Some(item) = p.arena.expression(value) else { return .None }
+    let kind = match item.node {
+        .Name { .. } => "name",
+        .Attribute { .. } => "attribute",
+        .Subscript { .. } => "subscript",
+        .Call { .. } => "function call",
+        _ => return .None
+    }
+    let span = item.span
+    let equal = p.cursor.index
+    p.advance() ?? return .None
+    let operand = p.cursor.index
+    let right = try eval_binary(mut p, 0, 1)
+    // A dangling infix can leave a shorter complete bitwise-or. Retry
+    // once before the operator and require the entire prefix to parse.
+    if right is .Err(.Unsupported) && p.cursor.index > operand {
+        let cut = p.cursor.index-1
+        if cut == operand || infix(p.stream.tokens[cut].exact).is_none() { return .None }
+        let at = p.stream.tokens[cut].start
+        p.stream.tokens.truncate(cut)
+        emit(mut p.stream.tokens, "ENDMARKER", at, at)
+        p.cursor.index = operand
+        p.line = 1
+        p.line_start = 0
+        right = try eval_binary(mut p, 0, 1)
+        if !(right is .Ok(_)) || !p.at("ENDMARKER") { return .None }
+    }
+    let s = p.stream.source
+    if !(right is .Ok(_)) || p.at("EQUAL") || p.at("COLONEQUAL") {
+        let token = p.stream.tokens[equal]
+        return .Some(syntax_span(s, file, token.start, token.end, "invalid syntax", mode)?)
+    }
+    let start = s.at_utf8_column(span.lineno, span.col_offset)?
+    let end = s.at_utf8_column(span.end_lineno ?? span.lineno, span.end_col_offset ?? span.col_offset)?
+    if kind == "name" && first == start.normalized {
+        let .Ok(id) = right else { return .None }
+        let .Some(rhs) = p.arena.expression(id) else { return .None }
+        let stop = s.at_utf8_column(rhs.span.end_lineno ?? rhs.span.lineno, rhs.span.end_col_offset ?? rhs.span.col_offset)?
+        let msg = "invalid syntax. Maybe you meant '==' or ':=' instead of '='?"
+        return .Some(syntax_span(s, file, first, stop.normalized, msg, mode)?)
+    }
+    let msg = "cannot assign to $kind here. Maybe you meant '==' instead of '='?"
+    .Some(syntax_span(s, file, start.normalized, end.normalized, msg, mode)?)
 }
 
 fn assignment_issue(p: Parser, value: coral.ast.ExprId, first: bool, file: str, mode: InputMode)
@@ -336,6 +387,11 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         .Colon | .TokenColon => return syntax_token(p, source, file, "expected ':'", mode)?,
         .Multiple => return syntax_token(p, source, file, "multiple statements found while compiling a single statement", mode)?,
         .Bare { at, end } => return .Some(syntax_span(source, file, at, end, "named arguments must follow bare *", mode)?),
+        .Condition { first, value } => {
+            if !complete { return .None }
+            let d = condition_issue(mut p, first, value, file, mode)?
+            return adjacency_line(p.stream, p.cursor, move d)?
+        }
         .Assignment { value, first } => return assignment_issue(p, value, first, file, mode)?,
         .DictKey { item } => {
             if complete {

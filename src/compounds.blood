@@ -202,11 +202,24 @@ fn compound_statement(mut p: Parser, nesting: Nesting) -> coral.ast.StmtId fails
     if p.at_word("if") { return conditional(mut p, nesting, start)? }
     if !p.at_word("while") { fail .Unsupported }
     p.advance()?
-    let condition = named_expression(mut p, 0)?
+    let condition = header_condition(mut p)?
     let body = suite(mut p, nesting)?
     let orelse = else_suite(mut p, nesting)?
     let span = p.location(start)
     p.arena.compound(.While { r#test: condition, body: move body, orelse: move orelse }, span)
+}
+
+// Record an accidental assignment only at a completed header test.
+// Keyword arguments, comparisons and named expressions consume their
+// own operators before returning here.
+fn header_condition(mut p: Parser) -> coral.ast.ExprId fails { EvalError } {
+    let first = p.stream.tokens[p.cursor.index].start
+    let value = named_expression(mut p, 0)?
+    if p.at("EQUAL") {
+        p.failure = .Condition { first, value }
+        fail .Unsupported
+    }
+    value
 }
 
 struct Branch { start: Mark, condition: coral.ast.ExprId, body: Vec<coral.ast.StmtId> }
@@ -218,7 +231,7 @@ fn conditional(mut p: Parser, nesting: Nesting, first: Mark) -> coral.ast.StmtId
     let start = first
     while true {
         p.advance()?
-        let condition = named_expression(mut p, 0)?
+        let condition = header_condition(mut p)?
         let body = suite(mut p, nesting)?
         branches.push(Branch { start, condition, body: move body })
         if !p.at_word("elif") { break }

@@ -298,3 +298,27 @@ def header_ranges():
     yield "exec", b"print(73)\nif q(x:", False
     yield "exec", b"x =\nif q(x:", False
     yield "exec", b"if a:\nif q(x:", False
+
+
+def condition_ranges():
+    # A removed equals sign changes a comparison into an invalid
+    # named expression. Only bare identifiers get the walrus hint.
+    for mode in ("exec", "single"):
+        for header in ("if ", "if ok: pass\nelif ", "while "):
+            for left, right in (("π", "'tag'"), ("f(k=1)", "x"), ("x.count", "3"),
+                                ("s[:3]", "q * 3"), ("(x)", "y"), ("obj.get()", "π.δ")):
+                for op in (" == ", " = "):
+                    source = header + left + op + right + ": pass\r\n"
+                    yield mode, source.encode(), op == " == "
+            for test in ("x := q()", "(π := f(k=1))", "a != b", "a == b == c"):
+                yield mode, (header + test + ":\n pass\n").encode(), True
+            for test in ("x = y = z", "q() = x := y", "x =", "x = (y)", "x = y +",
+                         "s[:3] = q*", "x = y and z", "x = y == z", "x = not y",
+                         "x = (a\n )", "f() = (a +\n b)", "π.δ = (\n 1)"):
+                yield mode, (header + test + ": pass\n").encode(), False
+        for text in ("x = y = 1", "obj.x = 2", "s[0] = y", "f(x=1)"):
+            yield mode, text.encode(), True
+        for text in ("f() = y", "x + y = z", "if a:\nif x = y:", "if x = y: ]"):
+            yield mode, text.encode(), False
+    for pre in ("print(73)\n", "x =\n", "f'}'\n"):
+        yield "exec", (pre + "if x = y: pass\n").encode(), False

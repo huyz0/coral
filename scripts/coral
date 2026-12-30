@@ -238,7 +238,7 @@ QUALIFICATION = Path("tests/frontend/qualification")
 
 def qualification(full):
     group, rows, vm, spans, fingerprint = (
-        ("stdlib", 1372, 96, 0, "7cf874b6b432c8d2ad0e847ffc2283f0ced39d2a7f8234890780a66850e2db33")
+        ("stdlib", 1372, 96, 0, "2ed0909a36ba501c79cc6b2a4c9399bb46cf4c7b6672779b8b2d063d0f4fd762")
         if full else
         ("authored", 371, 802, 5, "f06eae1c36ffe50190ea5f2dce0738637476ef44ee8e7268969066b649a8f2fd"))
     args = ["--stdlib"] if full else []
@@ -248,6 +248,7 @@ def qualification(full):
     boundary = None if full else dict(inputs=104, vm=184)
     braces = None if full else dict(inputs=143, vm=256)
     prefixes = None if full else dict(inputs=144, vm=288)
+    conditions = None if full else dict(inputs=187, vm=374)
     headers = None if full else dict(inputs=137, vm=274)
     aliases = None if full else dict(inputs=193, vm=362)
     commas = None if full else dict(inputs=244, vm=440)
@@ -260,6 +261,7 @@ def qualification(full):
     if report != dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded,
                       escapes=escapes, brackets=brackets, indents=indents,
                       delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
+                      conditions=conditions,
                       corpus=group,
                       digest=fingerprint, rows=rows, vm=vm,
                       spans=spans, groups=expected["groups"], accounting=expected["accounting"]):
