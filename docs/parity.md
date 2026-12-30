@@ -89,7 +89,13 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | [Feature version wrapper](findings/m1-10.md) | invalid major and argument type, reference only | 0 / 2 | 0 | 2 | 0 | 0 |
 | Native [installed modules](findings/m1-12.md) | trees, public token records and compile flags, exec | 682 / 682 | 0 | 0 | 0 | 0 |
 | Native installed mutations | valid trees, token records and flags | 208 / 208 | 0 | 0 | 0 | 0 |
-| Native invalid mutations | compile exception fields | 443 / 475 | 17 | 15 | 0 | 0 |
+| Native invalid mutations | compile exception fields | 455 / 475 | 5 | 15 | 0 | 0 |
+| Native [unclosed headers](findings/m1-12-headers.md) | AST-only exceptions | 77 / 77 | 0 | 0 | 0 | 0 |
+| Native unclosed headers compile | ordinary exceptions | 77 / 77 | 0 | 0 | 0 | 0 |
+| Native header neighbors | valid trees and tokens | 60 / 60 | 0 | 0 | 0 | 0 |
+| Native header refusal files | exact streams and exit | 40 / 40 | 0 | 0 | 0 | 0 |
+| Native header refusal commands | exact streams and exit | 40 / 40 | 0 | 0 | 0 | 0 |
+| VM unclosed headers | classifications and diagnostics against native | 274 / 274 | 0 | 0 | 0 | 0 |
 | Native [alias retries](findings/m1-12-commas.md) | AST-only exceptions | 139 / 139 | 0 | 0 | 0 | 0 |
 | Native alias retry compile | ordinary exceptions | 119 / 119 | 0 | 0 | 0 | 0 |
 | Native alias retry neighbors | valid trees and tokens | 54 / 54 | 0 | 0 | 0 | 0 |

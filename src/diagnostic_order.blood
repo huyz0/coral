@@ -223,6 +223,61 @@ fn completed_root(source: Source, move tokens: Vec<Token>, mode: InputMode, i: u
     parsed is .Ok(_)
 }
 
+// A suite colon can rule out a parenthesized header before EOF.
+// Replay the real statement prefix so annotations, slices, lambdas
+// and earlier failures keep their own parse paths.
+fn header_colon(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode,
+    line: u64) -> Option<Diagnostic> fails { SourceError } {
+    let text = source.normalized
+    let .Some(open) = unmatched_open(tokens) else { return .None }
+    let first = ""
+    let candidate = text.len()
+    let depth: u64 = 0
+    let star = false
+    let suite = false
+    for t in tokens {
+        if t.kind == "NEWLINE" { first = ""; suite = false; continue }
+        if t.kind == "COMMENT" || t.kind == "NL" || t.kind == "ENCODING" ||
+            t.kind == "INDENT" || t.kind == "DEDENT" { continue }
+        if first.is_empty() || first == "async" { first = text[t.start..t.end] }
+        let k = t.exact
+        // Exclude inline suites and return annotations. A bare star
+        // before a colon may require its own invalid production.
+        if k == "RARROW" || (k == "COLON" && depth == 0) { suite = true }
+        if t.start == open {
+            if suite { return .None }
+            depth = 0
+        }
+        if k == "LPAR" || k == "LSQB" || k == "LBRACE" { depth += 1 }
+        if k == "RPAR" || k == "RSQB" || k == "RBRACE" {
+            if depth == 0 { return .None }
+            depth -= 1
+        }
+        if t.start > open && depth == 1 && k == "COLON" {
+            if star { return .None }
+            candidate = t.start
+            break
+        }
+        star = k == "STAR" || k == "DOUBLESTAR"
+    }
+    if candidate == text.len() || source.at_normalized(candidate)?.line != line { return .None }
+    match first {
+        "if" | "elif" | "for" | "while" | "with" | "def" | "class" | "except" => {},
+        _ => return .None
+    }
+    emit(mut tokens, "ENDMARKER", text.len(), text.len())
+    let stream = TokenStream { source: source_text(text)?, tokens: move tokens }
+    let cursor = stream.cursor()
+    let p = Parser { stream: move stream, cursor, scanner: Scanner { layout: new_layout() },
+        arena: coral.ast.new_arena() }
+    let parsed = try grammar_root(mut p, mode, [])
+    if parsed is .Err(.Unsupported) && p.failure is .Other && p.at("COLON") &&
+        p.stream.tokens[p.cursor.index].start == candidate {
+        return syntax_token(p, source, file, "invalid syntax", mode)?
+    }
+    .None
+}
+
 priv fn grammar_window(source: Source, file: str, mode: InputMode, compile: bool, streaming: bool) -> Option<Diagnostic> {
     let scanner = Scanner { layout: new_layout() }
     let tokens: Vec<Token> = []
@@ -256,6 +311,11 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, compile: bool
     }
     if result is .Ok(_) && field.is_none() {
         return parse_issue(source, move tokens, file, mode, move prior, compile, !streaming) ?? .None
+    }
+    if !streaming && (mode == .Exec || mode == .Single) && prior.is_none() &&
+        field.is_none() && issue is .Some(d) && d.msg == "'(' was never closed" {
+        let header = header_colon(source, tokens.clone(), file, mode, d.lineno) ?? .None
+        if header.is_some() { return header }
     }
     if retry || mode == .Single {
         let earlier = completed_issue(source, move tokens, file, mode, move field, prior.clone())

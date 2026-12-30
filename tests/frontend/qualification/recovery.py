@@ -279,3 +279,22 @@ def alias_ranges():
                 yield mode, (prefix + "f(" + soft + tail + ")").encode(), False
             yield mode, (prefix + "f(" + soft + "[x], y)").encode(), True
     yield "exec", b"print(73)\ntype T[A B]=int", False
+
+
+def header_ranges():
+    # Delete just the header's closing parenthesis. Keep all earlier
+    # logical lines, comments, byte columns and suite tokens intact.
+    for mode in ("exec", "single"):
+        for start in ("if check(π, 1", "if a: pass\nelif π in (a,b", "class Ω(Base",
+                      "def f(self, π=None", "def f(", "if not test(v[1:]",
+                      "try: pass\nexcept (A, B", "for a,b in list(d.items()",
+                      "while (φ", "with resource(π"):
+            for tail in (": pass\n", ": # α\r\n pass\r\n", ":\n    pass\n"):
+                for valid in (False, True):
+                    yield mode, (start + (")" if valid else "") + tail).encode(), valid
+        for text in ("if (\n x:", "def f(x:", "if (lambda x:", "if q(x: ]",
+                     "if q(x:", "if (x[1:]", "f(x"):
+            yield mode, text.encode(), False
+    yield "exec", b"print(73)\nif q(x:", False
+    yield "exec", b"x =\nif q(x:", False
+    yield "exec", b"if a:\nif q(x:", False

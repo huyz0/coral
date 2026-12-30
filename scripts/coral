@@ -238,7 +238,7 @@ QUALIFICATION = Path("tests/frontend/qualification")
 
 def qualification(full):
     group, rows, vm, spans, fingerprint = (
-        ("stdlib", 1372, 96, 0, "0ea4341261e099ab24648062ed26ddb0cb73bd911fe4d6af29a0673a3f97e056")
+        ("stdlib", 1372, 96, 0, "7cf874b6b432c8d2ad0e847ffc2283f0ced39d2a7f8234890780a66850e2db33")
         if full else
         ("authored", 371, 802, 5, "f06eae1c36ffe50190ea5f2dce0738637476ef44ee8e7268969066b649a8f2fd"))
     args = ["--stdlib"] if full else []
@@ -248,6 +248,7 @@ def qualification(full):
     boundary = None if full else dict(inputs=104, vm=184)
     braces = None if full else dict(inputs=143, vm=256)
     prefixes = None if full else dict(inputs=144, vm=288)
+    headers = None if full else dict(inputs=137, vm=274)
     aliases = None if full else dict(inputs=193, vm=362)
     commas = None if full else dict(inputs=244, vm=440)
     roots = None if full else dict(inputs=306, vm=485)
@@ -258,7 +259,7 @@ def qualification(full):
     encoded = None if full else dict(inputs=186, vm=372, valid_files=12)
     if report != dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded,
                       escapes=escapes, brackets=brackets, indents=indents,
-                      delimiters=delimiters, roots=roots, commas=commas, aliases=aliases,
+                      delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
                       corpus=group,
                       digest=fingerprint, rows=rows, vm=vm,
                       spans=spans, groups=expected["groups"], accounting=expected["accounting"]):

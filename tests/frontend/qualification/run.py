@@ -53,7 +53,7 @@ def collect(stage, exe, full, save=None):
         if save:
             print(json.dumps(row, sort_keys=True), file=save, flush=True)
     if full:
-        require(fingerprint(histories) == "58f71f86d1e0db98d46018cc7028d682d217a9fcff2b1fc160cf82e1727bb4bb",
+        require(fingerprint(histories) == "b16315fc52235a7b455e6fe9e37f7f2913cb44c96f784962556d5aa9904229d2",
                 "changed original or reduced diagnostic status")
     require(not reductions, "missing discrepancy reduction")
     require(len(rows) == (1372 if full else 371), "incomplete corpus")
@@ -142,6 +142,10 @@ def main():
             require(len(alias_rows) == 193 and fingerprint(alias_rows) ==
                     "fe58bc919cdef928781b416f4a614a318ee7bbe2163bd73a25dd86bb99510030",
                     "changed alias retry diagnostics or neighbors")
+            header_rows, header_checks = recovery.check(stage, adapter, recovery.header_ranges, "header")
+            require(len(header_rows) == 137 and fingerprint(header_rows) ==
+                    "bfa12a07cd5d88e6f917d59489c3509e56ee3fb436d2ebfe95f3d49e35f9e70a",
+                    "changed unclosed headers or neighbors")
             valid_files = recovery.encoded_files(stage)
             require(valid_files == 12, "changed valid encoded file inventory")
     if not args.stdlib:
@@ -151,6 +155,7 @@ def main():
     boundary = None if args.stdlib else dict(inputs=len(samples), vm=engine.vm(checks, 12))
     braces = None if args.stdlib else dict(inputs=len(brace_rows), vm=engine.vm(brace_checks, 12))
     prefixes = None if args.stdlib else dict(inputs=len(prefix_rows), vm=engine.vm(prefix_checks, 12))
+    headers = None if args.stdlib else dict(inputs=len(header_rows), vm=engine.vm(header_checks, 12))
     aliases = None if args.stdlib else dict(inputs=len(alias_rows), vm=engine.vm(alias_checks, 12))
     commas = None if args.stdlib else dict(inputs=len(comma_rows), vm=engine.vm(comma_checks, 12))
     roots = None if args.stdlib else dict(inputs=len(root_rows), vm=engine.vm(root_checks, 12))
@@ -162,7 +167,7 @@ def main():
                                             valid_files=valid_files)
     print(json.dumps(dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded,
                           escapes=escapes, brackets=brackets, indents=indents,
-                          delimiters=delimiters, roots=roots, commas=commas, aliases=aliases,
+                          delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
                           corpus=group,
                           digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],
