@@ -236,6 +236,14 @@ def statements():
 QUALIFICATION = Path("tests/frontend/qualification")
 
 
+def arm_qualification():
+    report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"arms.py",
+                               timeout=420))
+    if report != json.loads((QUALIFICATION/"arms.json").read_text()):
+        raise ValueError(f"review alternative and schema evidence: {report}")
+    return report
+
+
 def qualification(full):
     group, rows, vm, spans, fingerprint = (
         ("stdlib", 1372, 96, 0, "2ed0909a36ba501c79cc6b2a4c9399bb46cf4c7b6672779b8b2d063d0f4fd762")
@@ -409,6 +417,7 @@ def steps(command):
         yield "oracle", oracle
         yield "file-smoke", smoke
         yield "qualification-authored", lambda: qualification(False)
+        yield "qualification-arms", arm_qualification
     if command == "qualify":
         yield "qualification-stdlib", lambda: qualification(True)
         yield "stack-limits", stack_limits

@@ -1,0 +1,39 @@
+{
+  "added": 77,
+  "attempted": 78,
+  "by_kind": {
+    "diagnostic": 126,
+    "inline-error": 3,
+    "ordinary": 294,
+    "retry-reference": 49
+  },
+  "deferred": {
+    "assignment_expression/1": [
+      "assignment_expression/1-negative-syntax",
+      "assignment_expression/1-negative-diagnostic",
+      "assignment_expression/1-negative-file",
+      "assignment_expression/1-negative-command"
+    ]
+  },
+  "fingerprint": "148a3268fb29e52ef7eb7b6d3b3254e059eb7236209490293b11fb10f7c284de",
+  "prior": 38,
+  "schema": {
+    "needs_example": 0,
+    "observed": 655,
+    "reasons": {
+      "integer-end": 118,
+      "integer-level": 1,
+      "nonempty": 33
+    },
+    "source_unreachable": 152,
+    "total": 807,
+    "unsupported": 0
+  },
+  "total": 587,
+  "untraced": 472,
+  "vm": {
+    "requests": 468,
+    "trees": 158
+  },
+  "witnessed": 115
+}

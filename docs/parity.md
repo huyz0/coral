@@ -74,6 +74,10 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native file header CLI | 150 refusals and 71 successful files | 221 / 221 | 0 | 0 | 0 | 0 |
 | Native [eval AST](findings/m1-09.md) | expressions through strings, 176 invalid skipped | 1288 / 1466 | 0 | 2 | 176 | 0 |
 | VM [eval classification](findings/m1-09.md) | parse acceptance and context checks, 176 generic refusals excluded | 1288 / 1466 | 0 | 2 | 176 | 0 |
+| Native and VM [grammar witnesses](findings/m1-12-arms.md) | complete exec trees per engine including compile-only errors | 158 / 158 | 0 | 0 | 0 | 0 |
+| Native and VM grammar witnesses | classifications and diagnostics per engine across two masks | 466 / 468 | 2 | 0 | 0 | 0 |
+| Native file grammar witnesses | negative source status and both streams | 77 / 78 | 1 | 0 | 0 | 0 |
+| Native command grammar witnesses | negative source status and both streams | 77 / 78 | 1 | 0 | 0 | 0 |
 | Native [ordinary names](findings/m1-12-ordinary-names.md) and [lookup](findings/m1-12-name-locality.md) | valid trees and token streams | 72 / 72 | 0 | 0 | 0 | 0 |
 | Native ordinary names | AST-only and ordinary exceptions | 21 / 21 | 0 | 0 | 0 | 0 |
 | VM ordinary names | classification and diagnostics | 147 / 147 | 0 | 0 | 0 | 0 |
