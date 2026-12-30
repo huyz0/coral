@@ -96,6 +96,11 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native malformed prefixes | AST-only exceptions | 144 / 144 | 0 | 0 | 0 | 0 |
 | Native malformed prefix compile | ordinary compile exceptions | 144 / 144 | 0 | 0 | 0 | 0 |
 | VM malformed prefixes | classification and diagnostics against native | 288 / 288 | 0 | 0 | 0 | 0 |
+| Native [delimiter retry](findings/m1-12-delimiters.md) | AST-only exceptions | 176 / 176 | 0 | 0 | 0 | 0 |
+| Native delimiter retry compile | ordinary exceptions | 166 / 166 | 0 | 0 | 0 | 0 |
+| Native balanced delimiters | valid AST and tokens | 12 / 12 | 0 | 0 | 0 | 0 |
+| Native delimiter retry files | atomic refusals | 146 / 146 | 0 | 0 | 0 | 0 |
+| VM delimiter retry | classifications and diagnostics against native | 363 / 363 | 0 | 0 | 0 | 0 |
 | Native [missing suite indentation](findings/m1-12-indent.md) | AST-only exceptions | 240 / 240 | 0 | 0 | 0 | 0 |
 | Native suite indentation compile | ordinary exceptions | 240 / 240 | 0 | 0 | 0 | 0 |
 | Native indented suite neighbors | valid AST and tokens | 16 / 16 | 0 | 0 | 0 | 0 |

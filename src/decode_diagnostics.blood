@@ -315,24 +315,25 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: In
         if (token.kind == "STRING" || token.kind == "FSTRING_MIDDLE") &&
             token.start <= at && at < token.end {
             if s.normalized[token.start..token.end].contains("\n") { return .None }
-            // Ordinary string decoding raises a syntax error. A tokenizer
-            // retry can expose a later unmatched or mismatched close, but
-            // not an EOF opener, explicit join or f-string field failure.
-            // Single input can stop at a preceding statement boundary.
-            if token.kind == "STRING" && result is .Err(.Layout) && !retry &&
-                scanner.modes.frames.is_empty() && lexical.is_some() &&
-                !(mode == .Single && earlier_line) {
+            // Ordinary strings raise syntax errors. An immediate closing
+            // delimiter can take priority during tokenizer retry.
+            let delimiter = result is .Err(.Layout) && scanner.modes.frames.is_empty() && lexical.is_some()
+            let closing = delimiter && !retry
+            if token.kind == "STRING" && closing && !(mode == .Single && earlier_line) {
                 return lexical
             }
-            // Only a completed prefix preceding this literal can win.
-            // Never consult the field or statement after a malformed string.
+            // Stop at the failed literal to determine whether a syntax
+            // error had already started a retry before decoding its bytes.
             let prefix = tokens.clone()
             while !prefix.is_empty() && prefix[prefix.len()-1].end > token.start {
                 prefix.truncate(prefix.len()-1)
             }
             if field is .Some(f) && f.cutoff >= prefix.len() { field = .None }
             let earlier = completed_issue(s, move prefix, file, .Exec, move field, .None)
-            if earlier.is_some() { return earlier }
+            if earlier.is_some() {
+                if closing && token.kind == "FSTRING_MIDDLE" { return lexical }
+                return earlier
+            }
             // F-string literal chunks decode independently. Preserve
             // the original bytes, not the repaired display text.
             if token.kind == "FSTRING_MIDDLE" {
@@ -343,6 +344,12 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: In
                     if r.at >= at { end -= r.extra }
                 }
                 return .Some(codec_issue(raw, file, cli, begin, bad, end))
+            }
+            // At physical EOF the innermost remaining opener wins
+            // only if it precedes the syntax error by a physical line.
+            if delimiter && scanner.layout.error_at == s.normalized.len() &&
+                lexical is .Some(open) && open.lineno < (s.at_normalized(token.start) ?? return .None).line {
+                return lexical
             }
             let lit = literal_extent(s.normalized, token.start)
             if at < lit.body || at >= lit.limit { return .None }

@@ -217,9 +217,9 @@ def ordering():
         yield "decode", b"# coding: utf8\n" + body
 
 
-def observe_bytes(raw, filename, flags=0):
+def observe_bytes(raw, filename, flags=0, *, mode="exec"):
     try:
-        return REF["observe"](raw, filename, "exec", flags)
+        return REF["observe"](raw, filename, mode, flags)
     except UnicodeDecodeError as e:
         encoding, obj, start, end, reason = e.args
         return dict(status="rejected", category=type(e).__name__, msg=str(e),

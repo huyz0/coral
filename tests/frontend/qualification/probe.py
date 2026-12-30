@@ -87,10 +87,7 @@ def reference(raw, mode, mask):
     except (SyntaxError, UnicodeDecodeError):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            if mode == "exec":
-                err = diag.observe_bytes(raw, NAME, mask)
-            else:
-                err = diag.REF["observe"](raw, NAME, mode, mask)
+            err = diag.observe_bytes(raw, NAME, mask, mode=mode)
         return None, json.loads(json.dumps(err)), sorted(w.category.__name__ for w in seen)
 
 

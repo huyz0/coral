@@ -165,3 +165,27 @@ def indent_ranges():
         yield "exec", b"# coding:utf-8\n" + left + b"if v:\n'\xff'\nf'}'", False
     for body in (b" '\xff'", b"\tb'\xff'", b"'\xff' + ]", b"f'{}' + '\xff'"):
         yield "exec", b"# coding:utf-8\nif v:\n" + body, False
+
+
+def delimiter_ranges():
+    # The 96 residual files from the bracket survey, plus the default
+    # reader controls. Separate the parser retry from direct codec errors.
+    for header in (b"# coding: utf-8\n", b"\xef\xbb\xbf", b"#!/usr/bin/env python\n# coding:UTF_8\r\n", b""):
+        for bad in (b"\xff", b"\xe2\x82"):
+            for prefix in (b"x =\n", b'f"{}" + '):
+                for chunk in (b"f'?'", b'f"{v}?"'):
+                    for tail in (b"\n]", b" + )\n", b" + [}"):
+                        yield "exec", header + prefix + chunk.replace(b"?", bad) + tail, False
+            for ordinary in (b"'?'", br"'\x0?f'", b"b'?'", b"r'?'"):
+                yield "exec", header + b"(\n" + ordinary.replace(b"?", bad) + b" + ']'", False
+    for mode in ("exec", "single", "eval", "func_type"):
+        root = b"(A)->" if mode == "func_type" else b""
+        for left, right in ((b"(\r\n", b")"), (b"[\n", b"]"), (b"{\n", b"}")):
+            yield mode, root + left + b"'ok'" + right, True
+            yield mode, root + left + b"'\xff'", False
+            yield mode, root + left + b"f'\xff'", False
+        for body in (b"('\xff'", b"(\n'\xff' + [", b"f'\xff' + ]", b"f'{}' + f'\xff' + ]"):
+            yield mode, root + body, False
+    for prefix in (b"print(73)\n", b"01\n", b"x =\n", b'f"{}" + '):
+        for body in (b"(\n'\xff'", b"f'\xff' + ]"):
+            yield "exec", b"# coding:utf-8\n" + prefix + body, False
