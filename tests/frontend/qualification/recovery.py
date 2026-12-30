@@ -217,3 +217,65 @@ def root_ranges():
         yield mode, b"def f() -> (\n T): pass\n", True
         yield mode, b"def f() -> (\n'\xff'", False
         yield mode, b"if x:\n pass\n", True
+
+
+def comma_ranges():
+    # Every two consecutive observations differ only by a separator.
+    # Parameter and import names are plain syntax errors, whereas an
+    # adjacent expression in a value can warrant a suggestion.
+    for shape, statement in (
+            ("def z(x=$@b=2): pass\n", True),
+            ("def z(*, x=$@b=2): pass\n", True),
+            ("z(x=$@b=2)", False),
+            ("{a:$@b:2}", False),
+            ("V[$@...]", False),
+            ("z($@b)", False),
+            ("[$@b]", False),
+            ("z(lambda: $@b)", False),
+            ("def z(a@b=$): pass\n", True),
+            ("from y import (a@b)\n", True)):
+        modes = ("exec", "single") if statement else ("exec", "single", "eval", "func_type")
+        for mode in modes:
+            for value, layout in (("1", " "), ("π", " # note\r\n  "), ("q().r", "\n  ")):
+                prefix = "(A)->" if mode == "func_type" else ""
+                if "$" not in shape and value != "1":
+                    prefix = "# " + value + "\n"
+                for valid in (True, False):
+                    text = shape.replace("$", value).replace("@", ("," if valid else "") + layout)
+                    yield mode, (prefix + text).encode(), valid
+    for mode in ("exec", "eval", "single", "func_type"):
+        prefix = "(A)->" if mode == "func_type" else ""
+        for source in ('f(a "b",\n c)', '{k:a b\n}', 'f(a.b "x")', 'z((x + y) b)',
+                       'z(x if y else z b)', 'z(a b if c else d)', 'f(match x)', 'z(a ...)',
+                       'f(k=a b=1)', 'f(x, y z)', 'z(a b]', 'z(a b'):
+            yield mode, (prefix + source).encode(), False
+    for source in ("f(a=1 b=2)", "{a:1 b:2}", "def z(a b): pass\n", "from y import (a b)"):
+        yield "exec", ("print(73)\n" + source).encode(), False
+
+
+def alias_ranges():
+    # Soft-keyword alias retry, class and function parameter controls.
+    for mode in ("exec", "single"):
+        for header, tail in (("type T[", "]=int"), ("type Ω[X, ", "] = list[X]"),
+                             ("class C[", "]: pass\n"), ("def f(", "): pass\n"),
+                             ("from mod import (", ")")):
+            for left, layout in (("A", " "), ("π", " # value\r\n "), ("Xx", "\n  ")):
+                for valid in (False, True):
+                    join = ("," if valid else "") + layout
+                    yield mode, (header + left + join + "B" + tail).encode(), valid
+        for body in ("A: X Y", "*Ts B", "**P, A B", "A 1", "A ...", "A B + C",
+                     "A 'b'", "match B", "X: list[int], A B", "A B\n"):
+            yield mode, ("type T[" + body + "] = int").encode(), False
+        for text in ("class K[X: list[int], A B]: pass\n", "class K[X: int, A B]: pass\n",
+                     "class K[X: A B]: pass\n", "def f[T](x y): pass\n"):
+            yield mode, text.encode(), False
+        for text in ("type T[A: int, *B, **P] = A", "def f[A, B](): pass\n",
+                     "type = T[A, B]", "class K[A: list[int], B]: pass\n"):
+            yield mode, text.encode(), True
+    for mode in ("exec", "single", "eval", "func_type"):
+        prefix = "(A)->" if mode == "func_type" else ""
+        for soft in ("type", "case", "match", "_"):
+            for tail in ("[x] y", " x z", " x", " a 'b'", "(x) y"):
+                yield mode, (prefix + "f(" + soft + tail + ")").encode(), False
+            yield mode, (prefix + "f(" + soft + "[x], y)").encode(), True
+    yield "exec", b"print(73)\ntype T[A B]=int", False

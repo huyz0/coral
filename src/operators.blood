@@ -7,12 +7,21 @@ fn Parser.at_word(p: Parser, word: str) -> bool {
     p.stream.source.normalized[token.start..token.end] == word
 }
 
+// Keep the inner disjunction for conditional alternatives and lambda
+// bodies. A name consumed by a parameter or import is not an expression.
+@derive(Copy)
+struct CompletedDisjunction { first: u64, end: u64, id: coral.ast.ExprId }
+
 fn eval_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
     if depth > 128 { fail .Limit }
+    let first = p.cursor.index
     let start = p.start()
     if p.at_word("lambda") { return lambda_expression(mut p, depth+1, start)? }
     let body = boolean_chain(mut p, depth, .Or)?
-    if !p.at_word("if") { return body }
+    if !p.at_word("if") {
+        p.disjunction = .Some(CompletedDisjunction { first, end: p.end, id: body })
+        return body
+    }
     p.advance()?
     let condition = boolean_chain(mut p, depth, .Or)?
     if !p.at_word("else") { fail .Unsupported }

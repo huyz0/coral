@@ -1,20 +1,41 @@
 namespace coral
 
-fn type_parameters(mut p: Parser) -> Vec<coral.ast.LocatedParameter> fails { EvalError } {
+@derive(Copy, Eq)
+enum ParameterOwner { Alias, Class, Function }
+
+fn type_parameters(mut p: Parser, owner: ParameterOwner) -> Vec<coral.ast.LocatedParameter> fails { EvalError } {
     let result: Vec<coral.ast.LocatedParameter> = []
     if !p.at("LSQB") { return result }
     if p.minor < 12 { fail .Unsupported }
+    // Only keep token positions for a diagnostic retry. An alias
+    // permits a subscription, whereas a ParamSpec cannot be a slice.
+    let subscription = owner == .Alias
+    let first = p.cursor.index
+    let retry = subscription
     p.advance()?
     while true {
         let start = p.start()
         let pack = p.at("STAR")
         let spec = p.at("DOUBLESTAR")
         if pack || spec { p.advance()? }
+        if spec { subscription = false; retry = false }
         let name = p.identifier()?
         let bound: Option<coral.ast.ExprId> = .None
         if !pack && !spec && p.at("COLON") {
             p.advance()?
+            // A bound starting with NAME and a bracket can itself
+            // begin a display retry in a class or alias. A later
+            // bound replaces it. Function headers use a different retry.
+            if !subscription && owner != .Function {
+                first = p.cursor.index
+                retry = true
+            }
             bound = .Some(eval_expression(mut p, 0)?)
+        }
+        // A failed bound already has its own expression location.
+        if !p.at("COMMA") && !p.at("RSQB") && retry && bound.is_none() {
+            p.failure = .ParameterList { first, subscription }
+            fail .Unsupported
         }
         let span = p.location(start)
         let node: coral.ast.TypeParameter = if pack {
@@ -51,7 +72,7 @@ fn type_alias(mut p: Parser) -> coral.ast.Stmt fails { EvalError } {
     let id = p.identifier()?
     let span = p.location(start)
     let name = p.arena.expr(.Name { id: move id, ctx: .Store }, span)
-    let params = type_parameters(mut p)?
+    let params = type_parameters(mut p, .Alias)?
     p.expect("EQUAL")?
     let value = eval_expression(mut p, 0)?
     p.arena.compound_node(.TypeAlias { name, type_params: move params, value })
@@ -62,7 +83,7 @@ fn definition(mut p: Parser, nesting: Nesting, start: Mark, asynchronous: bool,
     let class_def = p.at_word("class")
     p.advance()?
     let name = p.identifier()?
-    let params = type_parameters(mut p)?
+    let params = type_parameters(mut p, if class_def { .Class } else { .Function })?
     if class_def {
         let bases = CallArguments {}
         if p.at("LPAR") { bases = call_arguments(mut p, 0, false)? }
