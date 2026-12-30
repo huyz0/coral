@@ -45,28 +45,51 @@ fn unicode_name(name: str) -> Option<u64> {
         if at != name.len() { return .None }
         return .Some(44032+(l*21+v)*28+t)
     }
-    // Each row holds a six-digit byte offset and a six-digit scalar.
-    // The sentinel supplies the last name's end. Compare in place so
-    // aliases and official names use the same ASCII case folding.
-    let labels = character_labels()
-    let index = character_index()
+    // The directory covers A..Z by space..Z. Empty buckets share
+    // their address with the next one. The generator checks both bounds.
+    if name.len() < 2 { return .None }
+    let a = name_letter(name.byte(0))
+    let b = name_letter(name.byte(1))
+    if a < 65 || a > 90 || b < 32 || b > 90 { return .None }
+    let slot = ((a.to_u64()-65)*59 + (b.to_u64()-32))*6
+    let directory = name_directory()
+    let block = field_at(directory, slot)
+    if block == field_at(directory, slot+6) { return .None }
+    // Sorted records contain a six-digit scalar and the exact suffix.
+    // The offset table ends with a sentinel, so its byte size also
+    // determines the record count. An empty suffix is valid (e.g. LF).
+    let data = name_blocks()
     let lo: u64 = 0
-    let hi = index.len()/12-1
+    let hi = name_offset(data, block)/4-1
     while lo < hi {
         let mid = lo+(hi-lo)/2
-        let start = field_at(index, mid*12)
-        let n = field_at(index, mid*12+12)-start
-        let i: u64 = 0
-        let less = name.len() < n
-        while i < n && i < name.len() {
-            let c = name.byte(i)
-            if c >= 97 && c <= 122 { c -= 32 }
-            let other = labels.byte(start+i)
+        let row = block+name_offset(data, block+mid*4)
+        let end = block+name_offset(data, block+mid*4+4)
+        let i: u64 = 2
+        let pos = row+6
+        let less = name.len()-2 < end-pos
+        while pos < end && i < name.len() {
+            let c = name_letter(name.byte(i))
+            let other = data.byte(pos)
             if c != other { less = c < other; break }
             i += 1
+            pos += 1
         }
-        if i == n && i == name.len() { return .Some(field_at(index, mid*12+6)) }
+        if pos == end && i == name.len() { return .Some(field_at(data, row)) }
         if less { hi = mid } else { lo = mid+1 }
     }
     .None
+}
+
+fn name_letter(c: u8) -> u8 {
+    if c >= 97 && c <= 122 { c-32 } else { c }
+}
+
+fn name_offset(data: str, at: u64) -> u64 {
+    let x: u64 = 0
+    for j in 0..4 {
+        let b = data.byte(at+j)
+        x = x*16 + (if b <= 57 { b-48 } else { b-87 }).to_u64()
+    }
+    x
 }

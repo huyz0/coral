@@ -34,6 +34,13 @@ test "literal errors are local and reset" {
 test "single scalar names and aliases respect algorithmic case" {
     assert unicode_name("snowman") is .Some(9731)
     assert unicode_name("NUL") is .Some(0)
+    // First and last explicit records, empty suffix and adjacent misses.
+    assert unicode_name("abacus") is .Some(129518)
+    assert unicode_name("ZwSp") is .Some(8203)
+    assert unicode_name("lf") is .Some(10)
+    for miss in ["L", "Lπ", "πA", "AA", "LFA", "ZWSP ", "ABACU", "ABACUSX"] {
+        assert unicode_name(miss).is_none()
+    }
     assert unicode_name("HANGUL SYLLABLE GA") is .Some(44032)
     assert unicode_name("CJK UNIFIED IDEOGRAPH-04E00") is .Some(19968)
     for name in ["", "HANGUL SYLLABLE", "hangul syllable ga", "CJK UNIFIED IDEOGRAPH-4e00",

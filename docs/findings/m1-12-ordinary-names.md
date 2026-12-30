@@ -23,7 +23,7 @@ table. To reproduce it with the downloaded archive, run
 
     python3 -ISB scripts/unicode_names.py build/UCD.zip | cmp - src/name_data.blood
 
-Generated SHA-256 is
+At 9b30290, before the [prefix directory](m1-12-name-locality.md), the generated SHA-256 was
 `bdd7225f62adf3f13984b489d59bab48f4bf8eb882f53ea9a3eb6db739924f8e`.
 The 1,328,575-byte source embeds sorted labels and a packed offset
 and scalar index. Blood compares ASCII labels in place, using the

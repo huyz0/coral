@@ -39,16 +39,32 @@ def generate(path):
     for key, start, size in (("initial", 0x1100, 19), ("vowel", 0x1161, 21), ("final", 0x11a7, 28)):
         parts = [jamo[cp] if cp != 0x11a7 else "" for cp in range(start, start+size)]
         print(f'fn jamo_{key}() -> str {{ "{"|".join(parts)}|" }}')
-    letters, index, pos = [], [], 0
+    # One address for each possible two-byte prefix, in ASCII order.
+    # Directory offsets are absolute. Row offsets are local to a block.
+    groups = [[] for _ in range(26 * 59)]
     for name, cp in sorted(names):
-        assert 0 < len(name) <= 88 and set(name) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -")
-        letters.append(name)
-        index.append(f"{pos:06x}{cp:06x}")
-        pos += len(name)
+        assert 2 <= len(name) <= 88 and set(name) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -")
+        assert "A" <= name[0] <= "Z" and cp < 2**24
+        key = (ord(name[0]) - 65) * 59 + ord(name[1]) - 32
+        groups[key].append(f"{cp:06x}{name[2:]}")
+    directory, blocks, pos = [], [], 0
+    for rows in groups:
+        directory.append(f"{pos:06x}")
+        if not rows:
+            continue
+        # The first record starts just past the sentinel offset.
+        offset = 4 * (len(rows) + 1)
+        offsets = [f"{offset:04x}"]
+        for row in rows:
+            offset += len(row)
+            offsets.append(f"{offset:04x}")
+        assert offset < 2**16
+        blocks.extend(offsets + rows)
+        pos += offset
     assert pos < 2**24
-    index.append(f"{pos:06x}000000")
-    print(f'\nfn character_labels() -> str {{ "{"".join(letters)}" }}')
-    print(f'\nfn character_index() -> str {{ "{"".join(index)}" }}')
+    directory.append(f"{pos:06x}")
+    print(f'\nfn name_directory() -> str {{ "{"".join(directory)}" }}')
+    print(f'\nfn name_blocks() -> str {{ "{"".join(blocks)}" }}')
 
 
 if __name__ == "__main__":
