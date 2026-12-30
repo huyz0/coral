@@ -237,6 +237,9 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: In
         if i == 0 { return .None }
         // The incremental decoder delivers complete lines before it
         // flushes an incomplete trailing sequence at physical EOF.
+        // Keep the grammar window partial. In particular, looking through
+        // a named string for an adjacent operand could trigger a retry
+        // before the stream has delivered its final bytes.
         let before = source_text(normalized[0..i]) ?? return .None
         let reason = unicode_reason(lead, width, 0, true)
         if grammar_window(before, file, .Exec, false, true) is .Some(previous) && !previous.requires_eof {

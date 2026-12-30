@@ -7,6 +7,7 @@ struct ParsedModule { arena: coral.ast.Arena, root: coral.ast.Root, flags: Futur
 struct Mark { offset: u64, line: u64, column: u64 }
 
 struct Parser {
+    resolve_names: bool = true,
     failure: Failure = .Other,
     disjunction: Option<CompletedDisjunction> = .None,
     scanner: Scanner,

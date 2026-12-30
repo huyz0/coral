@@ -200,7 +200,7 @@ def native_ast():
 
 def vm_expressions():
     report = json.loads(output(sys.executable, "-I", "tests/frontend/test_eval_vm.py", timeout=300))
-    expected = dict(accepted=1287, refused=176, compile_only=49, unsupported=3)
+    expected = dict(accepted=1288, refused=176, compile_only=49, unsupported=2)
     if report != expected:
         raise ValueError(f"incomplete VM expression verification: {report}")
     return report
@@ -208,7 +208,7 @@ def vm_expressions():
 
 def native_expressions():
     report = json.loads(output(sys.executable, "-I", "tests/frontend/test_expressions.py", timeout=420))
-    expected = dict(matched=1287, refused=176, keyword_rejected=3, scope_rejected=46, unsupported=3, controls=12)
+    expected = dict(matched=1288, refused=176, keyword_rejected=3, scope_rejected=46, unsupported=2, controls=12)
     if report != expected:
         raise ValueError(f"incomplete native expression verification: {report}")
     return report
@@ -248,6 +248,7 @@ def qualification(full):
     boundary = None if full else dict(inputs=104, vm=184)
     braces = None if full else dict(inputs=143, vm=256)
     prefixes = None if full else dict(inputs=144, vm=288)
+    names = None if full else dict(inputs=84, vm=147)
     conditions = None if full else dict(inputs=187, vm=374)
     headers = None if full else dict(inputs=137, vm=274)
     aliases = None if full else dict(inputs=193, vm=362)
@@ -261,7 +262,7 @@ def qualification(full):
     if report != dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded,
                       escapes=escapes, brackets=brackets, indents=indents,
                       delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
-                      conditions=conditions,
+                      conditions=conditions, names=names,
                       corpus=group,
                       digest=fingerprint, rows=rows, vm=vm,
                       spans=spans, groups=expected["groups"], accounting=expected["accounting"]):
@@ -297,7 +298,7 @@ def diagnostics():
                      unsupported=40, trees=213, controls=6, context_controls=10),
         alias=dict(decode=370, file=370, tracebacks=93, controls=3),
         retry=dict(decode=444, file=444, tracebacks=180, controls=3),
-        deferred=dict(unsupported=12, refusals=8),
+        deferred=dict(parsed=6, unsupported=6, refusals=8, stream=9),
         competing=dict(scan=104, parse=96, decode=48, file=248, command=144, controls=6),
         ranges=dict(parse=270, accepted=30, file=300, file_refused=278, file_accepted=22,
                     command=72, controls=6), vm=4391,
@@ -326,9 +327,9 @@ def literal_inventory(native, mutate=False):
         args.append("--mutate")
     report = json.loads(output(sys.executable, "-I", "tests/literals.py", *args, timeout=540))
     expected = ({"caught": "bytes units[2]"} if mutate else
-                dict(total=118, matched=116, valid=92, rejected=24, unsupported=2,
-                     skipped=0, different=0, untested=0, literals=96, warnings=6,
-                     public_records=372))
+                dict(total=118, matched=117, valid=93, rejected=24, unsupported=1,
+                     skipped=0, different=0, untested=0, literals=97, warnings=6,
+                     public_records=376))
     if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
         raise ValueError(f"incomplete literal verification: {report}")
     return report

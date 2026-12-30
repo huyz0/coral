@@ -53,7 +53,8 @@ REJECT = {
     "short-unicode": r"'\u1g'", "too-large": r"'\U00110000'", "short-name": r"'\N{}'",
     "mixed": "b'a' 'b'", "mixed-reverse": "'a' b'b'", "nonascii-byte": "b'é'",
 }
-DEFER = {"formatted": 'f"{x}"', "named": r"'\N{SNOWMAN}'"}
+DEFER = {"formatted": 'f"{x}"'}
+VALID.update({"named": r"'\N{SNOWMAN}'"})
 
 HELPER = """
 namespace coral
@@ -204,8 +205,7 @@ def generate(mutate, integrated):
     for key, s in DEFER.items():
         if reference(key, s) != ({"status": "accepted"}, []):
             raise ValueError(key)
-        check = ('t.kind == "FSTRING"' if key == "formatted"
-                 else 't.kind == "STRING" && decode_literal(s, t).deferred')
+        check = 't.kind == "FSTRING"'
         suite.append(f'test "literal-v1 deferred-{key}" {{ let s = source_bytes({vec(s)})?.normalized\n'
                      f' let t = literal_extent(s, 0)\n assert {check} }}')
     counts = dict(total=len(VALID)+len(REJECT)+len(DEFER), matched=len(VALID)+len(REJECT),

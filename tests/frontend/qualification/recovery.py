@@ -322,3 +322,20 @@ def condition_ranges():
             yield mode, text.encode(), False
     for pre in ("print(73)\n", "x =\n", "f'}'\n"):
         yield "exec", (pre + "if x = y: pass\n").encode(), False
+
+
+def name_ranges():
+    # Complete ordinary literals. Unknown names and sequences retain
+    # their previous refusal and are tested separately.
+    for mode in ("exec", "single", "eval", "func_type"):
+        prefix = "(T)->" if mode == "func_type" else ""
+        for item in (r"'\N{SNOWMAN}'", r"print('\N{LF}')", r"'\N{SPACE}' '\N{LF}'",
+                     r"u'π\N{latin small letter a}'", r"'\N{NUL}\N{BELL}\N{BEL}'",
+                     r"'\N{HANGUL SYLLABLE GA}'", r"'\N{HANGUL SYLLABLE GGAG}'",
+                     r"'\N{CJK UNIFIED IDEOGRAPH-04E00}'", r"'\N{CJK UNIFIED IDEOGRAPH-323AF}'",
+                     r"'\N{GRINNING FACE}'", r"r'\N{BAD}'", r"b'\N{BAD}'", r"br'\N{BAD}'",
+                     r"'\\N{BAD}'", r"'\\\N{LF}'", r"'\N{LEFT CURLY BRACKET}\N{RIGHT CURLY BRACKET}'",
+                     r"('\N{Null}', '\N{SPACE}', '\N{TAB}')", "'''α\r\n\\N{LF}β'''"):
+            yield mode, (prefix + item).encode(), True
+        for item in (r"1 2;'\N{LF}'", r"'\N{LF}' + (", r"'\N{LF}' + ]"):
+            yield mode, (prefix + item).encode(), False

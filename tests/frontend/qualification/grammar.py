@@ -13,6 +13,11 @@ ROOTS = {"file": "m2-crlf", "interactive": "root-27-single", "eval": "root-29-ev
          "func_type": "function-0"}
 DISPATCH = {"simple_stmt": (28, 14, 29, 0, 19, 24, 27, 23, 25, 22, 1, 26, 20, 21),
             "compound_stmt": (12, 10, 13, 17, 16, 32, 18, 15)}
+# Positive exec inputs in recovery.name_ranges. The pinned fingerprint
+# checks full trees and token records before they can serve as witnesses.
+STRING_ARMS = {
+    ("atom", 1): 1, ("atom", 5): 0, ("string", 1): 0, ("strings", 1): 2,
+}
 HEADER = re.compile(r"^([a-z_]\w*)(?:\[[^]]+\])?\s*(?:\(memo\))?\s*:")
 # Quotes and comments precede punctuation so pipes inside strings, comments,
 # lookahead groups, brackets and C actions never start new alternatives.
@@ -67,6 +72,8 @@ def extract(raw):
                 kind = "ordinary"
             if rule in DISPATCH:
                 witness = f"root-{DISPATCH[rule][number-1]}-exec"
+            elif (rule, number) in STRING_ARMS:
+                witness = f"name-{STRING_ARMS[rule, number]}"
             else:
                 witness = ROOTS.get(rule, "-")
             yield f"{rule}\t{number}\t{line}\t{kind}\t{witness}\n"

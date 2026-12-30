@@ -1,0 +1,72 @@
+namespace coral
+
+// UAX #44 Hangul syllable names concatenate three Jamo short names.
+// The initial and final tables each contain one empty entry. Prefer
+// the longest prefix within each table (e.g. GG before G).
+fn jamo_part(name: str, parts: str, mut at: u64) -> Option<u64> {
+    let best: Option<u64> = .None
+    let width: u64 = 0
+    let index: u64 = 0
+    let start: u64 = 0
+    for i in 0..parts.len() {
+        if parts.byte(i) != 124 { continue }
+        if i-start >= width && name[at..].starts_with(parts[start..i]) {
+            best = .Some(index)
+            width = i-start
+        }
+        start = i+1
+        index += 1
+    }
+    at += width
+    best
+}
+
+fn unicode_name(name: str) -> Option<u64> {
+    if name.is_empty() || name.len() > 88 { return .None }
+    // Algorithmic names have case-sensitive spellings. CPython permits
+    // four or five uppercase hex digits, including a leading zero.
+    if name.starts_with("CJK UNIFIED IDEOGRAPH-") {
+        if name.len() != 26 && name.len() != 27 { return .None }
+        let cp: u64 = 0
+        for i in 22..name.len() {
+            let c = name.byte(i)
+            let digit = lit_digit(c)
+            if c > 70 || digit == 16 { return .None }
+            cp = cp*16+digit
+        }
+        if cjk_ideograph(cp) { return .Some(cp) }
+        return .None
+    }
+    if name.starts_with("HANGUL SYLLABLE ") {
+        let at: u64 = 16
+        let l = jamo_part(name, jamo_initial(), mut at) ?? return .None
+        let v = jamo_part(name, jamo_vowel(), mut at) ?? return .None
+        let t = jamo_part(name, jamo_final(), mut at) ?? return .None
+        if at != name.len() { return .None }
+        return .Some(44032+(l*21+v)*28+t)
+    }
+    // Each row holds a six-digit byte offset and a six-digit scalar.
+    // The sentinel supplies the last name's end. Compare in place so
+    // aliases and official names use the same ASCII case folding.
+    let labels = character_labels()
+    let index = character_index()
+    let lo: u64 = 0
+    let hi = index.len()/12-1
+    while lo < hi {
+        let mid = lo+(hi-lo)/2
+        let start = field_at(index, mid*12)
+        let n = field_at(index, mid*12+12)-start
+        let i: u64 = 0
+        let less = name.len() < n
+        while i < n && i < name.len() {
+            let c = name.byte(i)
+            if c >= 97 && c <= 122 { c -= 32 }
+            let other = labels.byte(start+i)
+            if c != other { less = c < other; break }
+            i += 1
+        }
+        if i == n && i == name.len() { return .Some(field_at(index, mid*12+6)) }
+        if less { hi = mid } else { lo = mid+1 }
+    }
+    .None
+}

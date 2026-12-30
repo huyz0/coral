@@ -351,7 +351,10 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     move prior: Option<Diagnostic>, compile: bool, complete: bool) -> Option<Diagnostic> fails { SourceError } {
     let stream = TokenStream { source: source_text(source.normalized)?, tokens: move tokens }
     let cursor = stream.cursor()
-    let p = Parser { stream: move stream, cursor, scanner: Scanner { layout: new_layout() },
+    // A partial decoder or scanner window is only checking for an
+    // already established error. Preserve the literal boundary here.
+    let p = Parser { resolve_names: complete, stream: move stream, cursor,
+        scanner: Scanner { layout: new_layout() },
         arena: coral.ast.new_arena() }
     let parsed = try grammar_root(mut p, mode, [])
     if parsed is .Ok(root) && compile {

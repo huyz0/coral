@@ -326,11 +326,11 @@ slices	1	829	ordinary	-
 slices	2	830	ordinary	-
 slice	1	833	ordinary	-
 slice	2	834	ordinary	-
-atom	1	837	ordinary	-
+atom	1	837	ordinary	name-1
 atom	2	838	ordinary	-
 atom	3	839	ordinary	-
 atom	4	840	ordinary	-
-atom	5	841	ordinary	-
+atom	5	841	ordinary	name-0
 atom	6	842	ordinary	-
 atom	7	843	ordinary	-
 atom	8	844	ordinary	-
@@ -372,8 +372,8 @@ fstring_full_format_spec	1	921	ordinary	-
 fstring_format_spec	1	923	ordinary	-
 fstring_format_spec	2	924	ordinary	-
 fstring	1	926	ordinary	-
-string	1	928	ordinary	-
-strings	1	929	ordinary	-
+string	1	928	ordinary	name-0
+strings	1	929	ordinary	name-2
 list	1	932	ordinary	-
 tuple	1	935	ordinary	-
 set	1	938	ordinary	-

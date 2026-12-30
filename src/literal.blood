@@ -210,6 +210,10 @@ fn lit_unicode_error(s: str, body: u64, slash: u64, end: u64, detail: str) -> st
 
 // t must be a successful extent from this same normalized buffer.
 pub fn decode_literal(s: str, t: LiteralExtent) -> LiteralData {
+    literal_value(s, t, true)
+}
+
+fn literal_value(s: str, t: LiteralExtent, resolve_names: bool) -> LiteralData {
     assert t.kind == "STRING" || t.kind == "NUMBER"
     let data = LiteralData { form: t.form.clone(), radix: t.radix, digits: "", units: [],
         warning: t.warning.clone(), message: "", deferred: false }
@@ -285,12 +289,18 @@ pub fn decode_literal(s: str, t: LiteralExtent) -> LiteralData {
             }
             data.units.push(value)
         } else if !bytes && c == 78 {
-            // Named escapes need a Unicode name database, including aliases.
+            // Resolve only complete ordinary scalar names. Keep the existing
+            // refusal for unknown names, sequences and deferred regions.
             if i < t.limit && s.byte(i) == 123 {
                 i += 1
                 let first = i
                 while i < t.limit && s.byte(i) != 125 { i += 1 }
                 if i > first && i < t.limit {
+                    if resolve_names && unicode_name(s[first..i]) is .Some(unit) {
+                        data.units.push(unit)
+                        i += 1
+                        continue
+                    }
                     data.deferred = true
                     return data
                 }

@@ -402,8 +402,9 @@ def competing_check(stage, adapter, rows):
 
 
 def deferred_check(stage, adapter):
-    # These are valid Python. A generic adapter refusal must not be
-    # promoted to a SyntaxError. Keep them out of the parity counts.
+    # Two ordinary strings now parse. Keep the formatted-string refusal
+    # and the independent parser depth control.
+    from test_ast import compare as compare_ast, expand
     counts = Counter()
     for source in (r"'\N{SNOWMAN}'", r"f'\N{SNOWMAN}{x}'", r"print('\N{SNOWMAN}')", "-" * 129 + "x"):
         raw = source.encode()
@@ -411,16 +412,41 @@ def deferred_check(stage, adapter):
         path.write_bytes(raw)
         for mode in ("exec", "single", "eval"):
             compile(raw, FILE, mode, dont_inherit=True)
-            if run(adapter, path, "input", mode, "0") != FAILURE:
-                raise ValueError((source, mode))
+            parsed = run(adapter, path, "input", mode, "0")
+            if source.startswith(("-", "f")):
+                if parsed != FAILURE:
+                    raise ValueError((source, mode))
+                counts["unsupported"] += 1
+            else:
+                code, out, err = parsed
+                if code or err:
+                    raise ValueError((source, mode, code, err))
+                sample = json.loads(out, object_pairs_hook=oracle.unique)
+                expected = compile(raw, FILE, mode, ast.PyCF_ONLY_AST, dont_inherit=True)
+                compare_ast(source, oracle.tree(expected), expand(sample["tree"]))
+                if not sample["valid_context"]:
+                    raise ValueError((source, mode))
+                counts["parsed"] += 1
             code, out, err = run(adapter, path, "diagnostic", FILE, mode)
             if code or err or out.strip() != b"null":
                 raise ValueError((source, mode, out))
-            counts["unsupported"] += 1
         for args in (("-c", source), (path,)):
             if run(ROOT / "build/coral", *args) != FAILURE:
                 raise ValueError((source, args))
             counts["refusals"] += 1
+    # The incomplete UTF-8 suffix is delivered only after the
+    # incremental decoder has provided the preceding physical line.
+    for literal in (br"'\N{LF}'", br"u'\N{HANGUL SYLLABLE GA}'", br"f'\N{LF}'"):
+        for tail in (b"\xc2", b"\xe2\x82", b"\xf0\x9f\x92"):
+            data = b"#coding:utf8\n(" + literal + b" 0\n" + tail
+            ref = REF["cli"](stage, data, observe_bytes(data, FILE))["file"]
+            actual = subprocess.run([ROOT / "build/coral", FILE], cwd=stage, env=REF["ENV"],
+                                    capture_output=True, stdin=subprocess.DEVNULL, timeout=10)
+            if (ref["status"], ref["stdout"]) != (1, "") or "SyntaxError:" not in ref["stderr"]:
+                raise ValueError(ref)
+            if (actual.returncode, actual.stdout, actual.stderr) != (1, b"", ref["stderr"].encode()):
+                raise ValueError((data, actual))
+            counts["stream"] += 1
     return counts
 
 

@@ -15,8 +15,8 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native [tokenizer](findings/m1-03.md) | same inventory via Blood tests | 98 / 107 | 0 | 6 | 3 | 0 |
 | VM [layout](findings/m1-04.md) | 692 records in 35 programs and 12 rejection categories | 47 / 47 | 0 | 0 | 0 | 0 |
 | Native [layout](findings/m1-04.md) | same inventory via Blood tests | 47 / 47 | 0 | 0 | 0 | 0 |
-| VM [literal forms](findings/m1-05.md) | 92 valid, 24 compile rejections, 2 gaps | 116 / 118 | 0 | 2 | 0 | 0 |
-| Native [literal forms](findings/m1-05.md) | same inventory via Blood tests | 116 / 118 | 0 | 2 | 0 | 0 |
+| VM [literal forms](findings/m1-05.md) | 93 valid, 24 compile rejections, 1 gap | 117 / 118 | 0 | 1 | 0 | 0 |
+| Native [literal forms](findings/m1-05.md) | same inventory via Blood tests | 117 / 118 | 0 | 1 | 0 | 0 |
 | VM [f-string scanner](findings/m1-06.md) | 828 records, 20 rejects, bare CR gap | 77 / 78 | 0 | 1 | 0 | 0 |
 | Native [f-string scanner](findings/m1-06.md) | same inventory via Blood tests | 77 / 78 | 0 | 1 | 0 | 0 |
 | Native [parsed AST](findings/m1-08.md) | print modules, eight rejected inputs skipped | 131 / 143 | 0 | 4 | 8 | 0 |
@@ -72,8 +72,12 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native file header API | byte compilation, exact trees or exceptions | 221 / 221 | 0 | 0 | 0 | 0 |
 | VM file header API | parse and context or serialized error | 221 / 221 | 0 | 0 | 0 | 0 |
 | Native file header CLI | 150 refusals and 71 successful files | 221 / 221 | 0 | 0 | 0 | 0 |
-| Native [eval AST](findings/m1-09.md) | expressions through strings, 176 invalid skipped | 1287 / 1466 | 0 | 3 | 176 | 0 |
-| VM [eval classification](findings/m1-09.md) | parse acceptance and context checks, 176 generic refusals excluded | 1287 / 1466 | 0 | 3 | 176 | 0 |
+| Native [eval AST](findings/m1-09.md) | expressions through strings, 176 invalid skipped | 1288 / 1466 | 0 | 2 | 176 | 0 |
+| VM [eval classification](findings/m1-09.md) | parse acceptance and context checks, 176 generic refusals excluded | 1288 / 1466 | 0 | 2 | 176 | 0 |
+| Native [ordinary names](findings/m1-12-ordinary-names.md) | valid trees and token streams | 72 / 72 | 0 | 0 | 0 | 0 |
+| Native ordinary names | AST-only and ordinary exceptions | 21 / 21 | 0 | 0 | 0 | 0 |
+| VM ordinary names | classification and diagnostics | 147 / 147 | 0 | 0 | 0 | 0 |
+| File stream boundary | partial UTF-8 after literal | 9 / 9 | 0 | 0 | 0 | 0 |
 | Native [simple statements](findings/m1-10.md) | full AST and context, 104 generic refusals excluded | 292 / 396 | 0 | 0 | 104 | 0 |
 | VM [simple statements](findings/m1-10.md) | same inputs, parse and context classification only | 292 / 396 | 0 | 0 | 104 | 0 |
 | Native [compound statements](findings/m1-10.md) | AST and context, 111 generic refusals excluded | 202 / 313 | 0 | 0 | 111 | 0 |

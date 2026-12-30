@@ -20,7 +20,7 @@ def fingerprint(rows):
     return digest(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode())
 
 
-def collect(stage, exe, full, save=None):
+def collect(stage, exe, full, save=None, *, witnesses=()):
     rows, cases, spans, selected = [], [], [], []
     reductions, histories = {}, {}
     if full:
@@ -80,7 +80,7 @@ def collect(stage, exe, full, save=None):
     expected = json.loads((HERE/(group+".json")).read_text())["accounting"]
     report["accounting"] = accounting.check(rows, selected, full, expected)
     if not full:
-        report["grammar"] = grammar.inventory(rows)
+        report["grammar"] = grammar.inventory([*rows, *witnesses])
         report["index"] = digest(grammar.INDEX.read_bytes())
     return report, cases, spans
 
@@ -95,7 +95,14 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
         stage = Path(tmp)
         adapter = build_adapter(stage)
-        result, cases, spans = collect(stage, adapter, args.stdlib, sys.stderr if args.observations else None)
+        name_rows = []
+        if not args.stdlib:
+            name_rows, name_checks = recovery.check(stage, adapter, recovery.name_ranges, "name")
+            require(len(name_rows) == 84 and fingerprint(name_rows) ==
+                    "25059f3b1eec682832988d057a66c0a9714f2e1381a764558de75dc1fb2b3837",
+                    "changed ordinary named string inventory")
+        result, cases, spans = collect(stage, adapter, args.stdlib, sys.stderr if args.observations else None,
+                                       witnesses=name_rows)
         if not args.stdlib:
             samples, checks = recovery.check(stage, adapter)
             require(len(samples) == 104 and fingerprint(samples) ==
@@ -160,6 +167,7 @@ def main():
     boundary = None if args.stdlib else dict(inputs=len(samples), vm=engine.vm(checks, 12))
     braces = None if args.stdlib else dict(inputs=len(brace_rows), vm=engine.vm(brace_checks, 12))
     prefixes = None if args.stdlib else dict(inputs=len(prefix_rows), vm=engine.vm(prefix_checks, 12))
+    names = None if args.stdlib else dict(inputs=len(name_rows), vm=engine.vm(name_checks, 12))
     conditions = None if args.stdlib else dict(inputs=len(condition_rows), vm=engine.vm(condition_checks, 12))
     headers = None if args.stdlib else dict(inputs=len(header_rows), vm=engine.vm(header_checks, 12))
     aliases = None if args.stdlib else dict(inputs=len(alias_rows), vm=engine.vm(alias_checks, 12))
@@ -174,7 +182,7 @@ def main():
     print(json.dumps(dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded,
                           escapes=escapes, brackets=brackets, indents=indents,
                           delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
-                          conditions=conditions,
+                          conditions=conditions, names=names,
                           corpus=group,
                           digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],

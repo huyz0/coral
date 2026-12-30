@@ -30,3 +30,14 @@ test "literal errors are local and reset" {
         assert literal_extent("2j", 0).warning == ""
     }
 }
+
+test "single scalar names and aliases respect algorithmic case" {
+    assert unicode_name("snowman") is .Some(9731)
+    assert unicode_name("NUL") is .Some(0)
+    assert unicode_name("HANGUL SYLLABLE GA") is .Some(44032)
+    assert unicode_name("CJK UNIFIED IDEOGRAPH-04E00") is .Some(19968)
+    for name in ["", "HANGUL SYLLABLE", "hangul syllable ga", "CJK UNIFIED IDEOGRAPH-4e00",
+                 "CJK UNIFIED IDEOGRAPH-323B0", "KEYCAP NUMBER SIGN", " SNOWMAN"] {
+        assert unicode_name(name).is_none()
+    }
+}

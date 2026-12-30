@@ -37,7 +37,8 @@ INVALID = [
     "01", "1__2", r"'\x0'", "x[1] extra", "f(" + "x," * 300 + "y) z",
 ]
 CONTEXT = ["f(x=1,x=2)", "f(K=1,**kw,K=2)", "g(f(__debug__=1))"]
-DEFERRED = [r"'\N{SNOWMAN}'", r"f'\N{SNOWMAN}{x}'", "-" * 129 + "x"]
+ATOMS += [r"'\N{SNOWMAN}'"]
+DEFERRED = [r"f'\N{SNOWMAN}{x}'", "-" * 129 + "x"]
 
 
 BINARY = ("+", "-", "*", "@", "/", "//", "%", "**", "<<", ">>", "&", "^", "|")
