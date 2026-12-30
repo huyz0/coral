@@ -64,18 +64,35 @@ def minimize(exe, path, raw, mode, expected, lineno):
     return dict(after=digest(raw), length=len(raw), attempts=attempts, deletions=deletions)
 
 
-def replay(exe, path, raw, mode, data):
+def check_history(exe, path, raw, mode, data):
+    # A deletion can remove the very production that is now diagnosed.
+    # Require either the exact historical signature or a full oracle match.
+    encoding = tokenize.detect_encoding(io.BytesIO(raw).readline)[0]
+    raw.decode(encoding)
+    require((mode, encoding) == (data["mode"], data["codec"]), "changed reduction input")
     sig = signature(exe, path, raw, mode)[0]
-    require(sig and digest(raw) == data["before"] and digest(json.dumps(sig).encode()) == data["signature"],
-            "changed reduction input")
-    require((data["mode"], data["codec"], data["field"]) == sig[:3] and
-            data["length"] < len(raw) and len(data["deletions"]) <= data["attempts"] <= 128,
-            "changed reduction metadata")
+    if sig:
+        require(sig[2] == data["field"] and digest(json.dumps(sig).encode()) == data["signature"],
+                "changed discrepancy")
+        return False
+    _, want, _ = reference(raw, mode, 0)
+    require(want, "lost reference refusal")
+    path.write_bytes(raw)
+    status, wire = invoke(exe, path, "diagnostic", NAME, mode)
+    require(status == "ok" and compare_issue(want, status, json.loads(wire)) == "match",
+            "incomplete correction")
+    return True
+
+
+def replay(exe, path, raw, mode, data):
+    require(digest(raw) == data["before"] and data["length"] < len(raw) and
+            len(data["deletions"]) <= data["attempts"] <= 128, "changed reduction metadata")
+    original = check_history(exe, path, raw, mode, data)
     for start, stop in data["deletions"]:
         require(0 <= start < stop <= len(raw), "invalid deletion")
         raw = raw[:start]+raw[stop:]
-    require(len(raw) == data["length"] and digest(raw) == data["after"] and
-            signature(exe, path, raw, mode)[0] == sig, "changed reduced discrepancy")
+    require(len(raw) == data["length"] and digest(raw) == data["after"], "changed reduced bytes")
+    return [data["before"], data["after"], original, check_history(exe, path, raw, mode, data)]
 
 
 if __name__ == "__main__":

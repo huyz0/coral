@@ -22,3 +22,16 @@ Targets are **100% CPython compatibility and very high performance**. Track them
 - Give each feature and shared file one writer. Use isolated checkouts, build outputs and caches. Keep one parser implementation. Return proposed changes to other owners separately.
 - The reviewer must never implement the candidate. Freeze every candidate and its evidence. Before inspecting each revision, freeze fresh private probes. Replay prior failures and record an independent verdict on the exact commit, including corrections.
 - Only the coordinator integrates accepted changes serially, verifies the combined tree and confirms the published SHA. Keep owners across slices. Archive only after the broader assignment and follow-ups are complete and verified publication and evidence are recorded.
+
+## Recoverable handoffs
+
+At every candidate freeze, independent verdict and integration, save a private
+archive in the user's Library outside the cloud computer. Include the exact
+base, commit and tree, reproduction steps, reports and a SHA-256 manifest.
+Include a restorable Git bundle for unpublished commits. Keep held-out inputs
+in the private review archive. Exclude credentials, caches and third-party
+corpora. Download each archive into a fresh directory, compare its SHA-256,
+check all manifest entries and verify any bundles against the recorded base.
+Give Dot the file ID and digest privately before advancing. After a rollback,
+fetch published main first and check what landed before replaying anything.
+Reverify the combined tree and keep unverified results out of the ledger.

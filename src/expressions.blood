@@ -167,8 +167,11 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
             }
             values.push(value)
         } else {
-            if !keys.is_empty() { fail .Unsupported }
             let .Some(item) = key else { fail .Unsupported }
+            if !keys.is_empty() {
+                if !star && !named { p.failure = .DictKey { item } }
+                fail .Unsupported
+            }
             if !star && values.is_empty() && p.for_clause() {
                 let generators = clauses(mut p, depth)?
                 p.expect("RBRACE")?
@@ -206,6 +209,10 @@ struct CallArguments { args: Vec<coral.ast.ExprId> = [], keywords: Vec<coral.ast
 fn call_arguments(mut p: Parser, depth: u64, allow_generator: bool) -> CallArguments fails { EvalError } {
     let opening = p.start()
     p.advance()?
+    argument_items(mut p, depth, allow_generator, opening)?
+}
+
+fn argument_items(mut p: Parser, depth: u64, allow_generator: bool, opening: Mark) -> CallArguments fails { EvalError } {
     let args: Vec<coral.ast.ExprId> = []
     let keywords: Vec<coral.ast.Keyword> = []
     let mapping = false
@@ -227,7 +234,10 @@ fn call_arguments(mut p: Parser, depth: u64, allow_generator: bool) -> CallArgum
             if mapping { fail .Unsupported }
             args.push(starred(mut p, depth, false)?)
         } else {
-            if !keywords.is_empty() { fail .Unsupported }
+            if !keywords.is_empty() {
+                p.failure = .CallOrder { mapping, depth }
+                fail .Unsupported
+            }
             let item = named_expression(mut p, depth)?
             if allow_generator && args.is_empty() && p.for_clause() {
                 args.push(sequence_comp(mut p, depth, opening, item, true)?)

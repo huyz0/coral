@@ -174,7 +174,7 @@ fn completed_issue(source: Source, move tokens: Vec<Token>, file: str, mode: Inp
     if !tokens.is_empty() {
         let at = tokens[tokens.len()-1].end
         emit(mut tokens, "ENDMARKER", at, at)
-        let earlier = parse_issue(source, move tokens, file, mode, prior.clone(), false) ?? .None
+        let earlier = parse_issue(source, move tokens, file, mode, prior.clone(), false, false) ?? .None
         if earlier.is_some() { return earlier }
     }
     if field is .Some(f) {
@@ -188,6 +188,40 @@ fn grammar_issue(source: Source, file: str, mode: InputMode, compile: bool) -> O
     grammar_window(source, file, mode, compile, false)
 }
 
+// Eval and function-type roots require an expression, not a named
+// expression. Prove the complete root to the left of a top-level :=
+// before considering any unclosed delimiter to its right.
+fn root_assignment(tokens: Vec<Token>) -> Option<u64> {
+    // Preserve the completed-line retry, including earlier errors in a
+    // malformed prefix. This check only owns an unfinished first line.
+    for token in tokens {
+        if token.kind == "NEWLINE" { return .None }
+    }
+    let level: u64 = 0
+    for i in 0..tokens.len() {
+        let k = tokens[i].exact
+        if k == "COLONEQUAL" && level == 0 { return .Some(i) }
+        if k == "LPAR" || k == "LSQB" || k == "LBRACE" { level += 1 }
+        if k == "RPAR" || k == "RSQB" || k == "RBRACE" {
+            if level == 0 { return .None }
+            level -= 1
+        }
+    }
+    .None
+}
+
+fn completed_root(source: Source, move tokens: Vec<Token>, mode: InputMode, i: u64) -> bool {
+    let at = tokens[i].start
+    tokens.truncate(i)
+    emit(mut tokens, "ENDMARKER", at, at)
+    let stream = TokenStream { source: source_text(source.normalized) ?? return false, tokens: move tokens }
+    let cursor = stream.cursor()
+    let p = Parser { stream: move stream, cursor, scanner: Scanner { layout: new_layout() },
+        arena: coral.ast.new_arena() }
+    let parsed = try grammar_root(mut p, mode, [])
+    parsed is .Ok(_)
+}
+
 priv fn grammar_window(source: Source, file: str, mode: InputMode, compile: bool, streaming: bool) -> Option<Diagnostic> {
     let scanner = Scanner { layout: new_layout() }
     let tokens: Vec<Token> = []
@@ -196,20 +230,29 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, compile: bool
     let issue: Option<Diagnostic> = .None
     let retry = true
     if result is .Err(error) {
-        issue = scan_issue(source, tokens, scanner, error, file)
+        issue = lexical_issue(source, tokens, scanner, error, file, mode) ?? .None
         retry = retry_allowed(scanner, source.normalized, error)
     }
     let prior = prefix_issue(source, tokens, file, retry) ?? .None
+    if (mode == .Eval || mode == .FuncType) && prior.is_none() && field.is_none() &&
+        issue is .Some(d) && d.msg.ends_with("was never closed") && root_assignment(tokens) is .Some(i) {
+        let start = tokens[i].start
+        let stop = tokens[i].end
+        if completed_root(source, move tokens, mode, i) {
+            return .Some(syntax_span(source, file, start, stop, "invalid syntax", mode) ?? return issue)
+        }
+        return issue
+    }
     // The file decoder has delivered only a prefix. An unfinished last
     // logical line can already have closed a suite or ruled out a handler.
     // Retain real tokens, including DEDENT, and mark the lookup boundary.
     if streaming && field.is_none() && issue is .Some(d) && d.requires_eof {
         let end = source.normalized.len()
         emit(mut tokens, "ENDMARKER", end, end)
-        return parse_issue(source, move tokens, file, mode, move prior, false) ?? .None
+        return parse_issue(source, move tokens, file, mode, move prior, false, false) ?? .None
     }
     if result is .Ok(_) && field.is_none() {
-        return parse_issue(source, move tokens, file, mode, move prior, compile) ?? .None
+        return parse_issue(source, move tokens, file, mode, move prior, compile, !streaming) ?? .None
     }
     if retry || mode == .Single {
         let earlier = completed_issue(source, move tokens, file, mode, move field, prior.clone())

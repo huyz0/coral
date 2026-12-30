@@ -5,6 +5,7 @@ namespace coral
 @derive(Copy)
 enum Failure {
     Other, Deferred, Colon, TokenColon, Parameters, ExceptionTypes, Handler, Multiple,
+    DictKey { item: coral.ast.ExprId }, CallOrder { mapping: bool, depth: u64 },
     Bare { at: u64, end: u64 }, Assignment { value: coral.ast.ExprId, first: bool }
 }
 
@@ -190,7 +191,7 @@ fn at_match_subject(p: Parser, i: u64) -> bool {
 }
 
 fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode,
-    move prior: Option<Diagnostic>, compile: bool) -> Option<Diagnostic> fails { SourceError } {
+    move prior: Option<Diagnostic>, compile: bool, complete: bool) -> Option<Diagnostic> fails { SourceError } {
     let stream = TokenStream { source: source_text(source.normalized)?, tokens: move tokens }
     let cursor = stream.cursor()
     let p = Parser { stream: move stream, cursor, scanner: Scanner { layout: new_layout() },
@@ -230,6 +231,58 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         .Multiple => return syntax_token(p, source, file, "multiple statements found while compiling a single statement", mode)?,
         .Bare { at, end } => return .Some(syntax_span(source, file, at, end, "named arguments must follow bare *", mode)?),
         .Assignment { value, first } => return assignment_issue(p, value, first, file, mode)?,
+        .DictKey { item } => {
+            if complete {
+                let .Some(key) = p.arena.expression(item) else { return .None }
+                let span = key.span
+                let line = span.end_lineno ?? span.lineno
+                let column = span.end_col_offset ?? span.col_offset
+                let start = source.at_utf8_column(span.lineno, span.col_offset)?
+                let end = source.at_utf8_column(line, column)?
+                let d = syntax_span(source, file, start.normalized, end.normalized, "':' expected after dictionary key", mode)?
+                // The invalid dictionary production points at the last
+                // character of the key and leaves its end column unset.
+                d.offset = (d.end_offset ?? 1)-1
+                // Multiline error text omits the first physical newline
+                // but the byte-to-column conversion includes it.
+                if line != span.lineno && d.text is .Some(text) && column > text.len() {
+                    d.offset += 1
+                    // The file reader retains one extra terminator byte.
+                    // The renderer clamps carets at the byte width plus LF.
+                    if column > text.len()+1 && d.offset <= text.len().to_i64() {
+                        d.file_column = .Some(d.offset+1)
+                    }
+                }
+                if line == span.lineno && source.at_normalized(p.stream.tokens[i].start)?.line > line {
+                    d.text = .Some(error_line(source.normalized, start, false))
+                }
+                d.end_offset = .Some(0)
+                return .Some(move d)
+            }
+        }
+        .CallOrder { mapping, depth } => {
+            // Never look past a failed scan or a streaming decoder boundary.
+            // A fresh argument list must consume the entire suffix. In
+            // particular an unparenthesized generator is a different error.
+            if complete {
+                let saved = p.cursor
+                let line = p.line
+                let start = p.line_start
+                let end = p.end
+                let opening = p.start()
+                let suffix = try argument_items(mut p, depth, false, opening)
+                if suffix is .Ok(_) {
+                    let msg = if mapping { "positional argument follows keyword argument unpacking" }
+                        else { "positional argument follows keyword argument" }
+                    return .Some(syntax_span(source, file, p.end-1, p.end, msg, mode)?)
+                }
+                p.cursor = saved
+                p.line = line
+                p.line_start = start
+                p.end = end
+                p.failure = .CallOrder { mapping, depth }
+            }
+        }
         .Deferred => return .None,
         .Other => {}
     }
@@ -247,10 +300,11 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         return syntax_token(p, source, file, "invalid syntax", mode)?
     }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
-    let adjacent = t.kind == "NUMBER" || t.kind == "NAME" || t.kind == "STRING"
-    let generic = misplaced || mode == .Eval || mode == .FuncType || missing_operand(p) || t.kind == "NEWLINE" ||
-        t.exact == "STAR" || t.exact == "COLON" || (adjacent && p.end > 0 && before != "COMMA")
-    if !generic || t.kind == "ENDMARKER" || t.kind == "DEDENT" || t.kind == "INDENT" { return .None }
+    let current = p.stream.tokens[i]
+    let adjacent = current.kind == "NUMBER" || current.kind == "NAME" || current.kind == "STRING"
+    let generic = misplaced || mode == .Eval || mode == .FuncType || missing_operand(p) || current.kind == "NEWLINE" ||
+        current.exact == "STAR" || current.exact == "COLON" || (adjacent && p.end > 0 && before != "COMMA")
+    if !generic || current.kind == "ENDMARKER" || current.kind == "DEDENT" || current.kind == "INDENT" { return .None }
     let fallback = syntax_token(p, source, file, "invalid syntax", mode)?
     if adjacent && (before == "NUMBER" || before == "STRING" || before == "NAME" ||
         before == "RPAR" || before == "RSQB" || before == "RBRACE" || before == "NL") {

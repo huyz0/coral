@@ -5,6 +5,7 @@ struct CodecFailure { hex: str, start: u64, end: u64, reason: str }
 
 struct Diagnostic {
     virtual_newline: bool = false,
+    file_column: Option<i64> = .None,
     // Internal provenance only. A stream decoder may still supply the
     // next token when the parser saw a synthetic end of its input.
     requires_eof: bool = false,
@@ -36,7 +37,8 @@ fn Diagnostic.render(d: Diagnostic) -> str {
         let lone_join = last == first+1 && line.byte(first) == 92 && d.msg == "unexpected EOF while parsing"
         let file_end = d.filename != "<string>" && d.end_offset is .Some(-1) &&
             (d.stage == "parse" || lone_join)
-        if !file_end && d.offset > first.to_i64() {
+        let offset = if d.filename == "<string>" { d.offset } else { d.file_column ?? d.offset }
+        if !file_end && offset > first.to_i64() {
             let end = d.end_offset ?? d.offset
             // The file reader cannot highlight a synthetic final LF.
             // A repaired byte range may already end before physical EOF.
@@ -50,8 +52,8 @@ fn Diagnostic.render(d: Diagnostic) -> str {
                 end = last.to_i64()
                 if d.filename != "<string>" { end += 1 }
             }
-            let width: u64 = if end > d.offset { (end-d.offset).to_u64() } else { 1 }
-            out.push(std.text.repeat(" ", 3+d.offset.to_u64()-first))
+            let width: u64 = if end > offset { (end-offset).to_u64() } else { 1 }
+            out.push(std.text.repeat(" ", 3+offset.to_u64()-first))
             out.push(std.text.repeat("^", width))
             out.push("\n")
         }
@@ -95,7 +97,7 @@ fn unmatched_open(tokens: Vec<Token>) -> Option<u64> {
     .None
 }
 
-fn delimiter_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, at: u64, file: str)
+fn delimiter_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, at: u64, file: str, mode: InputMode)
     -> Option<Diagnostic> fails { SourceError } {
     let text = s.normalized
     let opening = unmatched_open(tokens)
@@ -111,7 +113,7 @@ fn delimiter_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, at: u64, fil
         let .Some(start) = opening else { return .None }
         let before = s.at_normalized(start)?
         let last = s.at_normalized(at)?
-        let final_line = last.line == before.line || (last.line == before.line+1 && text.ends_with("\n"))
+        let final_line = (mode == .Exec && last.line == before.line) || (last.line == before.line+1 && text.ends_with("\n"))
         let d = scan_point(s, file, start, "'${text[start..start+1]}' was never closed", final_line)?
         d.end_offset = .Some(0)
         d.requires_eof = true
@@ -142,7 +144,7 @@ fn character_issue(s: Source, file: str, at: u64) -> Option<Diagnostic> fails { 
     .Some(scan_point(s, file, at, msg, false)?)
 }
 
-fn lexical_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanError, file: str)
+fn lexical_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanError, file: str, mode: InputMode)
     -> Option<Diagnostic> fails { SourceError } {
     let text = s.normalized
     let at = scanner.layout.error_at
@@ -171,7 +173,7 @@ fn lexical_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanErr
                 d.end_offset = .Some(if eof { -1 } else { 0 })
                 return .Some(move d)
             }
-            delimiter_issue(s, tokens, scanner, at, file)?
+            delimiter_issue(s, tokens, scanner, at, file, mode)?
         }
         .InvalidCharacter => character_issue(s, file, scanner.offset)?,
         .Literal => {
@@ -197,7 +199,7 @@ fn lexical_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanErr
 
 fn scan_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanError, file: str)
     -> Option<Diagnostic> {
-    lexical_issue(s, tokens, scanner, error, file) ?? .None
+    lexical_issue(s, tokens, scanner, error, file, .Exec) ?? .None
 }
 
 // The short decoder tuple has four location fields. Do not pad it with

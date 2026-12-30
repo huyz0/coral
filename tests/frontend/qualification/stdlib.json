@@ -14,12 +14,12 @@
         },
         "command": {},
         "diagnostic": {
-          "error.args[0]": 76,
+          "error.args[0]": 59,
           "error.args[1][2]": 1,
           "error.args[1][3]": 2,
           "error.category": 1,
-          "match": 373,
-          "missing": 22
+          "match": 394,
+          "missing": 18
         },
         "file": {},
         "inputs": 683,
@@ -28,12 +28,12 @@
         },
         "records": 528862,
         "syntax": {
-          "error.args[0]": 76,
+          "error.args[0]": 59,
           "error.args[1][2]": 1,
           "error.args[1][3]": 2,
           "error.category": 1,
-          "match": 373,
-          "missing": 22
+          "match": 394,
+          "missing": 18
         },
         "tokens": {
           "match": 208
@@ -52,12 +52,12 @@
         },
         "command": {},
         "diagnostic": {
-          "error.args[0]": 76,
+          "error.args[0]": 59,
           "error.args[1][2]": 1,
           "error.args[1][3]": 2,
           "error.category": 1,
-          "match": 376,
-          "missing": 22
+          "match": 397,
+          "missing": 18
         },
         "file": {},
         "inputs": 686,
@@ -66,12 +66,12 @@
         },
         "records": 528862,
         "syntax": {
-          "error.args[0]": 76,
+          "error.args[0]": 59,
           "error.args[1][2]": 1,
           "error.args[1][3]": 2,
           "error.category": 1,
-          "match": 376,
-          "missing": 22
+          "match": 397,
+          "missing": 18
         },
         "tokens": {
           "match": 208
@@ -201,7 +201,7 @@
     "vm_distinct_requests": 96
   },
   "cases": 1372,
-  "digest": "6ea9f4d8586d45e68848a3938a5d20b78e24d868e4b216a97a38336f7f8c89df",
+  "digest": "e141925a31327803547790ae33bcb7e14b743982a4541730fdff7888b0dcb75a",
   "groups": {
     "mutation": {
       "ast": {
@@ -214,15 +214,15 @@
       },
       "compiled": 208,
       "diagnostic": {
-        "different": 80,
-        "match": 584,
-        "missing": 22
+        "different": 63,
+        "match": 605,
+        "missing": 18
       },
       "parsed": 208,
       "syntax": {
-        "different": 80,
-        "match": 584,
-        "missing": 22
+        "different": 63,
+        "match": 605,
+        "missing": 18
       },
       "tokens": {
         "match": 208

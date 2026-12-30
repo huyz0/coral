@@ -12,6 +12,7 @@ import accounting
 import engine
 import grammar
 import reduce
+import recovery
 from test_parser import build_adapter
 
 
@@ -21,8 +22,11 @@ def fingerprint(rows):
 
 def collect(stage, exe, full, save=None):
     rows, cases, spans, selected = [], [], [], []
-    reductions = {}
+    reductions, histories = {}, {}
     if full:
+        require(digest((HERE/"reductions.jsonl").read_bytes()) ==
+                "886fa350888f4ce7cdd38cb94fa20f0f09c1ec2a81f8281e43c59ac1876c20a2",
+                "historical reduction set changed")
         for line in (HERE/"reductions.jsonl").read_text().splitlines():
             data = json.loads(line)
             require(data["key"] not in reductions, "duplicate reduction")
@@ -33,8 +37,11 @@ def collect(stage, exe, full, save=None):
     path = stage / "input.py"
     for group, key, mode, raw, use_vm in inventory(full):
         row, requests, wires = observe(exe, path, group, key, mode, raw)
-        if full and group == "mutation" and row["diagnostic"] != "match":
-            reduce.replay(exe, path, raw, mode, reductions.pop(key))
+        if full and group == "mutation":
+            if key in reductions:
+                histories[key] = reduce.replay(exe, path, raw, mode, reductions.pop(key))
+            else:
+                require(row["diagnostic"] == "match", "new mutation discrepancy")
         if not full:
             engine.cli(row, stage, raw)
             if group == "m2":
@@ -45,6 +52,9 @@ def collect(stage, exe, full, save=None):
         rows.append(row)
         if save:
             print(json.dumps(row, sort_keys=True), file=save, flush=True)
+    if full:
+        require(fingerprint(histories) == "2c5aaef0b249848c1936f15ea80dbfaaaea3b3f9aa86574d985b8a4686048984",
+                "changed original or reduced diagnostic status")
     require(not reductions, "missing discrepancy reduction")
     require(len(rows) == (1372 if full else 371), "incomplete corpus")
     require(len(selected) == (48 if full else 371), "incomplete VM selection")
@@ -86,11 +96,17 @@ def main():
         stage = Path(tmp)
         adapter = build_adapter(stage)
         result, cases, spans = collect(stage, adapter, args.stdlib, sys.stderr if args.observations else None)
+        if not args.stdlib:
+            samples, checks = recovery.check(stage, adapter)
+            require(len(samples) == 104 and fingerprint(samples) ==
+                    "2e90032bdb9870a89ca1081ef748b13da00b9cb01a8d67ff47701c14587f0229",
+                    "changed recovery coverage")
     if not args.stdlib:
         require(spans == json.loads((HERE/"m2.json").read_text()), "M2 span drift")
     require(result == expected, f"{group} changed, inspect observations: {result}")
     count = engine.vm(cases, 2 if args.stdlib else 16)
-    print(json.dumps(dict(corpus=group, digest=result["digest"], rows=result["cases"],
+    boundary = None if args.stdlib else dict(inputs=len(samples), vm=engine.vm(checks, 12))
+    print(json.dumps(dict(recovery=boundary, corpus=group, digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],
                           accounting=result["accounting"])))
 
