@@ -238,7 +238,7 @@ QUALIFICATION = Path("tests/frontend/qualification")
 
 def qualification(full):
     group, rows, vm, spans, fingerprint = (
-        ("stdlib", 1372, 96, 0, "e141925a31327803547790ae33bcb7e14b743982a4541730fdff7888b0dcb75a")
+        ("stdlib", 1372, 96, 0, "affe1c1e6d168ef2cc7901e8553f7e6aa882c0097e1580e9ef9c0cd54b6380f7")
         if full else
         ("authored", 371, 802, 5, "f06eae1c36ffe50190ea5f2dce0738637476ef44ee8e7268969066b649a8f2fd"))
     args = ["--stdlib"] if full else []
@@ -246,7 +246,10 @@ def qualification(full):
                                *args, timeout=600))
     expected = json.loads((QUALIFICATION/(group+".json")).read_text())
     boundary = None if full else dict(inputs=104, vm=184)
-    if report != dict(recovery=boundary, corpus=group, digest=fingerprint, rows=rows, vm=vm,
+    braces = None if full else dict(inputs=143, vm=256)
+    prefixes = None if full else dict(inputs=144, vm=288)
+    if report != dict(recovery=boundary, braces=braces, prefixes=prefixes, corpus=group,
+                      digest=fingerprint, rows=rows, vm=vm,
                       spans=spans, groups=expected["groups"], accounting=expected["accounting"]):
         raise ValueError(f"incomplete {group} qualification")
     return report

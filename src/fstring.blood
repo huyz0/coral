@@ -12,7 +12,12 @@ struct FFrame {
     depth: u64, fields: u64, seen: bool,
 }
 
-struct FStack { frames: Vec<FFrame>, strings: u64 }
+struct FStack {
+    frames: Vec<FFrame>, strings: u64,
+    // Only the literal-region scanner can distinguish a lone close
+    // from a doubled brace or the end of a replacement field.
+    lone_close: Option<u64> = .None
+}
 
 fn FStack.open(mut f: FStack, text: str, start: u64, mut tokens: Vec<Token>)
     -> u64 fails { ScanError } {
@@ -70,7 +75,10 @@ fn FStack.region(mut f: FStack, text: str, start: u64, mut layout: Layout,
                 emit(mut tokens, "FSTRING_MIDDLE", start, i)
             }
             if c == 125 {
-                if !spec { fail .Literal }
+                if !spec {
+                    f.lone_close = .Some(i)
+                    fail .Literal
+                }
                 layout.bracket(c) catch { _ => fail .Layout }
                 f_operator(mut tokens, "RBRACE", i)
                 f.frames.truncate(top)

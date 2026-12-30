@@ -131,7 +131,7 @@ fn display_column(text: str, at: u64, limit: u64) -> i64 {
     count
 }
 
-fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool,
+fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: InputMode,
     mut recovered: Option<Source>) -> Option<Diagnostic> {
     let bad = start
     while bad < raw.len() {
@@ -194,6 +194,10 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool,
     let line = normalized.count("\n")+1
     if cli && cookie.is_empty() && start == 0 {
         if prior is .Some(d) && d.lineno < line && d.category == "IndentationError" { return prior }
+        if scanner.modes.lone_close is .Some(close) && close < at &&
+            s.normalized[close..at].contains("\n") {
+            return grammar_issue(s, file, mode, false)
+        }
         if lexical is .Some(d) && d.stage == "scan" && d.lineno < line && !d.msg.ends_with("was never closed") &&
             !d.msg.contains("unterminated triple-quoted") { return lexical }
         return .Some(undeclared_byte(file, line, lead))
@@ -204,6 +208,18 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool,
         while next < repairs.len() && repairs[next].at >= t.start && repairs[next].at < t.end {
             next += 1
         }
+    }
+    // A later malformed byte must not hide an earlier field or
+    // completed-line error. Never accept the repaired bytes as source.
+    if scanner.modes.lone_close is .Some(close) {
+        if next == repairs.len() || close < repairs[next].at {
+            s.repairs = move repairs
+            return grammar_issue(s, file, mode, false)
+        }
+        // The first non-comment repair precedes the brace. Discard
+        // only that later scanner diagnostic and let the ordinary
+        // decoder locate the failing byte within its original token.
+        lexical = .None
     }
     if next == repairs.len() {
         // Let the requested root select the syntax error, retaining the
@@ -295,6 +311,11 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool,
 
 fn decode_issue(raw: [u8], error: SourceError, file: str, cli: bool,
     mut recovered: Option<Source>) -> Option<Diagnostic> {
+    decode_issue_mode(raw, error, file, cli, .Exec, mut recovered)
+}
+
+fn decode_issue_mode(raw: [u8], error: SourceError, file: str, cli: bool, mode: InputMode,
+    mut recovered: Option<Source>) -> Option<Diagnostic> {
     let bom = raw.len() >= 3 && raw[0] == 239 && raw[1] == 187 && raw[2] == 191
     let start: u64 = if bom { 3 } else { 0 }
     let cookie = declaration(raw, start)
@@ -325,7 +346,7 @@ fn decode_issue(raw: [u8], error: SourceError, file: str, cli: bool,
             }
             .None
         }
-        .InvalidUtf8 => utf8_issue(raw, start, cookie, file, cli, mut recovered),
+        .InvalidUtf8 => utf8_issue(raw, start, cookie, file, cli, mode, mut recovered),
         _ => .None
     }
 }
@@ -362,7 +383,7 @@ fn input_issue(raw: [u8], file: str, mode: InputMode, compile: bool) -> Option<D
     let decoded = try source_bytes(raw)
     if decoded is .Err(reason) {
         let recovered: Option<Source> = .None
-        let issue = decode_issue(raw, reason, file, false, mut recovered)
+        let issue = decode_issue_mode(raw, reason, file, false, mode, mut recovered)
         if recovered is .Some(s) { return grammar_issue(s, file, mode, compile) }
         return issue
     }

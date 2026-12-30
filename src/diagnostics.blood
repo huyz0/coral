@@ -177,6 +177,9 @@ fn lexical_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanErr
         }
         .InvalidCharacter => character_issue(s, file, scanner.offset)?,
         .Literal => {
+            if scanner.modes.lone_close is .Some(close) {
+                return .Some(scan_point(s, file, close, "f-string: single '}' is not allowed", false)?)
+            }
             if !scanner.modes.frames.is_empty() { return .None }
             let lit = literal_extent(text, scanner.offset)
             if lit.kind != "ERROR" { return .None }

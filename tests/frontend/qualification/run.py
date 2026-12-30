@@ -53,7 +53,7 @@ def collect(stage, exe, full, save=None):
         if save:
             print(json.dumps(row, sort_keys=True), file=save, flush=True)
     if full:
-        require(fingerprint(histories) == "2c5aaef0b249848c1936f15ea80dbfaaaea3b3f9aa86574d985b8a4686048984",
+        require(fingerprint(histories) == "926bb0151e980ae49cf5aada3dea6bf3114db1c2ba97cc9083ff473cda4f2614",
                 "changed original or reduced diagnostic status")
     require(not reductions, "missing discrepancy reduction")
     require(len(rows) == (1372 if full else 371), "incomplete corpus")
@@ -101,12 +101,23 @@ def main():
             require(len(samples) == 104 and fingerprint(samples) ==
                     "2e90032bdb9870a89ca1081ef748b13da00b9cb01a8d67ff47701c14587f0229",
                     "changed recovery coverage")
+            brace_rows, brace_checks = recovery.check(stage, adapter, recovery.braces, "brace")
+            require(len(brace_rows) == 143 and fingerprint(brace_rows) ==
+                    "29ac5dde1b546583b3009fad87aefbb46f9be7bd71a6a5efcdaf14f98136c70d",
+                    "changed f-string brace coverage")
+            prefix_rows, prefix_checks = recovery.check(stage, adapter, recovery.malformed_prefixes, "prefix")
+            require(len(prefix_rows) == 144 and fingerprint(prefix_rows) ==
+                    "7592251c2073dfdad1313c38a8a5bb94dfda38342b6003231a29bd593430ec15",
+                    "changed malformed prefix coverage")
     if not args.stdlib:
         require(spans == json.loads((HERE/"m2.json").read_text()), "M2 span drift")
     require(result == expected, f"{group} changed, inspect observations: {result}")
     count = engine.vm(cases, 2 if args.stdlib else 16)
     boundary = None if args.stdlib else dict(inputs=len(samples), vm=engine.vm(checks, 12))
-    print(json.dumps(dict(recovery=boundary, corpus=group, digest=result["digest"], rows=result["cases"],
+    braces = None if args.stdlib else dict(inputs=len(brace_rows), vm=engine.vm(brace_checks, 12))
+    prefixes = None if args.stdlib else dict(inputs=len(prefix_rows), vm=engine.vm(prefix_checks, 12))
+    print(json.dumps(dict(recovery=boundary, braces=braces, prefixes=prefixes, corpus=group,
+                          digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],
                           accounting=result["accounting"])))
 

@@ -21,10 +21,10 @@ def inputs():
     yield "exec", b"f(k=1,x[x for i in \n#\xff", False
 
 
-def check(stage, exe):
+def check(stage, exe, generate=inputs, label="completed"):
     rows, cases = [], []
-    for i, (mode, raw, valid) in enumerate(inputs()):
-        row, requests, wires = observe(exe, stage/"input.py", "boundary", f"completed-{i}", mode, raw)
+    for i, (mode, raw, valid) in enumerate(generate()):
+        row, requests, wires = observe(exe, stage/"input.py", "boundary", f"{label}-{i}", mode, raw)
         require(row["parsed"] is valid, row["key"])
         engine.cli(row, stage, raw)
         for lane in ("ast", "code", "syntax", "diagnostic", "file", "command", "tokens"):
@@ -34,3 +34,33 @@ def check(stage, exe):
         rows.append(row)
         cases.append((requests, wires))
     return rows, cases
+
+
+def braces():
+    for mode in ("exec", "single", "eval", "func_type"):
+        prefix = "(A)->" if mode == "func_type" else ""
+        for opening, body, quote in (("f'", "", "'"), ('Fr"', "π{{", '"'),
+                                     ("f'", "{x}", "'"), ("f'", "{x:{width}}", "'"),
+                                     ("f'''", "first\r\nβ", "'''"), ("f'", '{f"{x}"}', "'")):
+            for count in range(1, 5):
+                text = prefix + opening + body + "}" * count + quote
+                yield mode, text.encode(), count % 2 == 0
+        for text in ("f'{f\"a}\"}'", "f'{x!r}}'", "f'{} }'", "f'{x!q}}'", "f'}", "f'}' + ("):
+            yield mode, (prefix + text).encode(), False
+    for left in ("print(73)\n", "x =\n", "if x\n", "if x:\n", 'f"{}" + '):
+        for end in (b"", b"\r\n", b"\n#\xff", b" #\xff"):
+            yield "exec", left.encode() + b"f'}'" + end, False
+    for source in ("# coding: utf-8\nf'{x!q}}'", "f'{} }'", "f'π}'"):
+        yield "exec", source.encode() + b"\n#\xff", False
+
+
+def malformed_prefixes():
+    # Bad bytes in a prior literal precede both a malformed replacement
+    # field and its trailing unpaired brace. File loaders can reject even
+    # earlier than compile(bytes). These bytes have no command form.
+    for mode in ("exec", "single", "eval"):
+        for token in (b"'?'", b'"a?b"', b"r'?'", b"'''?'''"):
+            for bad in (b"\xff", b"\xc3", b"\xe2\x82"):
+                for newline in (b"\n", b"\r\n"):
+                    for field in (b'f"{x!d}}"', b'f"{} }"'):
+                        yield mode, token.replace(b"?", bad) + newline + field, False

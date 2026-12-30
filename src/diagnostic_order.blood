@@ -145,6 +145,7 @@ fn Scanner.diagnostic_tokens(mut scanner: Scanner, source: Source, file: str, mo
         let result = try scanner.fill(text, mut tokens, std.u64.MAX)
         let .Err(error) = result else { return }
         if !(error is .Literal) || scanner.modes.frames.is_empty() { fail error }
+        if scanner.modes.lone_close.is_some() { fail error }
         let at = scanner.offset
         let top = scanner.modes.frames.len()-1
         let .Some(d) = field_issue(source, file, scanner, mode) ?? .None else { fail error }
@@ -231,7 +232,9 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, compile: bool
     let retry = true
     if result is .Err(error) {
         issue = lexical_issue(source, tokens, scanner, error, file, mode) ?? .None
-        retry = retry_allowed(scanner, source.normalized, error)
+        // A lone literal close is a syntax error. Preserve earlier
+        // completed lines and pending replacement-field diagnostics.
+        retry = scanner.modes.lone_close.is_some() || retry_allowed(scanner, source.normalized, error)
     }
     let prior = prefix_issue(source, tokens, file, retry) ?? .None
     if (mode == .Eval || mode == .FuncType) && prior.is_none() && field.is_none() &&
