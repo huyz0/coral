@@ -292,7 +292,17 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: In
             let msg = if lit.form == "bytes" {
                 "bytes can only contain ASCII literal characters"
             } else {
-                let reason = unicode_reason(lead, width, at-lit.body, at+3 == lit.limit)
+                // For escaped text, each non-ASCII run is decoded before
+                // escape processing. The error indexes this run even when
+                // the only backslash comes later in the literal.
+                let begin = lit.body
+                let truncated = at+3 == lit.limit
+                if !lit.raw && s.normalized[lit.body..lit.limit].contains("\\") {
+                    begin = at
+                    while begin > lit.body && s.normalized.byte(begin-1) >= 128 { begin -= 1 }
+                    truncated = truncated || raw[bad+width] < 128
+                }
+                let reason = unicode_reason(lead, width, at-begin, truncated)
                 "(unicode error) $reason"
             }
             let newline = mode == .Exec || s.normalized[token.end..s.normalized.len()].contains("\n")

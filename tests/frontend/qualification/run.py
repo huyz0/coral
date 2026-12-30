@@ -113,6 +113,10 @@ def main():
             require(len(encoded_rows) == 186 and fingerprint(encoded_rows) ==
                     "1ec9589dafc15ba7bb2ea9498228bf474e2981461dd63dd80555c4f7d4b51781",
                     "changed encoded literal coverage")
+            escape_rows, escape_checks = recovery.check(stage, adapter, recovery.escape_ranges, "escape")
+            require(len(escape_rows) == 144 and fingerprint(escape_rows) ==
+                    "55a2e36f8ec2ebc1dbf9766fefa6bf6a4b6f04ce914150c4e5f4310bdc24a88d",
+                    "changed escape range coverage")
             valid_files = recovery.encoded_files(stage)
             require(valid_files == 12, "changed valid encoded file inventory")
     if not args.stdlib:
@@ -122,9 +126,11 @@ def main():
     boundary = None if args.stdlib else dict(inputs=len(samples), vm=engine.vm(checks, 12))
     braces = None if args.stdlib else dict(inputs=len(brace_rows), vm=engine.vm(brace_checks, 12))
     prefixes = None if args.stdlib else dict(inputs=len(prefix_rows), vm=engine.vm(prefix_checks, 12))
+    escapes = None if args.stdlib else dict(inputs=len(escape_rows), vm=engine.vm(escape_checks, 12))
     encoded = None if args.stdlib else dict(inputs=len(encoded_rows), vm=engine.vm(encoded_checks, 12),
                                             valid_files=valid_files)
-    print(json.dumps(dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded, corpus=group,
+    print(json.dumps(dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded,
+                          escapes=escapes, corpus=group,
                           digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],
                           accounting=result["accounting"])))

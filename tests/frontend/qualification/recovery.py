@@ -100,3 +100,22 @@ def encoded_files(stage):
                                      capture_output=True, timeout=10)
                 require((run.returncode, run.stdout, run.stderr) == (0, b"73\n", b""), raw)
     return len(sources)
+
+
+def escape_ranges():
+    # Test the UTF-8 run before processing escapes, including escapes
+    # following the bad byte. Raw and formatted tokens keep their ranges.
+    for header in (b"", b"# coding:utf-8\r\n", b"\xef\xbb\xbf"):
+        for body in (br"'\N{LATIN ?}'", br"'\xA?f'", br"u'\u12?3'", br"'a?\n'",
+                     "'\\tπδ?z'".encode(), br"'a\?'", br"r'\n?z'", br"f'\n?z'",
+                     br"'plain?z'", br"b'\t?z'"):
+            for bad in (b"\xff", b"\xc3", b"\xe2\x82", b"\xc3\xff"):
+                yield "exec", header + b"print(73)\n" + body.replace(b"?", bad) + b'\nf"}"', False
+        for good in (br"'\u0061'", br"'\xAf'", "'π\\tδ'".encode(), br"r'\xA'"):
+            yield "exec", header + good, True
+    for before in (b"x =\n", b'f"{}" + ', b'f"{x!d}" + '):
+        yield "exec", b"# coding:utf-8\n" + before + b"'\\x\xc3z'", False
+    for mode in ("eval", "single", "func_type"):
+        root = b"(A)->" if mode == "func_type" else b""
+        for body in ("'\\nδ".encode(), b"'abc\\N{", b"'a\\x"):
+            yield mode, root + body + b"\xe2\x82z'", False
