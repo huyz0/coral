@@ -340,6 +340,61 @@ def name_ranges():
         for item in (r"1 2;'\N{LF}'", r"'\N{LF}' + (", r"'\N{LF}' + ]"):
             yield mode, (prefix + item).encode(), False
 
+    # Standalone formatted text plus non-name field controls. Witnesses
+    # for conversion and specs are independent of name lookup support.
+    for mode in ("exec", "single", "eval", "func_type"):
+        prefix = "(T)->" if mode == "func_type" else ""
+        for item in (r"f'π\N{SNOWMAN}'", r"f'π{x!r:>5}'", r"f'{x:>{w}}'",
+                     r"f'\N{LF}'", r"F'\N{NUL}\N{SPACE}\N{SNOWMAN}'",
+                     r"f'\N{CJK UNIFIED IDEOGRAPH-04E00}'", r"f'\N{HANGUL SYLLABLE GA}'",
+                     r"f'\N{latin small letter a}'", r"f'\\\N{TAB}'",
+                     r"f'\N{LEFT CURLY BRACKET}\N{RIGHT CURLY BRACKET}'",
+                     r"f'β\n\N{GRINNING FACE}π'", r"f'\N{NULL}\u03c0\N{BEL}'",
+                     "f'''α\r\n\\N{LF}β'''", "f'\\N{LF}\\\n'", "F'\\\n\\N{SPACE}'",
+                     r"f'{{{x=}}}'", r"rf'\N{x}'", r"f'\\N{x}'"):
+            yield mode, (prefix + item).encode(), True
+        for item in (r"1 2;f'\N{LF}'", r"f'\N{SPACE}' + (", r"f'\N{TAB}' + ]"):
+            yield mode, (prefix + item).encode(), False
+    # A literal-only token may share an expression with arbitrary
+    # siblings, including fields that reuse an earlier debug capture.
+    for mode in ("exec", "single", "eval", "func_type"):
+        prefix = "(T)->" if mode == "func_type" else ""
+        for item in (r"f'{x:{w}{k=}}'+f'\N{LF}'",
+                     r"[f'\N{SPACE}', f'{x:{w}{{{k=}}']",
+                     r"(f'\N{LF}', f'{x:{w}{k=}}')",
+                     r"(f'\N{LF}' if ok else f'{q=:{w}}')"):
+            yield mode, (prefix + item).encode(), True
+
+
+def sibling_controls(stage, exe):
+    """Check four distinct outer productions and their semantic mutations."""
+    import ast
+    from probe import compare_tree, invoke, oracle
+
+    # A syntax witness requires exact tokens and trees in name_ranges.
+    # Here independently require the expected outer shape and prove
+    # that a nearby valid alternative fails that same tree comparison.
+    controls = (
+        ("sum", ast.BinOp, lambda s: s.replace(b"+", b"-")),
+        ("list", ast.List, lambda s: b"{" + s[1:-1] + b"}"),
+        ("tuple", ast.Tuple, lambda s: b"[" + s[1:-1] + b"]"),
+        ("expression", ast.IfExp, lambda s: s.replace(b" if ok else ", b" or ")),
+    )
+    path = stage / "sibling.py"
+    for (rule, kind, change), (mode, raw, valid) in zip(controls, list(name_ranges())[168:172], strict=True):
+        tree = compile(raw, "sibling.py", mode, ast.PyCF_ONLY_AST, dont_inherit=True)
+        node = tree.body[0].value
+        require(mode == "exec" and valid and isinstance(node, kind), rule)
+        if rule == "sum":
+            require(isinstance(node.op, ast.Add), rule)
+        for source in (raw, change(raw)):
+            path.write_bytes(source)
+            expected = compile(source, "sibling.py", mode, ast.PyCF_ONLY_AST, dont_inherit=True)
+            status, sample = invoke(exe, path, "frontend", mode, "12", "1024")
+            require(status == "ok" and compare_tree(oracle.tree(expected), sample) == "match", rule)
+            require((compare_tree(oracle.tree(tree), sample) == "match") == (source == raw), rule)
+        require(change(raw) != raw, rule + " unchanged control")
+
 
 def debug_fields():
     # The debug spelling and the Constant's UTF-8 extent can begin

@@ -100,3 +100,26 @@ test "debug source in a spec is independent of the local Constant extent" {
         assert text.span.end_col_offset is .Some(col) && col == ends[i]
     }
 }
+
+test "named text preserves the spelling and span of a separate debug sibling" {
+    let tree = parse_eval(source_text("f'{x:{w}{k=}}'+f'π\\N{LF}\\N{SNOWMAN}'")?)?
+    let .Expression(id) = tree.root else { assert false; return }
+    let .Some(add) = tree.arena.expression(id) else { assert false; return }
+    let .BinOp { left, op: .Add, right } = add.node else { assert false; return }
+    let .Some(before) = tree.arena.expression(left) else { assert false; return }
+    let .JoinedStr(fields) = before.node else { assert false; return }
+    let .Some(field) = tree.arena.expression(fields[0]) else { assert false; return }
+    let .FormattedValue { format_spec: .Some(spec), .. } = field.node else { assert false; return }
+    let .Some(width) = tree.arena.expression(spec) else { assert false; return }
+    let .JoinedStr(children) = width.node else { assert false; return }
+    let .Some(label) = tree.arena.expression(children[1]) else { assert false; return }
+    assert label.node is .Constant { value: .Text(s), .. } && s == "w}{k="
+    assert label.span.col_offset == 9 && label.span.end_col_offset is .Some(11)
+    let .Some(after) = tree.arena.expression(right) else { assert false; return }
+    let .JoinedStr(values) = after.node else { assert false; return }
+    assert values.len() == 1
+    let .Some(text) = tree.arena.expression(values[0]) else { assert false; return }
+    assert text.node is .Constant { value: .Text(t), .. } && t == "π\n☃"
+    assert text.span.col_offset == 17 && text.span.end_col_offset is .Some(36)
+    assert after.span.col_offset == 15 && after.span.end_col_offset is .Some(37)
+}

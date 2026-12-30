@@ -8,6 +8,7 @@ struct Mark { offset: u64, line: u64, column: u64 }
 
 struct Parser {
     resolve_names: bool = true,
+    in_replacement: bool = false,
     failure: Failure = .Other,
     disjunction: Option<CompletedDisjunction> = .None,
     scanner: Scanner,

@@ -434,6 +434,17 @@ def deferred_check(stage, adapter):
             if run(ROOT / "build/coral", *args) != FAILURE:
                 raise ValueError((source, args))
             counts["refusals"] += 1
+    # Parent refusals for combinations outside the standalone text path.
+    # These valid programs are unsupported, even if the refusal is stable.
+    for raw in (br"f'{q=:\N{LF}}'", br"f'{x:{y}\N{LF}{{{k=}}'", br"f'\N{LF}{{}}'",
+                br"f'{{}}\N{LF}'", br"f'\N{LF}' 'a'", br"'a' f'\N{LF}'",
+                br"""f"{f'\N{LF}'}" """, br"f'{x}\N{LF}'"):
+        path.write_bytes(raw)
+        for mask in (0, ast.PyCF_ONLY_AST):
+            compile(raw, FILE, "exec", mask, dont_inherit=True)
+            if run(adapter, path, "frontend", "exec", "12", str(mask)) != FAILURE:
+                raise ValueError((raw, mask))
+            counts["complex_unsupported"] += 1
     # CPython lacks debug metadata two specs deep and raises ValueError.
     # Until supported, require an explicit refusal instead of a false tree.
     for raw in (b"f'{x:{y:{k=}}}'", b"f'{x:{y:>{k=!s}}}'"):

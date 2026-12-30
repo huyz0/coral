@@ -98,9 +98,16 @@ def main():
         name_rows, debug_rows = [], []
         if not args.stdlib:
             name_rows, name_checks = recovery.check(stage, adapter, recovery.name_ranges, "name")
-            require(len(name_rows) == 84 and fingerprint(name_rows) ==
+            require(len(name_rows) == 184 and fingerprint(name_rows[:84]) ==
                     "25059f3b1eec682832988d057a66c0a9714f2e1381a764558de75dc1fb2b3837",
                     "changed ordinary named string inventory")
+            require(fingerprint(name_rows[:168]) ==
+                    "a9266684504e6d56c01ee0eca037d78e5a9bb258e22495043124a2861332e56b",
+                    "changed standalone named text inventory")
+            require(fingerprint(name_rows) ==
+                    "94ca5b3ba5f0f639ab6611801bebfdb8de5299e9fdd23836f3f14d067306f046",
+                    "changed formatted sibling inventory")
+            recovery.sibling_controls(stage, adapter)
             debug_rows, debug_checks = recovery.check(stage, adapter, recovery.debug_fields, "debug")
             require(len(debug_rows) == 100 and fingerprint(debug_rows) ==
                     "ab5f43256b3c8f470f5976c7c1a81ee191057eff359a73598e9233f6a4b09af7",

@@ -77,6 +77,10 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native [ordinary names](findings/m1-12-ordinary-names.md) and [lookup](findings/m1-12-name-locality.md) | valid trees and token streams | 72 / 72 | 0 | 0 | 0 | 0 |
 | Native ordinary names | AST-only and ordinary exceptions | 21 / 21 | 0 | 0 | 0 | 0 |
 | VM ordinary names | classification and diagnostics | 147 / 147 | 0 | 0 | 0 | 0 |
+| Native [formatted text](findings/m1-12-formatted-text.md) | text, sibling and control trees with tokens | 88 / 88 | 0 | 0 | 0 | 0 |
+| Native formatted text | AST-only and ordinary exceptions | 21 / 21 | 0 | 0 | 0 | 0 |
+| VM formatted text | classifications and diagnostics | 175 / 175 | 0 | 0 | 0 | 0 |
+| Native formatted combinations | valid requests in unsupported contexts | 0 / 16 | 0 | 16 | 0 | 0 |
 | Native [debug fields](findings/m1-12-debug-spelling.md) | trees and token records | 100 / 100 | 0 | 0 | 0 | 0 |
 | VM debug fields | classification and diagnostics | 175 / 175 | 0 | 0 | 0 | 0 |
 | Native two-spec debug | refusal without ValueError | 0 / 4 | 4 | 0 | 0 | 0 |
