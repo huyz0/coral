@@ -146,6 +146,47 @@ fn codec_issue(raw: [u8], file: str, cli: bool, begin: u64, bad: u64, end: u64) 
     d
 }
 
+// A missing INDENT is diagnosed at the first token of the suite,
+// before attempting to decode that token. Verify the header against
+// the requested grammar root, stopping at the offending literal.
+fn literal_indent(s: Source, tokens: Vec<Token>, repairs: Vec<Repair>, at: u64,
+    file: str, mode: InputMode, field: Option<PendingField>) -> Option<Diagnostic> fails { SourceError } {
+    let d = prefix_issue(s, tokens, file, true)? ?? return .None
+    if d.category != "IndentationError" || d.msg == "unexpected indent" { return .None }
+    let pos = s.at_normalized(at)?
+    if pos.line != d.lineno { return .None }
+    let start = s.at_utf8_column(d.lineno, 0)?.normalized
+    for i in 0..tokens.len() {
+        let t = tokens[i]
+        if t.start > at { break }
+        if t.start < start || (t.kind != "STRING" && t.kind != "FSTRING_START") { continue }
+        // A DEDENT at the same position occupies no source characters.
+        // Keep its zero-based offset and absent end highlight.
+        let dedent = i > 0 && tokens[i-1].kind == "DEDENT" && tokens[i-1].start == t.start
+        let column = s.at_normalized(t.start)?.column.to_i64()
+        if d.offset != (if dedent { column } else { column+1 }) { return .None }
+        if field is .Some(f) && f.cutoff <= i { return .None }
+        if !dedent && t.kind == "STRING" {
+            if t.end <= at || s.normalized[t.start..t.end].contains("\n") { return .None }
+            // The tokenizer counts original bytes. Convert that exclusive
+            // end against the line displayed with replacement characters.
+            let limit = t.end+1
+            for r in repairs {
+                if r.at >= t.end { break }
+                if r.at >= t.start { limit -= r.extra }
+            }
+            d.end_offset = .Some(d.offset-1+display_column(s.normalized, t.start, limit))
+        }
+        let prefix = tokens.clone()
+        prefix.truncate(i+1)
+        emit(mut prefix, "ENDMARKER", t.end, t.end)
+        let confirmed = parse_issue(s, move prefix, file, mode, .Some(move d), false, false)?
+        if confirmed is .Some(issue) && issue.category == "IndentationError" { return confirmed }
+        return .None
+    }
+    .None
+}
+
 fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: InputMode,
     mut recovered: Option<Source>) -> Option<Diagnostic> {
     let bad = start
@@ -253,6 +294,11 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: In
     at = repairs[next].at
     lead = raw[bad]
     width = 3-repairs[next].extra
+    if (mode == .Exec || mode == .Single) &&
+        (scanner.modes.lone_close.is_some() || (retry && prior.is_some())) {
+        let indent = literal_indent(s, tokens, repairs, at, file, mode, field) ?? .None
+        if indent.is_some() { return indent }
+    }
     if prior.is_some() { return prior }
     if result is .Err(error) {
         // Region scanning can fail without advancing the refill cursor.

@@ -121,6 +121,10 @@ def main():
             require(len(bracket_rows) == 289 and fingerprint(bracket_rows) ==
                     "9dff820c4159adca3423d198b0e52329aabac6fe4b8be1ec5c639cceeadcb12c",
                     "changed closing bracket coverage")
+            indent_rows, indent_checks = recovery.check(stage, adapter, recovery.indent_ranges, "indent")
+            require(len(indent_rows) == 256 and fingerprint(indent_rows) ==
+                    "cd90ee3ee836e440ae418ec44484ebb2e52116257b168bce943f4278f520dc50",
+                    "changed missing indentation coverage")
             valid_files = recovery.encoded_files(stage)
             require(valid_files == 12, "changed valid encoded file inventory")
     if not args.stdlib:
@@ -130,12 +134,13 @@ def main():
     boundary = None if args.stdlib else dict(inputs=len(samples), vm=engine.vm(checks, 12))
     braces = None if args.stdlib else dict(inputs=len(brace_rows), vm=engine.vm(brace_checks, 12))
     prefixes = None if args.stdlib else dict(inputs=len(prefix_rows), vm=engine.vm(prefix_checks, 12))
+    indents = None if args.stdlib else dict(inputs=len(indent_rows), vm=engine.vm(indent_checks, 12))
     brackets = None if args.stdlib else dict(inputs=len(bracket_rows), vm=engine.vm(bracket_checks, 12))
     escapes = None if args.stdlib else dict(inputs=len(escape_rows), vm=engine.vm(escape_checks, 12))
     encoded = None if args.stdlib else dict(inputs=len(encoded_rows), vm=engine.vm(encoded_checks, 12),
                                             valid_files=valid_files)
     print(json.dumps(dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded,
-                          escapes=escapes, brackets=brackets, corpus=group,
+                          escapes=escapes, brackets=brackets, indents=indents, corpus=group,
                           digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],
                           accounting=result["accounting"])))

@@ -142,3 +142,26 @@ def bracket_ranges():
             yield "exec", header + body, False
     for left in (b"01\n", b"x =\n", b"f'{}' + ", b"  "):
         yield "exec", b"# coding:utf-8\n" + left + b"'\xff' + ]", False
+
+
+def indent_ranges():
+    # File readers validate default UTF-8 before delivering a physical
+    # line. Direct readers and compile(bytes) can see the missing INDENT.
+    for header in (b"", b"# coding: utf-8\n", b"\xef\xbb\xbf", b"#!/usr/bin/env python\n# coding:UTF_8\r\n"):
+        for token in (b"'?'", b'"a?z"', b"b'?'", b"f'?'", b'f"{v}?"', b'f"{{?}}"'):
+            for bad in (b"\xff", b"\xe2\x82"):
+                for tail in (b'\nf"}"', b' + f"{x!d}}"', b'\r\nf"{x:{y}}}"', b'; f"{} }"'):
+                    yield "exec", header + b"if v:\n" + token.replace(b"?", bad) + tail, False
+    for mode in ("exec", "single"):
+        for head in (b"if v:\n", b"def f():\n # comment\n", b"while x:\r\n\r\n", b"if x:\n if y:\n "):
+            for token in (b"'\xff'", b"b'a\xe2\x82z'", b'f"{v}\xff"', "'πδ'".encode()):
+                yield mode, head + token, False
+            for margin in (b"  ", b"\t"):
+                yield mode, head + margin + b"'ok'\n", True
+        for margin in (b"", b" "):
+            for tail in (b"", b'\nf"}"'):
+                yield mode, b"if x:\n if y:\n  if z:\n" + margin + b"'\xff'" + tail, False
+    for left in (b"print(73)\n", b"01\n", b"x =\n", b"  "):
+        yield "exec", b"# coding:utf-8\n" + left + b"if v:\n'\xff'\nf'}'", False
+    for body in (b" '\xff'", b"\tb'\xff'", b"'\xff' + ]", b"f'{}' + '\xff'"):
+        yield "exec", b"# coding:utf-8\nif v:\n" + body, False

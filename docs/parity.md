@@ -96,6 +96,12 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native malformed prefixes | AST-only exceptions | 144 / 144 | 0 | 0 | 0 | 0 |
 | Native malformed prefix compile | ordinary compile exceptions | 144 / 144 | 0 | 0 | 0 | 0 |
 | VM malformed prefixes | classification and diagnostics against native | 288 / 288 | 0 | 0 | 0 | 0 |
+| Native [missing suite indentation](findings/m1-12-indent.md) | AST-only exceptions | 240 / 240 | 0 | 0 | 0 | 0 |
+| Native suite indentation compile | ordinary exceptions | 240 / 240 | 0 | 0 | 0 | 0 |
+| Native indented suite neighbors | valid AST and tokens | 16 / 16 | 0 | 0 | 0 | 0 |
+| Native suite indentation files | atomic refusals | 220 / 220 | 0 | 0 | 0 | 0 |
+| Native suite indentation commands | representable refusals | 4 / 4 | 0 | 0 | 0 | 0 |
+| VM suite indentation | classifications and diagnostics against native | 512 / 512 | 0 | 0 | 0 | 0 |
 | Native [competing closers](findings/m1-12-brackets.md) | AST-only exceptions | 277 / 277 | 0 | 0 | 0 | 0 |
 | Native competing closer compile | ordinary exceptions | 268 / 268 | 0 | 0 | 0 | 0 |
 | Native closing bracket neighbors | valid AST and tokens | 12 / 12 | 0 | 0 | 0 | 0 |
