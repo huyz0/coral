@@ -441,3 +441,53 @@ def signature_ranges():
                 for suffix in ("**kw", "*q", "k: T=1, *q", "k=lambda x:x, *, z"):
                     source = intro + "(*args: " + annotation + ", " + suffix + "): pass\n"
                     yield mode, source.encode(), suffix == "**kw"
+
+
+def adjacent_ranges():
+    # Contrast statement-level adjacency with open-delimiter expressions.
+    # A completed multiline call advances the tokenizer beyond the error.
+    for mode in ("exec", "single", "eval"):
+        for name in ("obj.π", "name"):
+            for suffix in (" []", "[ ]", ' f"{x}"', ' rf"{π!r}"', " call(\n x=1)",
+                           ' fn("x"\n % (q,))', " run(x, # note\r\n y)", " run()"):
+                yield mode, (name + suffix + "\n").encode(), False
+            for suffix in ("[0]", "[:]", "(f'{π}')", "(\n x=1)", " == call(\n y)"):
+                yield mode, (name + suffix + "\n").encode(), True
+        for start in ("f(x=1, ", "δ(**d, ", "g(a, k=2, "):
+            for tail in ('π"text")', 'word "text",)', 'item"s", run=3)',
+                         'tag"v", # note\n opt=3)', "z'v', a\n = 1)", "v)"):
+                yield mode, (start + tail + "\n").encode(), False
+            for tail in ('item="v")', 'tag=f"{x}", name=2)', '**other)'):
+                yield mode, (start + tail + "\n").encode(), True
+        for text in ('(obj.x f"{z}")', '(q run(\n1))', 'fn(a b)', 'v(π, x=2, y)',
+                     'f(x=1, q"v", k=(', 'a b(\n 2', 'x f"}"'):
+            yield mode, (text + "\n").encode(), False
+    for pre in ("print(73)\n", "if ok:\n ", "def g():\n ", "x=\n", 'f"}"\n'):
+        for bad in ("item []", 'π.y f"{v}"', "x f(\n q=2)", 'f(k=1, tag"v")'):
+            yield "exec", (pre + bad + "\n").encode(), False
+
+
+def check_adjacent(stage, exe):
+    # Keep both pre-existing discrepancies in the fingerprint and VM
+    # replay. Neither contributes a match to the exception totals.
+    rows, cases = [], []
+    for i, (mode, raw, valid) in enumerate(adjacent_ranges()):
+        row, requests, wires = observe(exe, stage/"input.py", "boundary", f"adjacent-{i}", mode, raw)
+        engine.cli(row, stage, raw)
+        require(row["parsed"] is valid and row["compiled"] is valid, row["key"])
+        expected = "match" if valid else "rejected"
+        require(row["ast"] == row["code"] == expected, row["key"])
+        if valid:
+            require(row["tokens"] == "match", row["key"])
+        issue = "match"
+        if raw == b'(obj.x f"{z}")\n':
+            issue = "error.args[0]" if mode == "eval" else "missing"
+        elif raw == b'f(x=1, q"v", k=(\n':
+            issue = "error.args[0]"
+        require(row["syntax"] == row["diagnostic"] == issue, row["key"])
+        if mode == "exec" and not valid:
+            require(row["file"] == row["command"] ==
+                    ("match" if issue == "match" else "different"), row["key"])
+        rows.append(row)
+        cases.append((requests, wires))
+    return rows, cases

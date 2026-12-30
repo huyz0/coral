@@ -358,6 +358,58 @@ fn at_match_subject(p: Parser, i: u64) -> bool {
     true
 }
 
+// At statement level invalid_expression still reads the second
+// expression, but level zero suppresses the missing-comma suggestion.
+// Limit this retry to a standalone name or dotted reference. Never use
+// the same fallback inside a display, a signature or an argument list.
+fn simple_reference(s: TokenStream, stop: u64) -> bool {
+    let i = stop
+    loop {
+        if i == 0 || s.tokens[i-1].kind != "NAME" { return false }
+        i -= 1
+        if i == 0 || s.tokens[i-1].exact != "DOT" { break }
+        i -= 1
+    }
+    let t = s.tokens[i]
+    let name = s.source.normalized[t.start..t.end]
+    if name == "match" || name == "type" || name == "case" || name == "_" ||
+        name == "print" || name == "exec" { return false }
+    while i > 0 {
+        i -= 1
+        let k = s.tokens[i].exact
+        if k == "COMMENT" || k == "NL" { continue }
+        return k == "ENCODING" || k == "INDENT" || k == "DEDENT" || k == "NEWLINE" || k == "SEMI"
+    }
+    true
+}
+
+// invalid_arguments can finish its second args with a single NAME.
+// NAME STRING is excluded from the comma hint. Legacy lookahead then
+// reads the string and stops at the close or the next keyword's '='.
+fn string_after_argument(mut p: Parser, first: u64) -> bool {
+    let .Some(left) = p.disjunction else { return false }
+    let t = p.stream.tokens[first]
+    if left.first != first || left.end != t.end || t.kind != "NAME" { return false }
+    let .Some(node) = p.arena.expression(left.id) else { return false }
+    if !(node.node is .Name { .. }) { return false }
+    let name = p.stream.source.normalized[t.start..t.end]
+    if name == "print" || name == "exec" { return false }
+    let raw = p.stream.source.normalized
+    let extent = literal_extent(raw, p.stream.tokens[p.cursor.index].start)
+    let data = literal_value(raw, extent, p.resolve_names)
+    if data.deferred || data.message != "" { return false }
+    p.advance() ?? return false
+    if p.at("COMMA") {
+        p.advance() ?? return false
+        if p.at("NAME") {
+            let start = p.start()
+            let _ = atom_literal(mut p, start) ?? return false
+            return p.at("EQUAL")
+        }
+    }
+    p.at("RPAR")
+}
+
 fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode,
     move prior: Option<Diagnostic>, compile: bool, complete: bool) -> Option<Diagnostic> fails { SourceError } {
     let stream = TokenStream { source: source_text(source.normalized)?, tokens: move tokens }
@@ -477,8 +529,8 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         }
         .CallOrder { mapping, depth } => {
             // Never look past a failed scan or a streaming decoder boundary.
-            // A fresh argument list must consume the entire suffix. In
-            // particular an unparenthesized generator is a different error.
+            // Require a complete suffix or the specific NAME STRING retry.
+            // An unparenthesized generator is a different error.
             if complete {
                 let saved = p.cursor
                 let line = p.line
@@ -486,10 +538,13 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
                 let end = p.end
                 let opening = p.start()
                 let suffix = try argument_items(mut p, depth, false, opening)
+                let msg = if mapping { "positional argument follows keyword argument unpacking" }
+                    else { "positional argument follows keyword argument" }
                 if suffix is .Ok(_) {
-                    let msg = if mapping { "positional argument follows keyword argument unpacking" }
-                        else { "positional argument follows keyword argument" }
                     return .Some(syntax_span(source, file, p.end-1, p.end, msg, mode)?)
+                }
+                if p.at("STRING") && string_after_argument(mut p, saved.index) {
+                    return syntax_token(p, source, file, msg, mode)?
                 }
                 p.cursor = saved
                 p.line = line
@@ -515,6 +570,30 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         return syntax_token(p, source, file, "invalid syntax", mode)?
     }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
+    if complete && p.failure is .Other {
+        // An empty subscript lacks a slice. A nested [] can instead
+        // begin the second operand of a missing-comma production.
+        if p.at("RSQB") && before == "LSQB" && simple_reference(p.stream, i-1) {
+            return syntax_token(p, source, file, "invalid syntax", mode)?
+        }
+        if (p.at("FSTRING_START") || (p.name_followed("LPAR") ?? false)) &&
+            simple_reference(p.stream, i) && p.disjunction is .Some(left) && left.end == p.end {
+            let issue = syntax_token(p, source, file, "invalid syntax", mode)?
+            let first = p.cursor
+            let line = p.line
+            let start = p.line_start
+            let parsed_right = try eval_expression(mut p, 0)
+            if parsed_right is .Ok(_) && p.line_end() {
+                return adjacency_line(p.stream, p.cursor, move issue)?
+            }
+            p.cursor = first
+            p.line = line
+            p.line_start = start
+            p.disjunction = .Some(left)
+            p.end = left.end
+            p.failure = .Other
+        }
+    }
     let current = p.stream.tokens[i]
     let adjacent = current.kind == "NUMBER" || current.kind == "NAME" || current.kind == "STRING"
     let generic = misplaced || mode == .Eval || mode == .FuncType || missing_operand(p) || current.kind == "NEWLINE" ||

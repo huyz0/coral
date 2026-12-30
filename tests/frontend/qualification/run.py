@@ -53,7 +53,7 @@ def collect(stage, exe, full, save=None, *, witnesses=()):
         if save:
             print(json.dumps(row, sort_keys=True), file=save, flush=True)
     if full:
-        require(fingerprint(histories) == "6f358817e4adfe663f7f350297420a765b9cd445de1eee0c736af8b1914d1ea0",
+        require(fingerprint(histories) == "971a251e034cc55ba59cad87bd375fa25ed73f06cf37d6e1ce5621a37bab59f6",
                 "changed original or reduced diagnostic status")
     require(not reductions, "missing discrepancy reduction")
     require(len(rows) == (1372 if full else 371), "incomplete corpus")
@@ -174,6 +174,10 @@ def main():
             require(len(signature_rows) == 272 and fingerprint(signature_rows) ==
                     "4fcc61a0a2232270bdace3b81a0ac3c985091880778e556890e6828babaa94db",
                     "changed signature failures or neighbors")
+            adjacent_rows, adjacent_checks = recovery.check_adjacent(stage, adapter)
+            require(len(adjacent_rows) == 200 and fingerprint(adjacent_rows) ==
+                    "8a79bd1426a3d7ba36555d15688a3b1452ccd669777f2e7e16fdc154cedd92a7",
+                    "changed adjacent primary and argument observations")
             valid_files = recovery.encoded_files(stage)
             require(valid_files == 12, "changed valid encoded file inventory")
     if not args.stdlib:
@@ -186,6 +190,7 @@ def main():
     debug = None if args.stdlib else dict(inputs=len(debug_rows), vm=engine.vm(debug_checks, 12))
     names = None if args.stdlib else dict(inputs=len(name_rows), vm=engine.vm(name_checks, 12))
     signatures = None if args.stdlib else dict(inputs=len(signature_rows), vm=engine.vm(signature_checks, 12))
+    adjacent = None if args.stdlib else dict(inputs=len(adjacent_rows), vm=engine.vm(adjacent_checks, 12))
     conditions = None if args.stdlib else dict(inputs=len(condition_rows), vm=engine.vm(condition_checks, 12))
     headers = None if args.stdlib else dict(inputs=len(header_rows), vm=engine.vm(header_checks, 12))
     aliases = None if args.stdlib else dict(inputs=len(alias_rows), vm=engine.vm(alias_checks, 12))
@@ -200,7 +205,7 @@ def main():
     print(json.dumps(dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded,
                           escapes=escapes, brackets=brackets, indents=indents,
                           delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
-                          conditions=conditions, signatures=signatures, names=names, debug=debug,
+                          conditions=conditions, signatures=signatures, adjacent=adjacent, names=names, debug=debug,
                           corpus=group,
                           digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],

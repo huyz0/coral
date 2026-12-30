@@ -14,11 +14,9 @@
         },
         "command": {},
         "diagnostic": {
-          "error.args[0]": 1,
-          "error.args[1][3]": 2,
           "error.category": 1,
-          "match": 463,
-          "missing": 8
+          "match": 469,
+          "missing": 5
         },
         "file": {},
         "inputs": 683,
@@ -27,11 +25,9 @@
         },
         "records": 528862,
         "syntax": {
-          "error.args[0]": 1,
-          "error.args[1][3]": 2,
           "error.category": 1,
-          "match": 463,
-          "missing": 8
+          "match": 469,
+          "missing": 5
         },
         "tokens": {
           "match": 208
@@ -50,11 +46,9 @@
         },
         "command": {},
         "diagnostic": {
-          "error.args[0]": 1,
-          "error.args[1][3]": 2,
           "error.category": 1,
-          "match": 466,
-          "missing": 8
+          "match": 472,
+          "missing": 5
         },
         "file": {},
         "inputs": 686,
@@ -63,11 +57,9 @@
         },
         "records": 528862,
         "syntax": {
-          "error.args[0]": 1,
-          "error.args[1][3]": 2,
           "error.category": 1,
-          "match": 466,
-          "missing": 8
+          "match": 472,
+          "missing": 5
         },
         "tokens": {
           "match": 208
@@ -197,7 +189,7 @@
     "vm_distinct_requests": 96
   },
   "cases": 1372,
-  "digest": "563c832e10f290003b9a5a1918476c3a96c0ce77350c9e283b898c4702b851ee",
+  "digest": "066c6f653b615f1995e8cc20ab8c71b0cac80e3f900396716309a84a2c32eafc",
   "groups": {
     "mutation": {
       "ast": {
@@ -210,15 +202,15 @@
       },
       "compiled": 208,
       "diagnostic": {
-        "different": 4,
-        "match": 674,
-        "missing": 8
+        "different": 1,
+        "match": 680,
+        "missing": 5
       },
       "parsed": 208,
       "syntax": {
-        "different": 4,
-        "match": 674,
-        "missing": 8
+        "different": 1,
+        "match": 680,
+        "missing": 5
       },
       "tokens": {
         "match": 208
