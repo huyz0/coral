@@ -78,6 +78,11 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native and VM grammar witnesses | classifications and diagnostics per engine across two masks | 466 / 468 | 2 | 0 | 0 | 0 |
 | Native file grammar witnesses | negative source status and both streams | 77 / 78 | 1 | 0 | 0 | 0 |
 | Native command grammar witnesses | negative source status and both streams | 77 / 78 | 1 | 0 | 0 | 0 |
+| Native and VM [additional grammar witnesses](findings/m1-12-further.md) | complete exec trees per engine including compile-only errors | 348 / 348 | 0 | 0 | 0 | 0 |
+| Native and VM additional grammar token streams | public token records per engine on 348 parsed sources | 3953 / 3953 | 0 | 0 | 0 | 0 |
+| Native and VM additional grammar witnesses | classifications and diagnostics per engine across two masks | 1010 / 1014 | 4 | 0 | 0 | 0 |
+| Native file additional grammar witnesses | negative source status and both streams | 167 / 169 | 2 | 0 | 0 | 0 |
+| Native command additional grammar witnesses | negative source status and both streams | 167 / 169 | 2 | 0 | 0 | 0 |
 | Native [ordinary names](findings/m1-12-ordinary-names.md) and [lookup](findings/m1-12-name-locality.md) | valid trees and token streams | 72 / 72 | 0 | 0 | 0 | 0 |
 | Native ordinary names | AST-only and ordinary exceptions | 21 / 21 | 0 | 0 | 0 | 0 |
 | VM ordinary names | classification and diagnostics | 147 / 147 | 0 | 0 | 0 | 0 |

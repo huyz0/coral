@@ -1,0 +1,37 @@
+{
+  "added": 167,
+  "attempted": 169,
+  "by_kind": {
+    "diagnostic": 126,
+    "inline-error": 3,
+    "ordinary": 127,
+    "retry-reference": 49
+  },
+  "context_only": 10,
+  "deferred": {
+    "except_block/2": [
+      "except_block/2-negative-syntax",
+      "except_block/2-negative-diagnostic",
+      "except_block/2-negative-file",
+      "except_block/2-negative-command"
+    ],
+    "raise_stmt/2": [
+      "raise_stmt/2-negative-syntax",
+      "raise_stmt/2-negative-diagnostic",
+      "raise_stmt/2-negative-file",
+      "raise_stmt/2-negative-command"
+    ]
+  },
+  "fingerprint": "bd864de42954868c3b17ebeb5389947b75114960b91e2da5791929ade762b3c5",
+  "previous": 115,
+  "streams": 348,
+  "tokens": 3953,
+  "total": 587,
+  "untraced": 305,
+  "vm": {
+    "requests": 1014,
+    "token_streams": 348,
+    "trees": 348
+  },
+  "witnessed": 282
+}

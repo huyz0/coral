@@ -244,6 +244,14 @@ def arm_qualification():
     return report
 
 
+def further_qualification():
+    report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"further.py",
+                               timeout=420))
+    if report != json.loads((QUALIFICATION/"further.json").read_text()):
+        raise ValueError(f"review additional grammar evidence: {report}")
+    return report
+
+
 def qualification(full):
     group, rows, vm, spans, fingerprint = (
         ("stdlib", 1372, 96, 0, "2b14acd237f062eeeb3913b35e7fbd9d3526620550434f5ba2c2368b520a5f2c")
@@ -423,6 +431,7 @@ def steps(command):
         yield "file-smoke", smoke
         yield "qualification-authored", lambda: qualification(False)
         yield "qualification-arms", arm_qualification
+        yield "qualification-further", further_qualification
     if command == "qualify":
         yield "qualification-stdlib", lambda: qualification(True)
         yield "stack-limits", stack_limits
