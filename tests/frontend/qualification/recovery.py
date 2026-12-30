@@ -549,3 +549,27 @@ def close_ranges():
             yield "exec", header + b"print(73)\n" + src, False
     for prefix in ("x =\n", "1 2; ", "  "):
         yield "exec", (prefix + "f'{x!r ():')").encode(), False
+
+
+def item_ranges():
+    # A complete token stream is essential. Compare mandatory NAME,
+    # missing operands and missing sequence elements to their neighbors.
+    for mode in ("exec", "single", "eval", "func_type"):
+        prefix = "(A)->" if mode == "func_type" else ""
+        for left, right in (("().", "attr"), ("(π*", "x"), ("[a,", "b"),
+                            ("(value**", "exp"), ("f(x,", "y"), ("[item @", "v")):
+            for middle in ("", right):
+                if left.endswith("."):
+                    text = left + middle + "(x)"
+                else:
+                    text = left + middle + ",z" + ("]" if left[0] == "[" else ")")
+                yield mode, (prefix + text).encode(), bool(middle)
+        for text in ("(v, # comment\n ,y)", "(π *\r\n ,)", "f(k=1,x)", "1 2; [x,,y]"):
+            yield mode, (prefix + text).encode(), False
+    for mode in ("exec", "single"):
+        for head in ("class ", "def ", "async def "):
+            for name in ("", "Δ"):
+                yield mode, (head + name + "(x): pass\n").encode(), bool(name)
+    for text in ("print(73)\na.()", "π = [a,,b]", "x = f'{q}'\n(x+,)",
+                 "def fn(*a, b): pass", "x = (*y,)", "class A(B): pass"):
+        yield "exec", text.encode(), text.endswith("pass") or text.endswith("y,)")

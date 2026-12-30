@@ -53,7 +53,7 @@ def collect(stage, exe, full, save=None, *, witnesses=()):
         if save:
             print(json.dumps(row, sort_keys=True), file=save, flush=True)
     if full:
-        require(fingerprint(histories) == "47435bbe7c3ac75d062d26796c342d21aaff62c93d85ea558acd09e17b538d39",
+        require(fingerprint(histories) == "3a45991d773700e260c6cfa4850d96a2793ac2db051571597ca46d75a41bb78e",
                 "changed original or reduced diagnostic status")
     require(not reductions, "missing discrepancy reduction")
     require(len(rows) == (1372 if full else 371), "incomplete corpus")
@@ -186,6 +186,10 @@ def main():
             require(len(close_rows) == 184 and fingerprint(close_rows) ==
                     "3c0d8bcfe74ced30830388d90d36bedf093d5dc0899363abcc25abd8ab7befef",
                     "changed competing delimiter diagnostics or neighbors")
+            item_rows, item_checks = recovery.check(stage, adapter, recovery.item_ranges, "item")
+            require(len(item_rows) == 82 and fingerprint(item_rows) ==
+                    "484944c860e044dc897ad2ac62ba07fd95bdf1bb275f456beccc75b750251d9e",
+                    "changed missing-item diagnostics or neighbors")
             valid_files = recovery.encoded_files(stage)
             require(valid_files == 12, "changed valid encoded file inventory")
     if not args.stdlib:
@@ -198,6 +202,7 @@ def main():
     debug = None if args.stdlib else dict(inputs=len(debug_rows), vm=engine.vm(debug_checks, 12))
     names = None if args.stdlib else dict(inputs=len(name_rows), vm=engine.vm(name_checks, 12))
     signatures = None if args.stdlib else dict(inputs=len(signature_rows), vm=engine.vm(signature_checks, 12))
+    items = None if args.stdlib else dict(inputs=len(item_rows), vm=engine.vm(item_checks, 12))
     close = None if args.stdlib else dict(inputs=len(close_rows), vm=engine.vm(close_checks, 12))
     expr = None if args.stdlib else dict(inputs=len(expr_rows), vm=engine.vm(expr_checks, 12))
     adjacent = None if args.stdlib else dict(inputs=len(adjacent_rows), vm=engine.vm(adjacent_checks, 12))
@@ -216,7 +221,7 @@ def main():
                           escapes=escapes, brackets=brackets, indents=indents,
                           delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
                           conditions=conditions, signatures=signatures, adjacent=adjacent, expr=expr,
-                          close=close, names=names, debug=debug,
+                          items=items, close=close, names=names, debug=debug,
                           corpus=group,
                           digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],

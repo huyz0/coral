@@ -267,6 +267,7 @@ def qualification(full):
     debug = None if full else dict(inputs=100, vm=175)
     names = None if full else dict(inputs=184, vm=322)
     signatures = None if full else dict(inputs=272, vm=544)
+    items = None if full else dict(inputs=82, vm=148)
     close = None if full else dict(inputs=184, vm=368)
     expr = None if full else dict(inputs=198, vm=396)
     adjacent = None if full else dict(inputs=200, vm=400)
@@ -284,7 +285,7 @@ def qualification(full):
                       escapes=escapes, brackets=brackets, indents=indents,
                       delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
                       conditions=conditions, signatures=signatures, adjacent=adjacent, expr=expr,
-                      close=close, names=names, debug=debug,
+                      items=items, close=close, names=names, debug=debug,
                       corpus=group,
                       digest=fingerprint, rows=rows, vm=vm,
                       spans=spans, groups=expected["groups"], accounting=expected["accounting"]):

@@ -57,6 +57,55 @@ fn syntax_token(p: Parser, s: Source, file: str, msg: str, mode: InputMode)
     .Some(move d)
 }
 
+// Only fill absent diagnostics on complete streams. A dot and a
+// definition introducer require NAME before an opening parenthesis.
+// After a separator another comma cannot supply the missing item.
+// A binary operator needs a right operand, but a leading star may
+// belong to an unpack or parameter production with its own diagnostic.
+fn missing_item(mut p: Parser, at: u64) -> bool {
+    if !(p.at("LPAR") || p.at("COMMA")) { return false }
+    // A replacement field can require a dedicated f-string diagnostic.
+    let fields: u64 = 0
+    for j in 0..at {
+        let kind = p.stream.tokens[j].kind
+        if kind == "FSTRING_START" { fields += 1 }
+        if kind == "FSTRING_END" && fields > 0 { fields -= 1 }
+    }
+    if fields > 0 { return false }
+    let i = at
+    while i > 0 {
+        i -= 1
+        let t = p.stream.tokens[i]
+        if t.kind == "COMMENT" || t.kind == "NL" { continue }
+        if p.at("LPAR") {
+            if t.exact == "DOT" { return true }
+            if t.kind != "NAME" { return false }
+            let word = p.stream.source.normalized[t.start..t.end]
+            return word == "class" || word == "def"
+        }
+        if t.exact == "COMMA" { return true }
+        let .Some(_) = infix(t.exact) else { return false }
+        while i > 0 {
+            i -= 1
+            let left = p.stream.tokens[i]
+            if left.kind == "COMMENT" || left.kind == "NL" { continue }
+            if left.kind == "NAME" {
+                let saved = p.cursor
+                let end = p.end
+                p.cursor.index = i
+                let name = try p.identifier()
+                p.cursor = saved
+                p.end = end
+                return name is .Ok(_)
+            }
+            return left.kind == "NUMBER" || left.kind == "STRING" ||
+                left.exact == "RPAR" || left.exact == "RSQB" || left.exact == "RBRACE"
+        }
+        break
+    }
+    false
+}
+
 fn missing_operand(p: Parser) -> bool {
     if !p.at("RPAR") || p.end == 0 { return false }
     let c = p.stream.source.normalized.byte(p.end-1)
@@ -658,9 +707,12 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     let generic = misplaced || mode == .Eval || mode == .FuncType || missing_operand(p) || current.kind == "NEWLINE" ||
         current.exact == "STAR" || current.exact == "COLON" || (adjacent && p.end > 0 && before != "COMMA")
     if complete && current.exact == "ELLIPSIS" && !generic { return adjacent_issue(mut p, file, mode)? }
-    if !generic || current.kind == "ENDMARKER" || current.kind == "DEDENT" || current.kind == "INDENT" { return .None }
+    if !generic && complete && p.failure is .Other && missing_item(mut p, i) {
+        return syntax_token(p, source, file, "invalid syntax", mode)?
+    }
+    if !generic || p.at("ENDMARKER") || p.at("DEDENT") || p.at("INDENT") { return .None }
     let fallback = syntax_token(p, source, file, "invalid syntax", mode)?
-    if complete && (adjacent || current.exact == "ELLIPSIS") {
+    if complete && (adjacent || p.at("ELLIPSIS")) {
         let comma = adjacent_issue(mut p, file, mode)?
         if comma.is_some() { return comma }
         return fallback
