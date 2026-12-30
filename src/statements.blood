@@ -102,8 +102,10 @@ fn simple_statement(mut p: Parser) -> coral.ast.Stmt fails { EvalError } {
         p.advance()?
         let targets: Vec<coral.ast.ExprId> = []
         while true {
+            p.delete_item = .Some(p.cursor.index)
             let item = eval_expression(mut p, 0)?
             if !p.arena.set_target(item, .Del) { fail .Unsupported }
+            p.delete_item = .None
             targets.push(item)
             if !p.at("COMMA") { break }
             p.advance()?

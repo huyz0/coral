@@ -163,6 +163,7 @@ fn condition_issue(mut p: Parser, first: u64, value: coral.ast.ExprId, file: str
     }
     let span = item.span
     let equal = p.cursor.index
+    if excluded_condition(p, first, value)? { return syntax_token(p, p.stream.source, file, "invalid syntax", mode)? }
     p.advance() ?? return .None
     let operand = p.cursor.index
     let right = try eval_binary(mut p, 0, 1)
@@ -675,6 +676,10 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
     if complete && p.failure is .Other {
+        if p.delete_item is .Some(first) {
+            let deletion = deletion_issue(p, first, file, mode)?
+            if deletion.is_some() { return deletion }
+        }
         if p.at("STRING") && p.disjunction is .Some(left) {
             let issue = legacy_string(mut p, left.first, file, mode)?
             if issue.is_some() { return issue }

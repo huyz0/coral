@@ -190,6 +190,10 @@ def main():
             require(len(item_rows) == 82 and fingerprint(item_rows) ==
                     "484944c860e044dc897ad2ac62ba07fd95bdf1bb275f456beccc75b750251d9e",
                     "changed missing-item diagnostics or neighbors")
+            deletion_rows, deletion_checks = recovery.check_deletion(stage, adapter)
+            require(len(deletion_rows) == 156 and fingerprint(deletion_rows) ==
+                    "947d8bdcc83c23f6661b297390dc1da9702989913bec42f40911700a28e69cad",
+                    "changed deletion or grouped condition controls")
             valid_files = recovery.encoded_files(stage)
             require(valid_files == 12, "changed valid encoded file inventory")
     if not args.stdlib:
@@ -202,6 +206,7 @@ def main():
     debug = None if args.stdlib else dict(inputs=len(debug_rows), vm=engine.vm(debug_checks, 12))
     names = None if args.stdlib else dict(inputs=len(name_rows), vm=engine.vm(name_checks, 12))
     signatures = None if args.stdlib else dict(inputs=len(signature_rows), vm=engine.vm(signature_checks, 12))
+    deletion = None if args.stdlib else dict(inputs=len(deletion_rows), vm=engine.vm(deletion_checks, 12))
     items = None if args.stdlib else dict(inputs=len(item_rows), vm=engine.vm(item_checks, 12))
     close = None if args.stdlib else dict(inputs=len(close_rows), vm=engine.vm(close_checks, 12))
     expr = None if args.stdlib else dict(inputs=len(expr_rows), vm=engine.vm(expr_checks, 12))
@@ -221,7 +226,7 @@ def main():
                           escapes=escapes, brackets=brackets, indents=indents,
                           delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
                           conditions=conditions, signatures=signatures, adjacent=adjacent, expr=expr,
-                          items=items, close=close, names=names, debug=debug,
+                          deletion=deletion, items=items, close=close, names=names, debug=debug,
                           corpus=group,
                           digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],

@@ -573,3 +573,57 @@ def item_ranges():
     for text in ("print(73)\na.()", "π = [a,,b]", "x = f'{q}'\n(x+,)",
                  "def fn(*a, b): pass", "x = (*y,)", "class A(B): pass"):
         yield "exec", text.encode(), text.endswith("pass") or text.endswith("y,)")
+
+
+def deletion_ranges():
+    # invalid_del_stmt descends into target displays, but never into
+    # attribute receivers or subscript indices. Preserve genuine Load
+    # contexts and reject the first invalid child in source order.
+    for mode in ("exec", "single"):
+        for target in ("δ", "obj.f()[i+1]", "(a, [b, c])", "[q().a, t[k()]]",
+                       "(obj.x)", "[]", "a, b,", "f'{i}'.attr", "(x+y).field"):
+            yield mode, ("del " + target).encode(), True
+        for target in ("f'abc'", r"(f'\N{LF}')", "x, f'{π}'", "[(f'Z',)]", "f(), a",
+                       "(δ + 1)", "π, [attr, f(), 1]", "[x, *y]", "*rest", "a, *xs",
+                       "x and y", "x != y", "True", "False", "None", "...", "'x'", "12",
+                       "lambda: x", "(q := y)", "a if b else c", "(yield x)", "await f()",
+                       "{}", "{x}", "[x for x in it]", "(x for x in it)",
+                       "{k:v for k in it}", "{x for x in it}", "(\n f()\n)",
+                       "a+,q", "b, δ **, x", "t[i] @, z", "a().x-,v", "f() +, k",
+                       "(x+y)*, b", "(a+,q)", "[a+,q]", "a,,b", "(*x)"):
+            yield mode, ("del " + target).encode(), False
+        # The first atom, rather than the type of the final trailer,
+        # distinguishes a forbidden assignment hint from a legal one.
+        for expr in ("(x,)[0]", "((x,))[0]", "[a].field", "([a]).field", "True.x",
+                     "(True).x", "(x for x in y).z", "[x for x in y].z", "obj[δ]"):
+            for op in ("=", "=="):
+                yield mode, ("if " + expr + op + "q: pass\n").encode(), op == "=="
+        for text in ("[head, *rest] = it", "(x,)[0] = 1", "[x for x,y in it]",
+                     "if (x := f()): pass\n", "a.b += 1", "x = [c for c in t]"):
+            yield mode, text.encode(), True
+    for text in ("print(73)\ndel f'{x}'", "print(3)\ndel a+,q", "1 2; del x+,q",
+                 "x =\ndel [*t]", "if x:\ndel f()", "f'{}'\ndel a+,q",
+                 "del obj()\n]", "del a+,q\n(", "del a+,q\n# tail", "a + b = 3"):
+        yield "exec", text.encode(), False
+
+
+def check_deletion(stage, exe):
+    rows, cases = [], []
+    for i, (mode, raw, valid) in enumerate(deletion_ranges()):
+        row, requests, wires = observe(exe, stage/"input.py", "boundary", f"deletion-{i}", mode, raw)
+        engine.cli(row, stage, raw)
+        require(row["parsed"] is valid and row["compiled"] is valid, row["key"])
+        require(row["ast"] == row["code"] == ("match" if valid else "rejected"), row["key"])
+        if valid:
+            require(row["tokens"] == "match", row["key"])
+        # A later scanner failure still bypasses the complete-stream
+        # diagnostic. Record the mismatch without granting parity.
+        incomplete = raw == b"del a+,q\n("
+        require(row["syntax"] == row["diagnostic"] ==
+                ("error.args[0]" if incomplete else "match"), row["key"])
+        if mode == "exec" and not valid:
+            require(row["file"] == row["command"] ==
+                    ("different" if incomplete else "match"), row["key"])
+        rows.append(row)
+        cases.append((requests, wires))
+    return rows, cases

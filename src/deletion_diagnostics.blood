@@ -1,0 +1,98 @@
+namespace coral
+
+// invalid_del_stmt checks star_expressions, walking only target displays.
+// Receiver expressions and subscript indices retain Load context.
+fn delete_target(p: Parser, id: coral.ast.ExprId, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let .Some(item) = p.arena.expression(id) else { return .None }
+    let kind = match item.node {
+        .Name { .. } | .Attribute { .. } | .Subscript { .. } => return .None,
+        .List { elts, .. } | .Tuple { elts, .. } => {
+            for child in elts {
+                let issue = delete_target(p, child, file, mode)?
+                if issue.is_some() { return issue }
+            }
+            return .None
+        }
+        .JoinedStr { .. } => "f-string expression",
+        .Starred { .. } => "starred",
+        .Constant { value, .. } => match value {
+            .Null => "None",
+            .Bool { value: flag } => if flag { "True" } else { "False" },
+            .Ellipsis => "ellipsis",
+            _ => "literal"
+        },
+        .Call { .. } => "function call",
+        .Compare { .. } => "comparison",
+        .BinOp { .. } | .UnaryOp { .. } | .BoolOp { .. } => "expression",
+        .NamedExpr { .. } => "named expression",
+        .Dict { .. } => "dict literal",
+        .Set { .. } => "set display",
+        .DictComp { .. } => "dict comprehension",
+        .ListComp { .. } => "list comprehension",
+        .SetComp { .. } => "set comprehension",
+        .GeneratorExp { .. } => "generator expression",
+        .IfExp { .. } => "conditional expression",
+        .Lambda { .. } => "lambda",
+        .Await { .. } => "await expression",
+        .Yield { .. } | .YieldFrom { .. } => "yield expression",
+        _ => return .None
+    }
+    expression_span(p, id, id, file, mode, "cannot delete $kind")?
+}
+
+// Only replay the item that failed, outside the live parser. Conversion
+// to Del may already have consumed a Starred node. An unfinished infix
+// permits the shorter expression only if that entire prefix parses.
+// Thus del x+,y stops at +, but del (x+,y) still fails at the comma.
+fn deletion_issue(p: Parser, first: u64, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let stop = p.cursor.index
+    let leading = p.at("STAR") && stop == first
+    if !leading && !p.line_end() && !p.at("COMMA") { return .None }
+    if leading {
+        while stop < p.stream.tokens.len() && p.stream.tokens[stop].kind != "NEWLINE" &&
+            p.stream.tokens[stop].kind != "ENDMARKER" { stop += 1 }
+    }
+    if stop <= first || stop >= p.stream.tokens.len() { return .None }
+    let boundary = stop
+    if !leading && infix(p.stream.tokens[stop-1].exact).is_some() { stop -= 1 }
+    if stop <= first { return .None }
+    let tokens: Vec<Token> = []
+    for i in first..stop { tokens.push(p.stream.tokens[i].clone()) }
+    let at = p.stream.tokens[stop].start
+    emit(mut tokens, "ENDMARKER", at, at)
+    let stream = TokenStream { source: source_text(p.stream.source.normalized)?, tokens: move tokens }
+    let cursor = stream.cursor()
+    let retry = Parser { stream: move stream, cursor, arena: coral.ast.new_arena(),
+        scanner: Scanner { layout: new_layout() } }
+    let item = if leading { starred(mut retry, 0, true) ?? return .None }
+        else { eval_expression(mut retry, 0) ?? return .None }
+    if !retry.at("ENDMARKER") && !(leading && (retry.at("COMMA") || retry.at("SEMI"))) { return .None }
+    let d = delete_target(retry, item, file, mode)?
+    if d.is_some() { return adjacency_line(retry.stream, retry.cursor, move d)? }
+    if stop != boundary {
+        let t = p.stream.tokens[stop]
+        return .Some(syntax_span(p.stream.source, file, t.start, t.end, "invalid syntax", mode)?)
+    }
+    .None
+}
+
+// invalid_named_expression excludes a leading list, tuple, generator,
+// True, False or None before considering a bitwise-or assignment hint.
+// An outer group starts before its child and defeats that lookahead.
+fn excluded_condition(p: Parser, first: u64, value: coral.ast.ExprId) -> bool fails { SourceError } {
+    let id = value
+    loop {
+        let .Some(item) = p.arena.expression(id) else { return false }
+        match item.node {
+            .Attribute { value: base, .. } | .Subscript { value: base, .. } => id = base,
+            .Call { func, .. } => id = func,
+            .Tuple { .. } | .List { .. } | .GeneratorExp { .. } |
+            .Constant { value: .Null, .. } | .Constant { value: .Bool { .. }, .. } => {
+                return p.stream.source.at_utf8_column(item.span.lineno, item.span.col_offset)?.normalized == first
+            }
+            _ => return false
+        }
+    }
+}

@@ -110,6 +110,10 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native [installed modules](findings/m1-12.md) | trees, public token records and compile flags, exec | 682 / 682 | 0 | 0 | 0 | 0 |
 | Native installed mutations | valid trees, token records and flags | 208 / 208 | 0 | 0 | 0 | 0 |
 | Native invalid mutations | compile exception fields | 475 / 475 | 0 | 0 | 0 | 0 |
+| Native [deletion and grouped conditions](findings/m1-12-deletion.md) | valid trees, contexts and tokens | 48 / 48 | 0 | 0 | 0 | 0 |
+| Native deletion and grouped condition errors | negative diagnostics per mask | 107 / 108 | 1 | 0 | 0 | 0 |
+| VM deletion and grouped conditions | classifications and diagnostics against native | 312 / 312 | 0 | 0 | 0 | 0 |
+| Native deletion and grouped condition CLI | status and both streams per lane | 58 / 59 | 1 | 0 | 0 | 0 |
 | Native [reduced diagnostics](findings/m1-12-items.md) | distinct deletion results, compile exception fields | 80 / 96 | 13 | 3 | 0 | 0 |
 | Native missing items | valid trees and tokens | 33 / 33 | 0 | 0 | 0 | 0 |
 | Native missing item errors | AST-only and ordinary negative records | 88 / 88 | 0 | 0 | 0 | 0 |
