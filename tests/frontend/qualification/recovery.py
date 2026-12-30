@@ -64,3 +64,39 @@ def malformed_prefixes():
                 for newline in (b"\n", b"\r\n"):
                     for field in (b'f"{x!d}}"', b'f"{} }"'):
                         yield mode, token.replace(b"?", bad) + newline + field, False
+
+
+def encoded_literals():
+    # Direct UTF-8 and BOM readers can deliver malformed literal bytes to
+    # the parser. Default files validate lines before delivering tokens.
+    for head in (b"", b"# coding: utf-8\n", b"\xef\xbb\xbf"):
+        for token in (b"'?'", b"r'a?z'", b"b'?'", b'f"a?b"', b'f"{v}?"', b'f"{{?}}"'):
+            good = b"x" if token.startswith(b"b") else "δ".encode()
+            yield "exec", head + token.replace(b"?", good) + b'\nf"}}"', True
+            for bad in (b"\xff", b"\xc3", b"\xe2\x82"):
+                for end in (b'\nf"}"', b' + f"{x}}"', b'\r\nf"{x!d}}"'):
+                    yield "exec", head + b"print(73)\n" + token.replace(b"?", bad) + end, False
+    for head in (b"# coding: utf-8\n", b"\xef\xbb\xbf"):
+        for left in (b"x =\n", b'f"{}" + ', b'f"{x!d}" + '):
+            yield "exec", head + left + b"'\xff'\nf'}'", False
+
+
+def encoded_files(stage):
+    """Trusted arithmetic only. Check valid source loading and output."""
+    import subprocess
+    import sys
+    from probe import ENV, ROOT, diag
+
+    sources = set()
+    for header, comment in ((b"", "π".encode()), (b"# coding:utf-8", "δ".encode()),
+                            (b"\xef\xbb\xbf", "é".encode()), (b"# coding:utf8", "β".encode()),
+                            (b"# coding:latin-1", b"\xff"), (b"# coding:ascii", b"text")):
+        for nl in (b"\n", b"\r\n"):
+            raw = header + nl + b"print(70+3) # " + comment + nl
+            sources.add(raw)
+            (stage / "diag.py").write_bytes(raw)
+            for cmd in ([sys.executable, *diag.REF["OPTIONS"]], [ROOT/"build/coral"]):
+                run = subprocess.run([*cmd, diag.FILE], cwd=stage, env=ENV, stdin=subprocess.DEVNULL,
+                                     capture_output=True, timeout=10)
+                require((run.returncode, run.stdout, run.stderr) == (0, b"73\n", b""), raw)
+    return len(sources)

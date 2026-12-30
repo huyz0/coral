@@ -248,7 +248,8 @@ def qualification(full):
     boundary = None if full else dict(inputs=104, vm=184)
     braces = None if full else dict(inputs=143, vm=256)
     prefixes = None if full else dict(inputs=144, vm=288)
-    if report != dict(recovery=boundary, braces=braces, prefixes=prefixes, corpus=group,
+    encoded = None if full else dict(inputs=186, vm=372, valid_files=12)
+    if report != dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded, corpus=group,
                       digest=fingerprint, rows=rows, vm=vm,
                       spans=spans, groups=expected["groups"], accounting=expected["accounting"]):
         raise ValueError(f"incomplete {group} qualification")

@@ -109,6 +109,12 @@ def main():
             require(len(prefix_rows) == 144 and fingerprint(prefix_rows) ==
                     "7592251c2073dfdad1313c38a8a5bb94dfda38342b6003231a29bd593430ec15",
                     "changed malformed prefix coverage")
+            encoded_rows, encoded_checks = recovery.check(stage, adapter, recovery.encoded_literals, "encoded")
+            require(len(encoded_rows) == 186 and fingerprint(encoded_rows) ==
+                    "1ec9589dafc15ba7bb2ea9498228bf474e2981461dd63dd80555c4f7d4b51781",
+                    "changed encoded literal coverage")
+            valid_files = recovery.encoded_files(stage)
+            require(valid_files == 12, "changed valid encoded file inventory")
     if not args.stdlib:
         require(spans == json.loads((HERE/"m2.json").read_text()), "M2 span drift")
     require(result == expected, f"{group} changed, inspect observations: {result}")
@@ -116,7 +122,9 @@ def main():
     boundary = None if args.stdlib else dict(inputs=len(samples), vm=engine.vm(checks, 12))
     braces = None if args.stdlib else dict(inputs=len(brace_rows), vm=engine.vm(brace_checks, 12))
     prefixes = None if args.stdlib else dict(inputs=len(prefix_rows), vm=engine.vm(prefix_checks, 12))
-    print(json.dumps(dict(recovery=boundary, braces=braces, prefixes=prefixes, corpus=group,
+    encoded = None if args.stdlib else dict(inputs=len(encoded_rows), vm=engine.vm(encoded_checks, 12),
+                                            valid_files=valid_files)
+    print(json.dumps(dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded, corpus=group,
                           digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],
                           accounting=result["accounting"])))

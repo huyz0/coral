@@ -131,6 +131,21 @@ fn display_column(text: str, at: u64, limit: u64) -> i64 {
     count
 }
 
+fn codec_issue(raw: [u8], file: str, cli: bool, begin: u64, bad: u64, end: u64) -> Diagnostic {
+    let width = malformed_width(raw, bad)
+    let index = bad-begin
+    let truncated = bad+width == end
+    let d = decode_failure(file, unicode_reason(raw[bad], width, index, truncated))
+    d.category = "UnicodeDecodeError"
+    let hex = ""
+    if !cli {
+        for byte in raw[begin..end] { hex.push(std.text.fmt_hex_u64(byte.to_u64(), 2)) }
+    }
+    d.codec = .Some(CodecFailure { hex: move hex, start: index, end: index+width,
+        reason: unicode_detail(raw[bad], truncated) })
+    d
+}
+
 fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: InputMode,
     mut recovered: Option<Source>) -> Option<Diagnostic> {
     let bad = start
@@ -240,18 +255,18 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: In
     width = 3-repairs[next].extra
     if prior.is_some() { return prior }
     if result is .Err(error) {
+        // Region scanning can fail without advancing the refill cursor.
+        // A recorded close is the actual boundary of this failed scan.
         let stop = if error is .Layout || error is .Tabs || error is .Unindent {
             scanner.layout.error_at
-        } else { scanner.offset }
+        } else { scanner.modes.lone_close ?? scanner.offset }
         if stop < at { return lexical }
     }
     let index: u64 = 0
     for token in tokens {
-        if token.kind == "STRING" && token.start <= at && at < token.end {
-            let lit = literal_extent(s.normalized, token.start)
-            if lit.form != "text" || at < lit.body || s.normalized[token.start..token.end].contains("\n") {
-                return .None
-            }
+        if (token.kind == "STRING" || token.kind == "FSTRING_MIDDLE") &&
+            token.start <= at && at < token.end {
+            if s.normalized[token.start..token.end].contains("\n") { return .None }
             // Only a completed prefix preceding this literal can win.
             // Never consult the field or statement after a malformed string.
             let prefix = tokens.clone()
@@ -261,8 +276,27 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: In
             if field is .Some(f) && f.cutoff >= prefix.len() { field = .None }
             let earlier = completed_issue(s, move prefix, file, .Exec, move field, .None)
             if earlier.is_some() { return earlier }
-            let reason = unicode_reason(lead, width, at-lit.body, at+3 == lit.limit)
-            let d = scan_point(s, file, token.start, "(unicode error) $reason", true) ?? return .None
+            // F-string literal chunks decode independently. Preserve
+            // the original bytes, not the repaired display text.
+            if token.kind == "FSTRING_MIDDLE" {
+                let begin = bad-(at-token.start)
+                let end = bad+(token.end-at)
+                for r in repairs {
+                    if r.at >= token.end { break }
+                    if r.at >= at { end -= r.extra }
+                }
+                return .Some(codec_issue(raw, file, cli, begin, bad, end))
+            }
+            let lit = literal_extent(s.normalized, token.start)
+            if at < lit.body || at >= lit.limit { return .None }
+            let msg = if lit.form == "bytes" {
+                "bytes can only contain ASCII literal characters"
+            } else {
+                let reason = unicode_reason(lead, width, at-lit.body, at+3 == lit.limit)
+                "(unicode error) $reason"
+            }
+            let newline = mode == .Exec || s.normalized[token.end..s.normalized.len()].contains("\n")
+            let d = scan_point(s, file, token.start, msg, newline) ?? return .None
             d.stage = "decode"
             let limit = token.end+1
             for r in repairs {
@@ -292,15 +326,7 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: In
     let stopped = completed_issue(s, move tokens, file, .Exec, move field, move prefix)
     if stopped is .Some(previous) && (previous.lineno < point.line ||
         (previous.lineno == point.line && previous.offset <= point.column.to_i64())) {
-        let d = decode_failure(file, reason)
-        d.category = "UnicodeDecodeError"
-        let hex = ""
-        if !cli {
-            for byte in raw[bad-index..limit] { hex.push(std.text.fmt_hex_u64(byte.to_u64(), 2)) }
-        }
-        d.codec = .Some(CodecFailure { hex: move hex, start: index, end: index+width,
-            reason: unicode_detail(lead, bad+width == limit) })
-        return .Some(move d)
+        return .Some(codec_issue(raw, file, cli, bad-index, bad, limit))
     }
     let d = scan_point(s, file, at, "(unicode error) $reason", true) ?? return .None
     d.stage = "decode"
