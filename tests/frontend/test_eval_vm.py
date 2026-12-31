@@ -18,7 +18,7 @@ def generate():
     # Keep every source byte out of Blood syntax. Hex encoding also avoids
     # large arrays of numeric literals for the decimal boundary inputs.
     tests = ["namespace coral"]
-    counts = Counter()
+    counts = Counter(unsupported=0)
     for group, items in inventory():
         offsets = [0]
         data = bytearray()
@@ -37,8 +37,8 @@ def generate():
         if len(offsets) < 2:
             raise ValueError("empty VM group")
         size = len(offsets) - 1
-        if group in ("invalid", "deferred"):
-            counts["refused" if group == "invalid" else "unsupported"] += size
+        if group == "invalid":
+            counts["refused"] += size
             check = "assert (try parse_eval(source_bytes(raw)?)) is .Err(_)"
         else:
             counts["accepted"] += size

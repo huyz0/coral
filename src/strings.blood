@@ -7,7 +7,7 @@ namespace coral
 struct StringParts {
     values: Vec<coral.ast.ExprId> = [],
     units: Vec<u64> = [],
-    named_text: bool = false,
+    multiple_text: bool = false,
     extent: Option<coral.ast.Span> = .None,
     kind: Option<str> = .None
 }
@@ -48,7 +48,6 @@ fn string_group(mut p: Parser, start: Mark, depth: u64) -> coral.ast.ExprId fail
     let byte_string = false
     let first = true
     while p.at("STRING") || p.at("FSTRING_START") {
-        if parts.named_text { p.failure = .Deferred; fail .Unsupported }
         let token = p.start()
         if p.at("STRING") {
             let text = p.stream.source.normalized
@@ -72,7 +71,7 @@ fn string_group(mut p: Parser, start: Mark, depth: u64) -> coral.ast.ExprId fail
             let raw = !lit_quote(p.stream.source.normalized.byte(token.offset+1))
             p.advance()?
             let capture = DebugCapture {}
-            string_region(mut p, mut parts, raw, mut capture, 0, first && !p.in_replacement, depth)?
+            string_region(mut p, mut parts, raw, mut capture, 0, depth)?
             p.expect("FSTRING_END")?
         }
         first = false
@@ -97,8 +96,7 @@ struct DebugCapture {
 }
 
 fn string_region(mut p: Parser, mut parts: StringParts, raw: bool,
-    mut capture: DebugCapture, level: u64, first_piece: bool, depth: u64) fails { EvalError } {
-    let plain = first_piece && p.resolve_names
+    mut capture: DebugCapture, level: u64, depth: u64) fails { EvalError } {
     let in_spec = level != 0
     let after_text = false
     while p.at("FSTRING_MIDDLE") || p.at("LBRACE") {
@@ -121,11 +119,7 @@ fn string_region(mut p: Parser, mut parts: StringParts, raw: bool,
             let limit = p.stream.tokens[index].end
             let extent = LiteralExtent { kind: "STRING", start: start.offset, end: limit,
                 form: "text", radix: 0, raw, body: start.offset, limit, message: "", warning: "", at: 0 }
-            let data = literal_value(p.stream.source.normalized, extent, false)
-            if plain && data.deferred {
-                named_region(mut p, mut parts, mut extent)?
-                return
-            }
+            let data = literal_value(p.stream.source.normalized, extent, p.resolve_names)
             if data.deferred || data.message != "" { p.failure = .Deferred; fail .Unsupported }
             p.advance()?
             // The scanner consumes both braces but exposes the first.
@@ -133,7 +127,12 @@ fn string_region(mut p: Parser, mut parts: StringParts, raw: bool,
             let doubled = limit > start.offset && p.stream.tokens[p.cursor.index].start == limit+1 &&
                 (p.stream.source.normalized.byte(limit-1) == 123 ||
                 p.stream.source.normalized.byte(limit-1) == 125)
-            after_text = !doubled
+            // A named escape ends its token at the closing brace.
+            // Like a doubled brace, this leaves a following field at
+            // the start of a new scanner run. In a spec tail its debug
+            // text can still refer to the previous replacement.
+            let named_end = limit > start.offset && p.stream.source.normalized.byte(limit-1) == 125
+            after_text = !doubled && !named_end
             if doubled {
                 p.end += 1
                 if p.stream.source.normalized.byte(limit-1) == 123 {
@@ -147,42 +146,12 @@ fn string_region(mut p: Parser, mut parts: StringParts, raw: bool,
             // empty pieces before coalescing.
             if in_spec || !data.units.is_empty() {
                 let span = p.location(start)
+                if in_spec && parts.extent is .Some(_) { parts.multiple_text = true }
                 parts.extend(span, false)
                 for unit in data.units { parts.units.push(unit) }
             }
         }
-        plain = false
     }
-}
-
-// A named escape ends a middle token. Decode the complete run only
-// when it consists entirely of text. Doubled braces leave a gap in
-// public token spans. Fields, specs and concatenation remain deferred.
-fn named_region(mut p: Parser, mut parts: StringParts, mut extent: LiteralExtent) fails { EvalError } {
-    let limit = extent.start
-    while p.at("FSTRING_MIDDLE") {
-        let piece = p.start()
-        if piece.offset != limit { p.failure = .Deferred; fail .Unsupported }
-        limit = p.stream.tokens[p.cursor.index].end
-        extent.start = piece.offset
-        extent.body = piece.offset
-        extent.end = limit
-        extent.limit = limit
-        let data = literal_value(p.stream.source.normalized, extent, true)
-        if data.deferred || data.message != "" { p.failure = .Deferred; fail .Unsupported }
-        p.advance()?
-        // Continuations can leave a wholly empty trailing piece. It
-        // does not extend the preceding Constant in the oracle.
-        if !data.units.is_empty() {
-            let span = p.location(piece)
-            parts.extend(span, false)
-            for unit in data.units { parts.units.push(unit) }
-        }
-    }
-    if !p.at("FSTRING_END") || p.start().offset != limit {
-        p.failure = .Deferred; fail .Unsupported
-    }
-    parts.named_text = true
 }
 
 // Debug spelling comes from the normalized source, including trivia after
@@ -226,7 +195,6 @@ fn replacement(mut p: Parser, mut parts: StringParts, mut capture: DebugCapture,
         if level >= 2 { p.failure = .Deferred; fail .Unsupported }
         parts.debug_text(p.stream.source.normalized, start, end, capture)
     }
-    parts.flush(mut p)
     let conversion: i64 = -1
     if p.at("EXCLAMATION") {
         p.advance()?
@@ -243,15 +211,31 @@ fn replacement(mut p: Parser, mut parts: StringParts, mut capture: DebugCapture,
         let spec = StringParts {}
         // CPython decodes spec escapes even with a raw outer prefix.
         capture.spec = true
-        string_region(mut p, mut spec, false, mut capture, level+1, false, depth)?
+        string_region(mut p, mut spec, false, mut capture, level+1, depth)?
+        // A single spec part keeps its JoinedStr wrapper. Several text
+        // tokens without a field fold to one Constant (including an
+        // empty last middle after a named escape). Its span skips ':'.
+        let fold = spec.multiple_text && spec.values.is_empty()
         spec.flush(mut p)
-        let span = p.location(colon)
-        format_spec = .Some(p.arena.expr(.JoinedStr(move spec.values), span))
+        if fold && spec.values.len() == 1 {
+            // Without a conversion the debug label ends where the
+            // spec node starts. Here that includes the colon in its
+            // range, but never in the captured text.
+            if debug && conversion < 0 {
+                parts.extend(coral.ast.Span { lineno: colon.line, col_offset: colon.column,
+                    end_lineno: .Some(colon.line), end_col_offset: .Some(colon.column+1) }, false)
+            }
+            format_spec = .Some(spec.values[0])
+        } else {
+            let span = p.location(colon)
+            format_spec = .Some(p.arena.expr(.JoinedStr(move spec.values), span))
+        }
     }
     if level == 1 && (capture.spec || capture.debug) { capture.limit = p.start().offset }
     capture.spec = false
     capture.debug = false
     p.expect("RBRACE")?
     let span = p.location(start)
+    parts.flush(mut p)
     parts.values.push(p.arena.expr(.FormattedValue { value, conversion, format_spec }, span))
 }

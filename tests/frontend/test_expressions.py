@@ -39,7 +39,7 @@ INVALID = [
 CONTEXT = ["f(x=1,x=2)", "f(K=1,**kw,K=2)", "g(f(__debug__=1))"]
 ATOMS += [r"'\N{SNOWMAN}'"]
 ATOMS.append("-" * 129 + "x")
-DEFERRED = [r"f'\N{SNOWMAN}{x}'"]
+NAMED = [r"f'\N{SNOWMAN}{x}'"]
 
 
 BINARY = ("+", "-", "*", "@", "/", "//", "%", "**", "<<", ">>", "&", "^", "|")
@@ -105,7 +105,7 @@ def inventory():
             ("held-strings", list(generated_strings(919, 40))),
             ("generated-bindings", list(generated_bindings(309, 96))),
             ("held-bindings", list(generated_bindings(719, 40))),
-            ("deferred", DEFERRED), ("generated", list(generate(109, 80))),
+            ("named", NAMED), ("generated", list(generate(109, 80))),
             ("held", list(generate(319, 32))), ("operators", OPERATORS),
             ("mixed", list(operator_cases(209, 120))),
             ("reserved", list(operator_cases(419, 48))))
@@ -127,10 +127,10 @@ def check(adapter, path):
                 raise ValueError(("unexpected CPython classification", key, text, ref["compile"]))
             path.write_bytes(raw)
             result = run(adapter, path, "eval")
-            if group in ("invalid", "deferred"):
+            if group == "invalid":
                 if result != FAILURE:
                     raise ValueError((key, text, result))
-                counts["refused" if group == "invalid" else "unsupported"] += 1
+                counts["refused"] += 1
                 continue
             status, out, err = result
             if status or err:

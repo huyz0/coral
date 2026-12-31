@@ -72,8 +72,8 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native file header API | byte compilation, exact trees or exceptions | 221 / 221 | 0 | 0 | 0 | 0 |
 | VM file header API | parse and context or serialized error | 221 / 221 | 0 | 0 | 0 | 0 |
 | Native file header CLI | 150 refusals and 71 successful files | 221 / 221 | 0 | 0 | 0 | 0 |
-| Native [eval AST](findings/m1-09.md) | expressions through strings, 176 invalid skipped | 1289 / 1466 | 0 | 1 | 176 | 0 |
-| VM [eval classification](findings/m1-09.md) | parse acceptance and context checks, 176 generic refusals excluded | 1289 / 1466 | 0 | 1 | 176 | 0 |
+| Native [eval AST](findings/m1-09.md) | expressions through strings, 176 invalid skipped | 1290 / 1466 | 0 | 0 | 176 | 0 |
+| VM [eval classification](findings/m1-09.md) | parse acceptance and context checks, 176 generic refusals excluded | 1290 / 1466 | 0 | 0 | 176 | 0 |
 | Native and VM [grammar witnesses](findings/m1-12-arms.md) | complete exec trees per engine including compile-only errors | 158 / 158 | 0 | 0 | 0 | 0 |
 | Native and VM grammar witnesses | classifications and diagnostics per engine across two masks | 466 / 468 | 2 | 0 | 0 | 0 |
 | Native file grammar witnesses | negative source status and both streams | 77 / 78 | 1 | 0 | 0 | 0 |
@@ -112,7 +112,10 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native [formatted text](findings/m1-12-formatted-text.md) | text, sibling and control trees with tokens | 88 / 88 | 0 | 0 | 0 | 0 |
 | Native formatted text | AST-only and ordinary exceptions | 21 / 21 | 0 | 0 | 0 | 0 |
 | VM formatted text | classifications and diagnostics | 175 / 175 | 0 | 0 | 0 | 0 |
-| Native formatted combinations | valid requests in unsupported contexts | 0 / 16 | 0 | 16 | 0 | 0 |
+| Native formatted combinations | valid AST and compilation checks across two masks | 16 / 16 | 0 | 0 | 0 | 0 |
+| Native and VM [named fields](findings/m1-12-named-fields.md) | valid trees and token streams per engine | 105 / 105 | 0 | 0 | 0 | 0 |
+| Native and VM named fields | classifications and diagnostics per engine | 240 / 240 | 0 | 0 | 0 | 0 |
+| Native named fields | execution with print prefix, file and command | 0 / 180 | 0 | 180 | 0 | 0 |
 | Native [debug fields](findings/m1-12-debug-spelling.md) | trees and token records | 100 / 100 | 0 | 0 | 0 | 0 |
 | VM debug fields | classification and diagnostics | 175 / 175 | 0 | 0 | 0 | 0 |
 | Native two-spec debug | refusal without ValueError | 0 / 4 | 4 | 0 | 0 | 0 |

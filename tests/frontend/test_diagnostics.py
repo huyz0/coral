@@ -402,8 +402,7 @@ def competing_check(stage, adapter, rows):
 
 
 def deferred_check(stage, adapter):
-    # Two ordinary strings and the unary depth control now parse.
-    # Keep the formatted-string refusal.
+    # All four parse. The execution lanes must still refuse atomically.
     from test_ast import compare as compare_ast, expand
     counts = Counter()
     for source in (r"'\N{SNOWMAN}'", r"f'\N{SNOWMAN}{x}'", r"print('\N{SNOWMAN}')", "-" * 129 + "x"):
@@ -413,20 +412,15 @@ def deferred_check(stage, adapter):
         for mode in ("exec", "single", "eval"):
             compile(raw, FILE, mode, dont_inherit=True)
             parsed = run(adapter, path, "input", mode, "0")
-            if source.startswith("f"):
-                if parsed != FAILURE:
-                    raise ValueError((source, mode))
-                counts["unsupported"] += 1
-            else:
-                code, out, err = parsed
-                if code or err:
-                    raise ValueError((source, mode, code, err))
-                sample = json.loads(out, object_pairs_hook=oracle.unique)
-                expected = compile(raw, FILE, mode, ast.PyCF_ONLY_AST, dont_inherit=True)
-                compare_ast(source, oracle.tree(expected), expand(sample["tree"]))
-                if not sample["valid_context"]:
-                    raise ValueError((source, mode))
-                counts["parsed"] += 1
+            code, out, err = parsed
+            if code or err:
+                raise ValueError((source, mode, code, err))
+            sample = json.loads(out, object_pairs_hook=oracle.unique)
+            expected = compile(raw, FILE, mode, ast.PyCF_ONLY_AST, dont_inherit=True)
+            compare_ast(source, oracle.tree(expected), expand(sample["tree"]))
+            if not sample["valid_context"]:
+                raise ValueError((source, mode))
+            counts["parsed"] += 1
             code, out, err = run(adapter, path, "diagnostic", FILE, mode)
             if code or err or out.strip() != b"null":
                 raise ValueError((source, mode, out))
@@ -434,17 +428,22 @@ def deferred_check(stage, adapter):
             if run(ROOT / "build/coral", *args) != FAILURE:
                 raise ValueError((source, args))
             counts["refusals"] += 1
-    # Parent refusals for combinations outside the standalone text path.
-    # These valid programs are unsupported, even if the refusal is stable.
+    # Compare complete trees even on the normal compilation lane.
     for raw in (br"f'{q=:\N{LF}}'", br"f'{x:{y}\N{LF}{{{k=}}'", br"f'\N{LF}{{}}'",
                 br"f'{{}}\N{LF}'", br"f'\N{LF}' 'a'", br"'a' f'\N{LF}'",
                 br"""f"{f'\N{LF}'}" """, br"f'{x}\N{LF}'"):
         path.write_bytes(raw)
         for mask in (0, ast.PyCF_ONLY_AST):
-            compile(raw, FILE, "exec", mask, dont_inherit=True)
-            if run(adapter, path, "frontend", "exec", "12", str(mask)) != FAILURE:
+            ref = compile(raw, FILE, "exec", mask, dont_inherit=True)
+            expected = ref if mask else compile(raw, FILE, "exec", ast.PyCF_ONLY_AST, dont_inherit=True)
+            code, out, err = run(adapter, path, "frontend", "exec", "12", str(mask))
+            if code or err:
+                raise ValueError((raw, mask, code, err))
+            sample = json.loads(out, object_pairs_hook=oracle.unique)
+            compare_ast(raw.decode(), oracle.tree(expected), expand(sample["tree"]))
+            if not sample["valid"] or sample["code_flags"] != (0 if mask else ref.co_flags):
                 raise ValueError((raw, mask))
-            counts["complex_unsupported"] += 1
+            counts["complex_parsed"] += 1
     # CPython lacks debug metadata two specs deep and raises ValueError.
     # Until supported, require an explicit refusal instead of a false tree.
     for raw in (b"f'{x:{y:{k=}}}'", b"f'{x:{y:>{k=!s}}}'"):

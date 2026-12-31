@@ -123,3 +123,19 @@ test "named text preserves the spelling and span of a separate debug sibling" {
     assert text.span.col_offset == 17 && text.span.end_col_offset is .Some(36)
     assert after.span.col_offset == 15 && after.span.end_col_offset is .Some(37)
 }
+
+test "folded spec changes the debug span without changing its spelling" {
+    let tree = parse_eval(source_text("f'{q=:\\N{LF}}'")?)?
+    let .Expression(id) = tree.root else { assert false; return }
+    let .Some(item) = tree.arena.expression(id) else { assert false; return }
+    let .JoinedStr(parts) = item.node else { assert false; return }
+    assert parts.len() == 2
+    let .Some(label) = tree.arena.expression(parts[0]) else { assert false; return }
+    assert label.node is .Constant { value: .Text(s), .. } && s == "q="
+    assert label.span.col_offset == 3 && label.span.end_col_offset is .Some(6)
+    let .Some(field) = tree.arena.expression(parts[1]) else { assert false; return }
+    let .FormattedValue { format_spec: .Some(spec), .. } = field.node else { assert false; return }
+    let .Some(width) = tree.arena.expression(spec) else { assert false; return }
+    assert width.node is .Constant { value: .Text(v), .. } && v == "\n"
+    assert width.span.col_offset == 6 && width.span.end_col_offset is .Some(12)
+}
