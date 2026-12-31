@@ -72,8 +72,8 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native file header API | byte compilation, exact trees or exceptions | 221 / 221 | 0 | 0 | 0 | 0 |
 | VM file header API | parse and context or serialized error | 221 / 221 | 0 | 0 | 0 | 0 |
 | Native file header CLI | 150 refusals and 71 successful files | 221 / 221 | 0 | 0 | 0 | 0 |
-| Native [eval AST](findings/m1-09.md) | expressions through strings, 176 invalid skipped | 1288 / 1466 | 0 | 2 | 176 | 0 |
-| VM [eval classification](findings/m1-09.md) | parse acceptance and context checks, 176 generic refusals excluded | 1288 / 1466 | 0 | 2 | 176 | 0 |
+| Native [eval AST](findings/m1-09.md) | expressions through strings, 176 invalid skipped | 1289 / 1466 | 0 | 1 | 176 | 0 |
+| VM [eval classification](findings/m1-09.md) | parse acceptance and context checks, 176 generic refusals excluded | 1289 / 1466 | 0 | 1 | 176 | 0 |
 | Native and VM [grammar witnesses](findings/m1-12-arms.md) | complete exec trees per engine including compile-only errors | 158 / 158 | 0 | 0 | 0 | 0 |
 | Native and VM grammar witnesses | classifications and diagnostics per engine across two masks | 466 / 468 | 2 | 0 | 0 | 0 |
 | Native file grammar witnesses | negative source status and both streams | 77 / 78 | 1 | 0 | 0 | 0 |
@@ -225,7 +225,11 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native qualification compile | ordinary exceptions | 240 / 295 | 54 | 1 | 0 | 0 |
 | File qualification | selected authored diagnostics and eight runtime gaps | 205 / 259 | 46 | 8 | 0 | 0 |
 | Command qualification | eligible authored diagnostics | 83 / 120 | 37 | 0 | 0 | 0 |
-| Native qualification depth | acceptance only, two stack sizes and two flags | 40 / 84 | 4 | 40 | 0 | 0 |
+| Native qualification depth | acceptance only, two stack sizes and two flags | 80 / 84 | 4 | 0 | 0 | 0 |
+| Native and VM [nested AST](findings/m1-12-nesting.md) | whole trees per engine, valid 257-step refusal and five malformed controls | 27 / 33 | 0 | 1 | 5 | 0 |
+| Native and VM nested dictionary keys | valid full trees per engine, ten malformed cases separate | 30 / 40 | 0 | 0 | 10 | 0 |
+| Native nested keyword diagnostics | two masks per budget | 16 / 20 | 0 | 4 | 0 | 0 |
+| Native nested keyword CLI | complete outcomes per lane per budget | 8 / 10 | 2 | 0 | 0 | 0 |
 | General syntax and diagnostics | partial, bounded expressions and statements | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |

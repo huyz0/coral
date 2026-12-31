@@ -56,6 +56,7 @@ fn inversion(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } 
     if depth > 128 { fail .Limit }
     let start = p.start()
     if p.at_word("not") {
+        if depth == 64 { return prefix_run(mut p, depth, true)? }
         p.advance()?
         let operand = inversion(mut p, depth+1)?
         let span = p.location(start)
@@ -135,7 +136,10 @@ fn infix(exact: str) -> Option<Infix> {
 fn eval_binary(mut p: Parser, depth: u64, minimum: u64) -> coral.ast.ExprId fails { EvalError } {
     if depth > 128 { fail .Limit }
     let start = p.start()
-    let left = if p.at("PLUS") || p.at("MINUS") || p.at("TILDE") {
+    let sign = p.at("PLUS") || p.at("MINUS") || p.at("TILDE")
+    let left = if sign && depth == 64 {
+        prefix_run(mut p, depth, false)?
+    } else if sign {
         let op: coral.ast.Unary = if p.at("PLUS") { .UAdd } else if p.at("MINUS") { .USub } else { .Invert }
         p.advance()?
         let operand = eval_binary(mut p, depth+1, 7)?

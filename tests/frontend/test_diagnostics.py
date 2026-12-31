@@ -402,8 +402,8 @@ def competing_check(stage, adapter, rows):
 
 
 def deferred_check(stage, adapter):
-    # Two ordinary strings now parse. Keep the formatted-string refusal
-    # and the independent parser depth control.
+    # Two ordinary strings and the unary depth control now parse.
+    # Keep the formatted-string refusal.
     from test_ast import compare as compare_ast, expand
     counts = Counter()
     for source in (r"'\N{SNOWMAN}'", r"f'\N{SNOWMAN}{x}'", r"print('\N{SNOWMAN}')", "-" * 129 + "x"):
@@ -413,7 +413,7 @@ def deferred_check(stage, adapter):
         for mode in ("exec", "single", "eval"):
             compile(raw, FILE, mode, dont_inherit=True)
             parsed = run(adapter, path, "input", mode, "0")
-            if source.startswith(("-", "f")):
+            if source.startswith("f"):
                 if parsed != FAILURE:
                     raise ValueError((source, mode))
                 counts["unsupported"] += 1

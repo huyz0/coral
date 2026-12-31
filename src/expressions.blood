@@ -315,9 +315,9 @@ fn subscription(mut p: Parser, depth: u64, start: Mark, value: coral.ast.ExprId)
     p.arena.expr(.Subscript { value, slice, ctx: .Load }, span)
 }
 
-fn primary(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
+fn primary_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
     // Names and numbers do not require quote or delimiter lookahead.
-    let value = if p.at("NAME") || p.at("NUMBER") || p.at("ELLIPSIS") {
+    if p.at("NAME") || p.at("NUMBER") || p.at("ELLIPSIS") {
         atom_literal(mut p, start)?
     } else if p.at("LPAR") || p.at("LSQB") {
         sequence_atom(mut p, depth+1, start)?
@@ -326,6 +326,12 @@ fn primary(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { E
     } else if p.at("STRING") || p.at("FSTRING_START") {
         string_group(mut p, start, depth)?
     } else { fail .Unsupported }
+}
+
+fn primary(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
+    let value = if depth == 64 && (p.at("LPAR") || p.at("LSQB") || p.at("NAME") || p.at("LBRACE")) {
+        enclosed_atom(mut p, depth, start)?
+    } else { primary_atom(mut p, depth, start)? }
     loop {
         if p.at("DOT") {
             p.advance()?

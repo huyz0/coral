@@ -1,0 +1,192 @@
+namespace coral
+
+// Keep the recursive descent budget at 128. At its midpoint collapse
+// a run of singleton enclosures into one descent and a stack of pending
+// constructors. Descending at 65 prevents another expansion on that path.
+// The independent scanner boundary of 200 open delimiters still applies.
+@derive(Copy)
+enum Enclosure { Group, List, Set, Dict, Call, Index }
+
+@derive(Copy)
+struct PendingEnclosure {
+    form: Enclosure, start: Mark, head: Option<coral.ast.ExprId> = .None
+}
+
+// A complete innermost atom must be followed only by the pending
+// closers (and optional commas). Otherwise, e.g. ((x)+y), the caller
+// needs the full grammar. Never commit to an atom based on openers alone.
+// Bound lookahead to four normal token windows including trivia.
+fn enclosure_run(mut p: Parser) -> Vec<Enclosure> {
+    let end = p.cursor.index+1024
+    let size = p.stream.tokens.len()
+    if size >= end || p.stream.tokens[size-1].exact == "ENDMARKER" {
+        return singleton_forms(p, end)
+    }
+    // Avoid advancing the live scanner or retaining an ever-growing
+    // window across siblings. A failed preview leaves error ordering
+    // and the original token boundary to the ordinary descent.
+    if p.at("NAME") && p.cursor.index+1 < size {
+        let next = p.cursor
+        next.bump(p.stream)
+        let t = p.stream.tokens[next.index].exact
+        if t != "LPAR" && t != "LSQB" { return [] }
+    }
+    let preview = p.scanner.clone()
+    let filled = try preview.fill(p.stream.source.normalized, mut p.stream.tokens, end)
+    let forms = if filled is .Ok(_) { singleton_forms(p, end) } else { [] }
+    p.stream.tokens.truncate(size)
+    forms
+}
+
+fn singleton_forms(p: Parser, end: u64) -> Vec<Enclosure> {
+    let c = p.cursor
+    let stack: Vec<Enclosure> = []
+    while c.index < end && c.index+1 < p.stream.tokens.len() {
+        let i = c.index
+        let t = p.stream.tokens[i]
+        c.bump(p.stream)
+        if t.exact == "LPAR" { stack.push(.Group) }
+        else if t.exact == "LSQB" { stack.push(.List) }
+        else if t.exact == "LBRACE" {
+            let key = p.stream.tokens[c.index]
+            if key.exact == "NUMBER" || key.exact == "NAME" {
+                let next = c
+                next.bump(p.stream)
+                // A NAME token may start a larger expression. Inversion,
+                // await and lambda must parse their own continuation.
+                // Check raw spelling before identifier normalization.
+                let raw = p.stream.source.normalized[key.start..key.end]
+                if p.stream.tokens[next.index].exact == "COLON" &&
+                    raw != "lambda" && raw != "not" && !(raw == "await" && p.async_reserved()) {
+                    stack.push(.Dict)
+                    c = next
+                    c.bump(p.stream)
+                    continue
+                }
+            }
+            stack.push(.Set)
+        } else if t.exact == "NAME" {
+            let raw = p.stream.source.normalized[t.start..t.end]
+            if raw == "not" || raw == "yield" || raw == "lambda" || raw == "await" {
+                c.index = i
+                break
+            }
+            let open = p.stream.tokens[c.index].exact
+            if open == "LPAR" { stack.push(.Call) }
+            else if open == "LSQB" { stack.push(.Index) }
+            else { c.index = i; break }
+            c.bump(p.stream)
+        } else { c.index = i; break }
+    }
+    // Preserve ordinary parsing of short runs. Only a run crossing
+    // the remaining recursive budget needs this representation.
+    if stack.len() <= 64 { return [] }
+    // Any extra content in a prefix frame makes that frame (and
+    // everything inside it) part of the ordinary grammar. For example,
+    // in (((x).attr)) the field access belongs to the middle frame.
+    // Count actual nesting, not just a suffix of adjacent closers.
+    let level = stack.len()
+    let inner = level
+    while level != 0 {
+        if c.index >= end || c.index+1 >= p.stream.tokens.len() { return [] }
+        let t = p.stream.tokens[c.index].exact
+        c.bump(p.stream)
+        if t == "RPAR" || t == "RSQB" || t == "RBRACE" {
+            level -= 1
+            continue
+        }
+        if level < inner {
+            // A trailing comma is itself a tuple constructor for a
+            // subscript, so leave that production on the ordinary path.
+            if t == "COMMA" && !(stack[level-1] is .Index) {
+                let next = p.stream.tokens[c.index].exact
+                if next == "RPAR" || next == "RSQB" || next == "RBRACE" { continue }
+            }
+            inner = level
+        }
+        if t == "LPAR" || t == "LSQB" || t == "LBRACE" { level += 1 }
+    }
+    stack.truncate(inner-1)
+    stack
+}
+
+fn enclosed_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
+    let forms = enclosure_run(mut p)
+    if forms.is_empty() { return primary_atom(mut p, depth, start)? }
+    let pending: Vec<PendingEnclosure> = []
+    for form in forms {
+        let at = p.start()
+        let head: Option<coral.ast.ExprId> = .None
+        if form is .Call || form is .Index {
+            head = .Some(atom_literal(mut p, at)?)
+            p.advance()?
+        } else {
+            p.advance()?
+            if form is .Dict {
+                let key = p.start()
+                head = .Some(atom_literal(mut p, key)?)
+                p.expect("COLON")?
+            }
+        }
+        pending.push(PendingEnclosure { form, start: at, head })
+    }
+    let inner = p.start()
+    let value = primary(mut p, depth+1, inner)?
+    while !pending.is_empty() {
+        let .Some(frame) = pending.try_pop() else { fail .Unsupported }
+        let comma = p.at("COMMA")
+        if comma { p.advance()? }
+        let form = frame.form
+        if form is .Group || form is .Call { p.expect("RPAR")? }
+        else if form is .List || form is .Index { p.expect("RSQB")? }
+        else { p.expect("RBRACE")? }
+        let span = p.location(frame.start)
+        if form is .Group {
+            if comma { value = p.arena.expr(.Tuple { elts: [value], ctx: .Load }, span) }
+        } else if form is .List {
+            value = p.arena.expr(.List { elts: [value], ctx: .Load }, span)
+        } else if form is .Set {
+            value = p.arena.expr(.Set { elts: [value] }, span)
+        } else if form is .Dict {
+            value = p.arena.expr(.Dict { keys: [frame.head], values: [value] }, span)
+        } else {
+            let .Some(func) = frame.head else { fail .Unsupported }
+            if form is .Call {
+                value = p.arena.expr(.Call { func, args: [value], keywords: [] }, span)
+            } else {
+                value = p.arena.expr(.Subscript { value: func, slice: value, ctx: .Load }, span)
+            }
+        }
+    }
+    value
+}
+
+// Trade one recursive prefix frame for a bounded run of pending signs.
+// Re-enter at the next recursive depth exactly once. Beyond the first
+// prefix, at most another 128 operations are held on the explicit stack.
+@derive(Copy)
+struct Prefix { start: Mark, op: coral.ast.Unary }
+
+fn prefix_run(mut p: Parser, depth: u64, negate: bool) -> coral.ast.ExprId fails { EvalError } {
+    let pending: Vec<Prefix> = []
+    while pending.len() <= 128 {
+        let op: coral.ast.Unary = .Not
+        if negate {
+            if !p.at_word("not") { break }
+        } else if p.at("PLUS") { op = .UAdd }
+        else if p.at("MINUS") { op = .USub }
+        else if p.at("TILDE") { op = .Invert }
+        else { break }
+        pending.push(Prefix { start: p.start(), op })
+        p.advance()?
+    }
+    // not encloses comparisons. Arithmetic prefixes enclose power but
+    // must stop before multiplication and every lower precedence tier.
+    let value = if negate { inversion(mut p, depth+1)? } else { eval_binary(mut p, depth+1, 7)? }
+    while !pending.is_empty() {
+        let .Some(prefix) = pending.try_pop() else { fail .Unsupported }
+        let span = p.location(prefix.start)
+        value = p.arena.expr(.UnaryOp { op: prefix.op, operand: value }, span)
+    }
+    value
+}

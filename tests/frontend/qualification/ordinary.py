@@ -4,7 +4,6 @@ No parser instrumentation. The ordered index, source, token stream,
 AST discriminator and independent competing form are all required.
 """
 from collections import Counter, defaultdict
-import copy
 import json
 from pathlib import Path
 import subprocess
@@ -75,7 +74,9 @@ def tree_wire(path, exe, mode, tree, other):
     require(compare_tree(expected, sample) == "match", "wrong tree")
     if other is not None:
         require(compare_tree(oracle.tree(other), sample) != "match", "missed tree mutation")
-    shifted = copy.deepcopy(expected)
+    # oracle.tree returned a fresh local projection. Mutate it only after
+    # both comparisons, avoiding a second recursive walk through deepcopy.
+    shifted = expected
     root = shifted["fields"]
     node = root["returns"] if mode == "func_type" else root["body"] if mode == "eval" else root["body"][0]
     node["attributes"]["end_col_offset"] += 1
