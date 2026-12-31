@@ -154,7 +154,14 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
         } else if named {
             key = .Some(assignment_expression(mut p, depth)?)
         } else {
-            key = .Some(eval_expression(mut p, depth)?)
+            let first = p.cursor.index
+            let result = try eval_expression(mut p, depth)
+            if result is .Err(reason) {
+                if !keys.is_empty() && p.failed_key.is_none() { p.failed_key = .Some(first) }
+                fail reason
+            }
+            let .Ok(item) = result else { fail .Unsupported }
+            key = .Some(item)
         }
         if unpack || (!star && !named && p.at("COLON")) {
             if keys.len() != values.len() { fail .Unsupported }

@@ -53,7 +53,7 @@ def collect(stage, exe, full, save=None, *, witnesses=()):
         if save:
             print(json.dumps(row, sort_keys=True), file=save, flush=True)
     if full:
-        require(fingerprint(histories) == "3a45991d773700e260c6cfa4850d96a2793ac2db051571597ca46d75a41bb78e",
+        require(fingerprint(histories) == "93ed75b623121038521e9ddad600ca584d0ed867d122eddbb09ef62537587a21",
                 "changed original or reduced diagnostic status")
     require(not reductions, "missing discrepancy reduction")
     require(len(rows) == (1372 if full else 371), "incomplete corpus")
@@ -198,6 +198,10 @@ def main():
             require(len(recalled_rows) == 210 and fingerprint(recalled_rows) ==
                     "eb1664378ec45f91a9fec832eefdeffb0895887d56dd3de2adfcd77a91a55bc7",
                     "changed continued deletion diagnostics or neighbors")
+            key_rows, key_checks = recovery.check_keys(stage, adapter)
+            require(len(key_rows) == 103 and fingerprint(key_rows) ==
+                    "63e0611763350dc43629d1e8c3850f219deb83c8717e14f31ea7ec7ba0082d49",
+                    "changed dictionary or try-clause observations")
             valid_files = recovery.encoded_files(stage)
             require(valid_files == 12, "changed valid encoded file inventory")
     if not args.stdlib:
@@ -210,6 +214,7 @@ def main():
     debug = None if args.stdlib else dict(inputs=len(debug_rows), vm=engine.vm(debug_checks, 12))
     names = None if args.stdlib else dict(inputs=len(name_rows), vm=engine.vm(name_checks, 12))
     signatures = None if args.stdlib else dict(inputs=len(signature_rows), vm=engine.vm(signature_checks, 12))
+    keys = None if args.stdlib else dict(inputs=len(key_rows), vm=engine.vm(key_checks, 12))
     recalled = None if args.stdlib else dict(inputs=len(recalled_rows), vm=engine.vm(recalled_checks, 12))
     deletion = None if args.stdlib else dict(inputs=len(deletion_rows), vm=engine.vm(deletion_checks, 12))
     items = None if args.stdlib else dict(inputs=len(item_rows), vm=engine.vm(item_checks, 12))
@@ -231,7 +236,7 @@ def main():
                           escapes=escapes, brackets=brackets, indents=indents,
                           delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
                           conditions=conditions, signatures=signatures, adjacent=adjacent, expr=expr,
-                          recalled=recalled, deletion=deletion, items=items, close=close, names=names, debug=debug,
+                          keys=keys, recalled=recalled, deletion=deletion, items=items, close=close, names=names, debug=debug,
                           corpus=group,
                           digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],

@@ -180,7 +180,7 @@ fn literal_indent(s: Source, tokens: Vec<Token>, repairs: Vec<Repair>, at: u64,
         let prefix = tokens.clone()
         prefix.truncate(i+1)
         emit(mut prefix, "ENDMARKER", t.end, t.end)
-        let confirmed = parse_issue(s, move prefix, file, mode, .Some(move d), false, false)?
+        let confirmed = parse_issue(s, move prefix, file, mode, .Some(move d), false, false, false)?
         if confirmed is .Some(issue) && issue.category == "IndentationError" { return confirmed }
         return .None
     }

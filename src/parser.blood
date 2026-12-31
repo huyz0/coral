@@ -10,6 +10,7 @@ struct Parser {
     resolve_names: bool = true,
     in_replacement: bool = false,
     failure: Failure = .Other,
+    failed_key: Option<u64> = .None,
     delete_item: Option<u64> = .None,
     disjunction: Option<CompletedDisjunction> = .None,
     scanner: Scanner,

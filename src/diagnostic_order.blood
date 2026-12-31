@@ -168,14 +168,28 @@ fn Scanner.diagnostic_tokens(mut scanner: Scanner, source: Source, file: str, mo
 // dedent can be inferred at the cutoff of a failed scanner window.
 fn completed_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode,
     move field: Option<PendingField>, move prior: Option<Diagnostic>) -> Option<Diagnostic> {
+    completed_window(source, move tokens, file, mode, move field, move prior, false)
+}
+
+fn completed_window(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode,
+    move field: Option<PendingField>, move prior: Option<Diagnostic>, unclosed: bool) -> Option<Diagnostic> {
     if field is .Some(f) { tokens.truncate(f.cutoff) }
+    // invalid_try_stmt tests !('except' | 'finally') immediately
+    // after the suite. Keep that lookahead across a scanner cutoff.
+    // INDENT and DEDENT are significant, even ahead of a clause.
+    let clause = false
     while !tokens.is_empty() && tokens[tokens.len()-1].kind != "NEWLINE" {
+        let t = tokens[tokens.len()-1]
+        if unclosed && t.kind != "NL" && t.kind != "COMMENT" {
+            clause = t.kind == "NAME" && (source.normalized[t.start..t.end] == "except" ||
+                source.normalized[t.start..t.end] == "finally")
+        }
         tokens.truncate(tokens.len()-1)
     }
     if !tokens.is_empty() {
         let at = tokens[tokens.len()-1].end
         emit(mut tokens, "ENDMARKER", at, at)
-        let earlier = parse_issue(source, move tokens, file, mode, prior.clone(), false, false) ?? .None
+        let earlier = parse_issue(source, move tokens, file, mode, prior.clone(), false, false, clause) ?? .None
         if earlier.is_some() { return earlier }
     }
     if field is .Some(f) {
@@ -394,10 +408,10 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, compile: bool
     if streaming && field.is_none() && issue is .Some(d) && d.requires_eof {
         let end = source.normalized.len()
         emit(mut tokens, "ENDMARKER", end, end)
-        return parse_issue(source, move tokens, file, mode, move prior, false, false) ?? .None
+        return parse_issue(source, move tokens, file, mode, move prior, false, false, false) ?? .None
     }
     if result is .Ok(_) && field.is_none() {
-        return parse_issue(source, move tokens, file, mode, move prior, compile, !streaming) ?? .None
+        return parse_issue(source, move tokens, file, mode, move prior, compile, !streaming, false) ?? .None
     }
     if !streaming && (mode == .Exec || mode == .Single) && prior.is_none() &&
         field.is_none() && issue is .Some(d) && d.msg == "'(' was never closed" {
@@ -405,7 +419,9 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, compile: bool
         if header.is_some() { return header }
     }
     if retry || mode == .Single {
-        let earlier = completed_issue(source, move tokens, file, mode, move field, prior.clone())
+        let unclosed = !streaming && source.repairs.is_empty() && field.is_none() &&
+            (mode == .Exec || mode == .Single) && issue is .Some(open) && open.msg.ends_with("was never closed")
+        let earlier = completed_window(source, move tokens, file, mode, move field, prior.clone(), unclosed)
         if earlier is .Some(d) && (retry || d.msg == "multiple statements found while compiling a single statement") {
             // An open delimiter from a preceding physical line has
             // already fixed the location of this EOF failure.

@@ -496,8 +496,63 @@ fn string_after_argument(mut p: Parser, first: u64) -> bool {
     p.at("RPAR")
 }
 
+fn key_issue(p: Parser, item: coral.ast.ExprId, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let source = p.stream.source
+    let i = p.cursor.index
+    let .Some(key) = p.arena.expression(item) else { return .None }
+    let span = key.span
+    let line = span.end_lineno ?? span.lineno
+    let column = span.end_col_offset ?? span.col_offset
+    let start = source.at_utf8_column(span.lineno, span.col_offset)?
+    let end = source.at_utf8_column(line, column)?
+    let d = syntax_span(source, file, start.normalized, end.normalized, "':' expected after dictionary key", mode)?
+    // The invalid dictionary production points at the last
+    // character of the key and leaves its end column unset.
+    d.offset = (d.end_offset ?? 1)-1
+    // Multiline error text omits the first physical newline
+    // but the byte-to-column conversion includes it.
+    if line != span.lineno && d.text is .Some(text) && column > text.len() {
+        d.offset += 1
+        // The file reader retains one extra terminator byte.
+        // The renderer clamps carets at the byte width plus LF.
+        if column > text.len()+1 && d.offset <= text.len().to_i64() {
+            d.file_column = .Some(d.offset+1)
+        }
+    }
+    if line == span.lineno && source.at_normalized(p.stream.tokens[i].start)?.line > line {
+        d.text = .Some(error_line(source.normalized, start, false))
+    }
+    d.end_offset = .Some(0)
+    .Some(move d)
+}
+
+// invalid_kvpair accepts a shorter expression when a binary operator
+// has no right operand. Only a proven dictionary and a complete key
+// prefix qualify. A separator inside a nested call cannot end the key.
+fn unfinished_key(p: Parser, first: u64, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    if !p.at("COMMA") && !p.at("RBRACE") { return .None }
+    let stop = p.cursor.index
+    while stop > first && (p.stream.tokens[stop-1].kind == "COMMENT" ||
+        p.stream.tokens[stop-1].kind == "NL") { stop -= 1 }
+    if stop <= first+1 || infix(p.stream.tokens[stop-1].exact).is_none() { return .None }
+    let tokens: Vec<Token> = []
+    for j in first..(stop-1) { tokens.push(p.stream.tokens[j].clone()) }
+    let at = p.stream.tokens[stop-1].start
+    emit(mut tokens, "ENDMARKER", at, at)
+    let stream = TokenStream { source: source_text(p.stream.source.normalized)?, tokens: move tokens }
+    let cursor = stream.cursor()
+    let retry = Parser { stream: move stream, cursor, arena: coral.ast.new_arena(),
+        scanner: Scanner { layout: new_layout() } }
+    let item = eval_expression(mut retry, 0) ?? return .None
+    if !retry.at("ENDMARKER") { return .None }
+    let d = key_issue(retry, item, file, mode)?
+    adjacency_line(p.stream, p.cursor, move d)?
+}
+
 fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode,
-    move prior: Option<Diagnostic>, compile: bool, complete: bool) -> Option<Diagnostic> fails { SourceError } {
+    move prior: Option<Diagnostic>, compile: bool, complete: bool, pending_clause: bool) -> Option<Diagnostic> fails { SourceError } {
     let stream = TokenStream { source: source_text(source.normalized)?, tokens: move tokens }
     let cursor = stream.cursor()
     // A partial decoder or scanner window is only checking for an
@@ -533,7 +588,10 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         }
     }
     match p.failure {
-        .Handler => return handler_issue(p, source, file, mode)?,
+        .Handler => {
+            if pending_clause && p.at("ENDMARKER") { return .None }
+            return handler_issue(p, source, file, mode)?
+        }
         .Parameters => return syntax_token(p, source, file, "expected '('", mode)?,
         .ExceptionTypes => return syntax_token(p, source, file, "expected one or more exception types", mode)?,
         .Colon | .TokenColon => return syntax_token(p, source, file, "expected ':'", mode)?,
@@ -585,33 +643,7 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         }
         .Assignment { value, first } => return assignment_issue(p, value, first, file, mode)?,
         .DictKey { item } => {
-            if complete {
-                let .Some(key) = p.arena.expression(item) else { return .None }
-                let span = key.span
-                let line = span.end_lineno ?? span.lineno
-                let column = span.end_col_offset ?? span.col_offset
-                let start = source.at_utf8_column(span.lineno, span.col_offset)?
-                let end = source.at_utf8_column(line, column)?
-                let d = syntax_span(source, file, start.normalized, end.normalized, "':' expected after dictionary key", mode)?
-                // The invalid dictionary production points at the last
-                // character of the key and leaves its end column unset.
-                d.offset = (d.end_offset ?? 1)-1
-                // Multiline error text omits the first physical newline
-                // but the byte-to-column conversion includes it.
-                if line != span.lineno && d.text is .Some(text) && column > text.len() {
-                    d.offset += 1
-                    // The file reader retains one extra terminator byte.
-                    // The renderer clamps carets at the byte width plus LF.
-                    if column > text.len()+1 && d.offset <= text.len().to_i64() {
-                        d.file_column = .Some(d.offset+1)
-                    }
-                }
-                if line == span.lineno && source.at_normalized(p.stream.tokens[i].start)?.line > line {
-                    d.text = .Some(error_line(source.normalized, start, false))
-                }
-                d.end_offset = .Some(0)
-                return .Some(move d)
-            }
+            if complete { return key_issue(p, item, file, mode)? }
         }
         .CallOrder { mapping, depth } => {
             // Never look past a failed scan or a streaming decoder boundary.
@@ -676,6 +708,20 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
     if complete && p.failure is .Other {
+        if p.failed_key is .Some(first) {
+            let issue = unfinished_key(p, first, file, mode)?
+            if issue.is_some() { return issue }
+        }
+        // The second expression in invalid_expression may fail in
+        // invalid_kvpair before the level-zero comma check runs.
+        if (mode == .Exec || mode == .Single) && p.at("LBRACE") && simple_reference(p.stream, i) &&
+            p.disjunction is .Some(left) && left.end == p.end {
+            let right = try eval_expression(mut p, 0)
+            if right is .Err(.Unsupported) && p.failure is .DictKey { item } {
+                return key_issue(p, item, file, mode)?
+            }
+            return .None
+        }
         if p.delete_item is .Some(first) {
             let deletion = deletion_issue(p, first, file, mode)?
             if deletion.is_some() { return deletion }

@@ -647,3 +647,50 @@ def recalled_ranges():
     for text in ("print(73)\ndel x+,\\\nq", "1 2; del a+,\\\nq", "f'{}'\ndel é(),\\\n x",
                  "del 1,\\\n q\n]", "del (a +,q)", "del x+, q; pass"):
         yield "exec", text.encode(), False
+
+
+def key_clause_ranges():
+    # Distinguish a committed dict from a set, an unpack and a nested
+    # expression. A failed operand can end an otherwise complete key.
+    for mode in ("exec", "single", "eval", "func_type"):
+        prefix = "()->" if mode == "func_type" else ""
+        for value in ("{a:1,x+,}", "{a:1,x+}", "{**d, k*n**,}", "{a:1, δ - # gap\n ,}",
+                      "{a:1,obj[idx] /,}", "{a:1,(x+y)*,}", "{a:1, f(π) |,}", "{1:2,0 <<,}",
+                      "{x+,}", "{k: f(x+,)}", "{a:1, f(x+,)}", "{a:1, x: y+,}"):
+            yield mode, (prefix + value).encode(), False
+        for value in ("{a:1, x+y:z}", "{**d, k:f(), **rest}", "{x, *xs, y}",
+                      "{k:v for k,v in pairs}", "{x*x for x in a}", "{a:1, f(π): (x+y)}"):
+            yield mode, (prefix + value).encode(), True
+    for mode in ("exec", "single"):
+        for value in ("obj {a:1, x,}", "obj {a:1, x\n 8,}", "try: pass\nexcept (A,",
+                      "try: pass\nexcept* E: raise G(", "try: work()\nfinally: f[",
+                      "try: pass\n# note\nexcept: raise X from f(",
+                      "try:\n pass\nexcept (A,B", "try: pass\npass\n(", "try: pass\n"):
+            yield mode, value.encode(), False
+        for value in ("try: pass\nexcept E: raise\n", "try: pass\nfinally: work()\n",
+                      "try: f()\nexcept* (E,F) as err: raise X from err\n",
+                      "try: pass\nexcept (A,B): pass\nelse: f()\nfinally: pass\n"):
+            yield mode, value.encode(), True
+    for value in ("1 2; obj {a:1, x,}", "f'{}'\n{a:1,x+,}", "print(73)\n{**d, x+,}",
+                  "1 2\ntry: pass\nexcept (", "try: pass\nexcept E: pass\nfinally: f("):
+        yield "exec", value.encode(), False
+
+
+def check_keys(stage, exe):
+    rows, cases = [], []
+    for i, (mode, raw, valid) in enumerate(key_clause_ranges()):
+        row, requests, wires = observe(exe, stage/"input.py", "boundary", f"key-clause-{i}", mode, raw)
+        engine.cli(row, stage, raw)
+        require(row["parsed"] is valid, row["key"])
+        # Preserve the nested invalid-call mismatch in the report.
+        nested = raw.endswith(b"{a:1, f(x+,)}")
+        for lane in ("ast", "code", "syntax", "diagnostic", "file", "command", "tokens"):
+            if lane not in row:
+                continue
+            expected = "rejected" if not valid and lane in ("ast", "code") else "match"
+            if nested and lane in ("syntax", "diagnostic", "file", "command"):
+                expected = "error.args[0]" if lane in ("syntax", "diagnostic") else "different"
+            require(row[lane] == expected, (mode, raw, lane, row[lane]))
+        rows.append(row)
+        cases.append((requests, wires))
+    return rows, cases

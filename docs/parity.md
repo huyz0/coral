@@ -80,9 +80,9 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native command grammar witnesses | negative source status and both streams | 77 / 78 | 1 | 0 | 0 | 0 |
 | Native and VM [additional grammar witnesses](findings/m1-12-further.md) | complete exec trees per engine including compile-only errors | 348 / 348 | 0 | 0 | 0 | 0 |
 | Native and VM additional grammar token streams | public token records per engine on 348 parsed sources | 3953 / 3953 | 0 | 0 | 0 | 0 |
-| Native and VM additional grammar witnesses | classifications and diagnostics per engine across two masks | 1010 / 1014 | 4 | 0 | 0 | 0 |
-| Native file additional grammar witnesses | negative source status and both streams | 167 / 169 | 2 | 0 | 0 | 0 |
-| Native command additional grammar witnesses | negative source status and both streams | 167 / 169 | 2 | 0 | 0 | 0 |
+| Native and VM additional grammar witnesses | classifications and diagnostics per engine across two masks | 1014 / 1014 | 0 | 0 | 0 | 0 |
+| Native file additional grammar witnesses | negative source status and both streams | 169 / 169 | 0 | 0 | 0 | 0 |
+| Native command additional grammar witnesses | negative source status and both streams | 169 / 169 | 0 | 0 | 0 | 0 |
 | Native [ordinary names](findings/m1-12-ordinary-names.md) and [lookup](findings/m1-12-name-locality.md) | valid trees and token streams | 72 / 72 | 0 | 0 | 0 | 0 |
 | Native ordinary names | AST-only and ordinary exceptions | 21 / 21 | 0 | 0 | 0 | 0 |
 | VM ordinary names | classification and diagnostics | 147 / 147 | 0 | 0 | 0 | 0 |
@@ -110,6 +110,11 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native [installed modules](findings/m1-12.md) | trees, public token records and compile flags, exec | 682 / 682 | 0 | 0 | 0 | 0 |
 | Native installed mutations | valid trees, token records and flags | 208 / 208 | 0 | 0 | 0 | 0 |
 | Native invalid mutations | compile exception fields | 475 / 475 | 0 | 0 | 0 | 0 |
+| Native [dictionary and handler](findings/m1-12-keys.md) | valid trees and public tokens | 32 / 32 | 0 | 0 | 0 | 0 |
+| Native dictionary and handler | both diagnostic masks where applicable | 181 / 188 | 7 | 0 | 0 | 0 |
+| VM dictionary and handler | classifications and diagnostics against native | 188 / 188 | 0 | 0 | 0 | 0 |
+| Native dictionary and handler file | status and both streams | 25 / 26 | 1 | 0 | 0 | 0 |
+| Native dictionary and handler command | status and both streams | 25 / 26 | 1 | 0 | 0 | 0 |
 | Native [continued deletion](findings/m1-12-recalled.md) | valid trees and tokens | 24 / 24 | 0 | 0 | 0 | 0 |
 | Native continued deletion errors | negative diagnostics per mask | 186 / 186 | 0 | 0 | 0 | 0 |
 | VM continued deletion | classifications and diagnostics against native | 420 / 420 | 0 | 0 | 0 | 0 |
@@ -119,7 +124,7 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native deletion and grouped condition errors | negative diagnostics per mask | 107 / 108 | 1 | 0 | 0 | 0 |
 | VM deletion and grouped conditions | classifications and diagnostics against native | 312 / 312 | 0 | 0 | 0 | 0 |
 | Native deletion and grouped condition CLI | status and both streams per lane | 58 / 59 | 1 | 0 | 0 | 0 |
-| Native [reduced diagnostics](findings/m1-12-items.md) | distinct deletion results, compile exception fields | 80 / 96 | 13 | 3 | 0 | 0 |
+| Native [reduced diagnostics](findings/m1-12-items.md) | distinct deletion results, compile exception fields | 82 / 96 | 13 | 1 | 0 | 0 |
 | Native missing items | valid trees and tokens | 33 / 33 | 0 | 0 | 0 | 0 |
 | Native missing item errors | AST-only and ordinary negative records | 88 / 88 | 0 | 0 | 0 | 0 |
 | VM missing items | classifications and diagnostics against native | 148 / 148 | 0 | 0 | 0 | 0 |
