@@ -60,7 +60,8 @@ for n, bad in enumerate([b"\xff", b"\xc0\x80", b"\xed\xa0\x80", b"\xf0\x9f",
 VALID["windows"] = b"# coding: cp1252\n\xe9=1"
 VALID["windows-checkpoint"] = b"# coding: windows-1252\r\n#" + b"\x80\x9f"*40 + b"\r\n\x8c=1"
 NEGATIVE["windows-undefined"] = b"#coding:1252\n#\x9d", "UndefinedByte", "'charmap' codec"
-DEBT = {"sjis": b"# coding: shift_jis\nx=1"}
+VALID["sjis"] = b"# coding: shift_jis\nx=1"
+DEBT = {}
 
 # compile() accepts some bytes in comments that strict UTF-8 rejects.
 # These are gaps, never successful rejections, regardless of tokenize().

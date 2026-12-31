@@ -3,11 +3,11 @@ namespace coral
 @derive(Copy)
 pub enum SourceError {
     UnknownEncoding, UnsupportedEncoding, BomConflict, InvalidUtf8, InvalidAscii, UndefinedByte, NullByte,
-    InvalidPosition,
+    InvalidPosition, InvalidSequence(u64),
 }
 
 @derive(Copy)
-pub enum SourceEncoding { Text, Utf8, Latin1, Windows1252, Ascii, Windows1251, Latin9 }
+pub enum SourceEncoding { Text, Utf8, Latin1, Windows1252, Ascii, Windows1251, Latin9, ShiftJis, Big5 }
 
 // All offsets are zero-based. decoded counts UTF-8 bytes before universal
 // newline translation. original includes any skipped signature. Lines start
@@ -93,16 +93,16 @@ fn is_ascii_name(key: str) -> bool {
 fn is_deferred_name(key: str) -> bool {
     " 037 1026 1125 1140 1250 1253 1254 1255 1256 1257 1258 273 424 437 500 775 ".contains(key) ||
     " 850 852 855 857 858 860 861 862 863 864 865 866 869 932 936 949 950 arabic asmo_708 ".contains(key) ||
-    " big5 big5_hkscs big5_tw big5hkscs charmap chinese cp037 cp1006 cp1026 cp1051 cp1125 ".contains(key) ||
+    " big5_hkscs big5hkscs charmap chinese cp037 cp1006 cp1026 cp1051 cp1125 ".contains(key) ||
     " cp1140 cp1250 cp1253 cp1254 cp1255 cp1256 cp1257 cp1258 cp1361 cp154 ".contains(key) ||
     " cp273 cp424 cp437 cp500 cp720 cp737 cp775 cp850 cp852 cp855 cp856 cp857 cp858 cp860 ".contains(key) ||
     " cp861 cp862 cp863 cp864 cp865 cp866 cp866u cp869 cp874 cp875 cp932 cp936 cp949 cp950 ".contains(key) ||
-    " cp_gr cp_is csbig5 csibm037 csibm1026 csibm273 csibm424 csibm500 csibm855 csibm857 ".contains(key) ||
+    " cp_gr cp_is csibm037 csibm1026 csibm273 csibm424 csibm500 csibm855 csibm857 ".contains(key) ||
     " csibm858 csibm860 csibm861 csibm863 csibm864 csibm865 csibm866 csibm869 csiso2022jp ".contains(key) ||
     " csiso2022kr csiso58gb231280 csisolatin2 csisolatin3 csisolatin4 csisolatin5 ".contains(key) ||
     " csisolatin6 csisolatinarabic csisolatincyrillic csisolatingreek csisolatinhebrew ".contains(key) ||
     " cskoi8r cspc775baltic cspc850multilingual cspc862latinhebrew cspc8codepage437 cspcp852 ".contains(key) ||
-    " csptcp154 csshiftjis cyrillic cyrillic_asian ebcdic_cp_be ebcdic_cp_ca ebcdic_cp_ch ".contains(key) ||
+    " csptcp154 cyrillic cyrillic_asian ebcdic_cp_be ebcdic_cp_ca ebcdic_cp_ch ".contains(key) ||
     " ebcdic_cp_he ebcdic_cp_nl ebcdic_cp_us ebcdic_cp_wt ecma_114 ecma_118 elot_928 euc_cn ".contains(key) ||
     " euc_jis2004 euc_jis_2004 euc_jisx0213 euc_jp euc_kr euccn eucgb2312_cn eucjis2004 ".contains(key) ||
     " eucjisx0213 eucjp euckr gb18030 gb18030_2000 gb2312 gb2312_1980 gb2312_80 gbk greek ".contains(key) ||
@@ -126,15 +126,14 @@ fn is_deferred_name(key: str) -> bool {
     " mac_farsi mac_greek mac_iceland mac_latin2 mac_roman mac_romanian mac_turkish ".contains(key) ||
     " maccentraleurope maccyrillic macgreek maciceland macintosh maclatin2 macroman ".contains(key) ||
     " macturkish ms1361 ms932 ms936 ms949 ms950 ms_kanji mskanji palmos pt154 ptcp154 ".contains(key) ||
-    " punycode r8 raw_unicode_escape rk1048 roman8 ruscii s_jis s_jis_2004 s_jisx0213 ".contains(key) ||
-    " shift_jis shift_jis_2004 shift_jisx0213 shiftjis shiftjis2004 shiftjisx0213 sjis ".contains(key) ||
+    " punycode r8 raw_unicode_escape rk1048 roman8 ruscii s_jis_2004 s_jisx0213 ".contains(key) ||
+    " shift_jis_2004 shift_jisx0213 shiftjis2004 shiftjisx0213 ".contains(key) ||
     " sjis_2004 sjisx0213 strk1048_2002 thai tis620 tis_620 tis_620_0 tis_620_2529_0 ".contains(key) ||
     " tis_620_2529_1 u16 u32 u7 u_jis uhc ujis undefined unicode_1_1_utf_7 unicode_escape ".contains(key) ||
     " unicodebigunmarked unicodelittleunmarked utf16 utf32 utf7 utf_16 utf_16_be utf_16_le ".contains(key) ||
     " utf_16be utf_16le utf_32 utf_32_be utf_32_le utf_32be utf_32le utf_7 utf_8_sig ".contains(key) ||
     " windows_1250 windows_1253 windows_1254 windows_1255 ".contains(key) ||
-    " windows_1256 windows_1257 windows_1258 x_mac_japanese x_mac_korean x_mac_simp_chinese ".contains(key) ||
-    " x_mac_trad_chinese ".contains(key)
+    " windows_1256 windows_1257 windows_1258 x_mac_korean x_mac_simp_chinese ".contains(key)
 }
 
 fn encoding_of(cookie: str, bom: bool) -> SourceEncoding fails { SourceError } {
@@ -165,6 +164,10 @@ fn encoding_of(cookie: str, bom: bool) -> SourceEncoding fails { SourceError } {
     if key == " iso8859_15 " || key == " iso_8859_15 " || key == " iso.8859.15 " ||
         key == " iso.8859_15 " || key == " iso_8859.15 " ||
         key == " latin9 " || key == " l9 " { return .Latin9 }
+    if key == " shift_jis " || key == " sjis " || key == " shiftjis " ||
+        key == " csshiftjis " || key == " s_jis " || key == " x_mac_japanese " { return .ShiftJis }
+    if key == " big5 " || key == " big5_tw " || key == " big5.tw " ||
+        key == " csbig5 " || key == " x_mac_trad_chinese " { return .Big5 }
     if is_deferred_name(key) { fail .UnsupportedEncoding }
     fail .UnknownEncoding
 }
@@ -226,7 +229,9 @@ pub fn source_bytes(raw: [u8]) -> Source fails { SourceError } {
     let start: u64 = if bom { 3 } else { 0 }
     let encoding = encoding_of(declaration(raw, start), bom)?
     let decoded = ""
-    if encoding is .Windows1252 {
+    if multibyte(encoding) {
+        decoded = decode_pairs(raw, encoding is .ShiftJis)?
+    } else if encoding is .Windows1252 {
         for c in raw { decoded.push_char(std.text.Char(western_scalar(c)?)) }
     } else if encoding is .Windows1251 {
         for c in raw { decoded.push_char(std.text.Char(cyrillic_scalar(c)?)) }
@@ -252,11 +257,16 @@ pub fn source_text(text: str) -> Source fails { SourceError } {
     index_source(std.bytes.of_str(text), text.clone(), .Text, 0)
 }
 
-fn advance(text: str, single: bool, mut p: Position) {
+fn advance(text: str, original: [u8], encoding: SourceEncoding, mut p: Position) {
     let width = std.text.decode_char(text, p.decoded).len
     let c = text.byte(p.decoded)
     p.decoded += width
-    p.original += if single { 1 } else { width }
+    // Walk the original bytes, never reverse-map a non-unique Big5 scalar.
+    if width == 1 || single_byte(encoding) {
+        p.original += 1
+    } else if multibyte(encoding) {
+        p.original += if encoding is .ShiftJis && halfwidth(original[p.original]) { 1 } else { 2 }
+    } else { p.original += width }
     p.normalized += width
     if c == 13 || c == 10 {
         if c == 13 && p.decoded < text.len() && text.byte(p.decoded) == 10 {
@@ -282,7 +292,7 @@ fn index_source(move original: Vec<u8>, move decoded: str, encoding: SourceEncod
         if p.column == 0 { lines.push(checkpoints.len()) }
         if p.column % 64 == 0 { checkpoints.push(p) }
         if p.decoded == decoded.len() { break }
-        advance(decoded, single_byte(encoding), mut p)
+        advance(decoded, original, encoding, mut p)
     }
     Source { original: move original, encoding: encoding, decoded: move decoded,
         normalized: move normalized, checkpoints: move checkpoints, lines: move lines }
@@ -310,7 +320,7 @@ fn Source.lookup(s: Source, target: u64, unit: Coordinate) -> Position fails { S
     }
     let p = s.checkpoints[lo]
     while offset(p, unit) < target && p.decoded < s.decoded.len() {
-        advance(s.decoded, single_byte(s.encoding), mut p)
+        advance(s.decoded, s.original, s.encoding, mut p)
     }
     if offset(p, unit) != target { fail .InvalidPosition }
     p
@@ -334,7 +344,7 @@ pub fn Source.at_column(s: Source, line: u64, column: u64) -> Position fails { S
     if i >= s.checkpoints.len() { fail .InvalidPosition }
     let p = s.checkpoints[i]
     while p.line == line && p.column < column && p.decoded < s.decoded.len() {
-        advance(s.decoded, single_byte(s.encoding), mut p)
+        advance(s.decoded, s.original, s.encoding, mut p)
     }
     if p.line != line || p.column != column { fail .InvalidPosition }
     p

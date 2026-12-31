@@ -3,15 +3,13 @@
     "authored": {
       "distinct": {
         "ast": {
-          "match": 86,
-          "refused": 1,
+          "match": 87,
           "rejected": 283
         },
         "byte_strings": 304,
         "bytes": 9635,
         "code": {
-          "match": 84,
-          "refused": 1,
+          "match": 85,
           "rejected": 281
         },
         "command": {
@@ -37,7 +35,7 @@
           "func_type": 4,
           "single": 33
         },
-        "records": 563,
+        "records": 571,
         "syntax": {
           "error.args[0]": 26,
           "error.args[1][2]": 27,
@@ -46,22 +44,20 @@
           "missing": 1
         },
         "tokens": {
-          "match": 62,
+          "match": 63,
           "oracle-SyntaxError": 1,
-          "refused": 10
+          "refused": 9
         }
       },
       "executions": {
         "ast": {
-          "match": 86,
-          "refused": 1,
+          "match": 87,
           "rejected": 284
         },
         "byte_strings": 304,
         "bytes": 9649,
         "code": {
-          "match": 84,
-          "refused": 1,
+          "match": 85,
           "rejected": 282
         },
         "command": {
@@ -87,7 +83,7 @@
           "func_type": 4,
           "single": 33
         },
-        "records": 563,
+        "records": 571,
         "syntax": {
           "error.args[0]": 26,
           "error.args[1][2]": 28,
@@ -96,18 +92,18 @@
           "missing": 1
         },
         "tokens": {
-          "match": 62,
+          "match": 63,
           "oracle-SyntaxError": 1,
-          "refused": 10
+          "refused": 9
         }
       },
       "token_sources": {
         "inputs": 51,
-        "records": 371,
+        "records": 379,
         "results": {
-          "match": 40,
+          "match": 41,
           "oracle-SyntaxError": 1,
-          "refused": 10
+          "refused": 9
         }
       }
     },
@@ -126,7 +122,7 @@
     "vm_distinct_requests": 736
   },
   "cases": 371,
-  "digest": "f2ace460598341b7aa89e19deb7f81bb0910ced0de62b5ea26da9b7951418a27",
+  "digest": "cae074243834fb42b965c9eb0966cac318b9900cfda66c9dfacc51e6ed7139f4",
   "grammar": {
     "diagnostic": 126,
     "inline-error": 3,
@@ -198,13 +194,11 @@
     },
     "codec": {
       "ast": {
-        "match": 9,
-        "refused": 1,
+        "match": 10,
         "rejected": 1
       },
       "code": {
-        "match": 9,
-        "refused": 1,
+        "match": 10,
         "rejected": 1
       },
       "compiled": 10,
@@ -219,8 +213,7 @@
         "match": 11
       },
       "tokens": {
-        "match": 9,
-        "refused": 1
+        "match": 10
       },
       "total": 11,
       "warnings": 0
@@ -358,7 +351,7 @@
     "STAR",
     "STRING"
   ],
-  "records": 563,
+  "records": 571,
   "unobserved": [
     "AMPER",
     "AMPEREQUAL",
@@ -464,13 +457,11 @@
     },
     "codec": {
       "ast": {
-        "match": 9,
-        "refused": 1,
+        "match": 10,
         "rejected": 1
       },
       "code": {
-        "match": 9,
-        "refused": 1,
+        "match": 10,
         "rejected": 1
       },
       "compiled": 10,
@@ -485,8 +476,7 @@
         "match": 11
       },
       "tokens": {
-        "match": 9,
-        "refused": 1
+        "match": 10
       },
       "total": 11,
       "warnings": 0

@@ -8,11 +8,11 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native CLI `-c` | same inputs, stdout, stderr, exit | 115 / 115 | 0 | 0 | 0 | 0 |
 | Native file | two-print smoke program | 1 / 1 | 0 | 0 | 0 | 0 |
 | Native CLI [exploratory probes](findings/bootstrap.md) | including updated leading-zero refusal | 3 / 6 | 0 | 3 | 0 | 0 |
-| VM [source maps](findings/m1-02.md) | 30 maps, 14 rejection cases, 4 gaps | 44 / 48 | 0 | 4 | 0 | 0 |
-| Native [source maps](findings/m1-02.md) | same inputs via Blood tests | 44 / 48 | 0 | 4 | 0 | 0 |
+| VM [source maps](findings/m1-02.md) | 31 maps, 14 rejection cases, 3 gaps | 45 / 48 | 0 | 3 | 0 | 0 |
+| Native [source maps](findings/m1-02.md) | same inputs via Blood tests | 45 / 48 | 0 | 3 | 0 | 0 |
 | Native [AST model](findings/m1-07.md) | hand-built trees, target subtree and unary chains | 7 / 7 | 0 | 0 | 0 | 0 |
-| VM [tokenizer](findings/m1-03.md) | 716 records in 100 matched programs | 100 / 108 | 0 | 5 | 3 | 0 |
-| Native [tokenizer](findings/m1-03.md) | same inventory via Blood tests | 100 / 108 | 0 | 5 | 3 | 0 |
+| VM [tokenizer](findings/m1-03.md) | 724 records in 101 matched programs | 101 / 108 | 0 | 4 | 3 | 0 |
+| Native [tokenizer](findings/m1-03.md) | same inventory via Blood tests | 101 / 108 | 0 | 4 | 3 | 0 |
 | VM [layout](findings/m1-04.md) | 692 records in 35 programs and 12 rejection categories | 47 / 47 | 0 | 0 | 0 | 0 |
 | Native [layout](findings/m1-04.md) | same inventory via Blood tests | 47 / 47 | 0 | 0 | 0 | 0 |
 | VM [literal forms](findings/m1-05.md) | 93 valid, 24 compile rejections, 1 gap | 117 / 118 | 0 | 1 | 0 | 0 |
@@ -87,6 +87,12 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native and VM ordinary alternative tokens | public token records per engine | 2429 / 2429 | 0 | 0 | 0 | 0 |
 | Native and VM ordinary alternatives | classifications and diagnostics per engine | 681 / 681 | 0 | 0 | 0 | 0 |
 | Native ordinary alternatives | file and command negatives per lane | 76 / 76 | 0 | 0 | 0 | 0 |
+| Native and VM [Shift-JIS and Big5](findings/m1-12-multibyte.md) | pair lookup slots per engine, including holes | 65536 / 65536 | 0 | 0 | 0 | 0 |
+| Native and VM multibyte strict sources | single bytes and six coordinate maps per engine | 518 / 518 | 0 | 0 | 0 | 0 |
+| Native and VM multibyte frontend | valid trees and token streams per engine | 64 / 64 | 0 | 0 | 0 | 0 |
+| Native and VM multibyte API | classifications and diagnostic wires per engine | 214 / 214 | 0 | 0 | 0 | 0 |
+| Native multibyte files | arithmetic and rejection streams, NUL and runtime gaps | 120 / 144 | 12 | 12 | 0 | 0 |
+| Native multibyte command | text with coding comments | 12 / 12 | 0 | 0 | 0 | 0 |
 | Native and VM [single-byte sources](findings/m1-12-single-byte.md) | 512 strict source records and four coordinate maps per engine | 516 / 516 | 0 | 0 | 0 | 0 |
 | Native and VM single-byte frontend | complete valid trees and token streams per engine | 294 / 294 | 0 | 0 | 0 | 0 |
 | Native and VM single-byte API | classifications and diagnostic wires per engine | 619 / 619 | 0 | 0 | 0 | 0 |
@@ -226,8 +232,8 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native [recovery](findings/m1-12-recovery.md) | AST-only refusals, four modes | 88 / 88 | 0 | 0 | 0 | 0 |
 | Native recovery | compile refusals, three modes | 68 / 68 | 0 | 0 | 0 | 0 |
 | VM recovery | classification, flags and diagnostic bytes against native | 184 / 184 | 0 | 0 | 0 | 0 |
-| Native authored qualification | AST-only trees on parsed inputs | 86 / 87 | 0 | 1 | 0 | 0 |
-| Native qualification tokens | public records for accepted inputs | 40 / 51 | 0 | 10 | 1 | 0 |
+| Native authored qualification | AST-only trees on parsed inputs | 87 / 87 | 0 | 0 | 0 | 0 |
+| Native qualification tokens | public records for accepted inputs | 41 / 51 | 0 | 9 | 1 | 0 |
 | Native qualification syntax | AST-only exceptions | 228 / 283 | 54 | 1 | 0 | 0 |
 | Native qualification compile | ordinary exceptions | 240 / 295 | 54 | 1 | 0 | 0 |
 | File qualification | selected authored diagnostics and eight runtime gaps | 205 / 259 | 46 | 8 | 0 | 0 |

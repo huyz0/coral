@@ -1,0 +1,59 @@
+namespace coral
+
+fn multibyte(encoding: SourceEncoding) -> bool {
+    encoding is .ShiftJis || encoding is .Big5
+}
+
+fn halfwidth(b: u8) -> bool { b >= 161 && b <= 223 }
+
+// Big5 treats all high bytes as potential leads until another byte arrives.
+// Shift-JIS has single-byte kana and rejects some leads immediately.
+fn pending_lead(b: u8, japanese: bool) -> bool {
+    if japanese { (b >= 129 && b <= 159) || (b >= 224 && b <= 234) }
+    else { b >= 128 }
+}
+
+// Each dense row contains four lowercase hex digits per scalar. Zero
+// cannot be encoded by a pair, so it also marks unassigned trail slots.
+fn pair_scalar(table: str, japanese: bool, a: u8, b: u8) -> u32 {
+    let row: u64 = 0
+    let stride: u64 = 189
+    if b < 64 { return 0 }
+    if japanese {
+        if !pending_lead(a, true) || b > 252 { return 0 }
+        row = if a < 160 { a.to_u64()-129 } else { a.to_u64()-224+31 }
+    } else {
+        if a < 161 || a > 249 || b > 254 { return 0 }
+        row = a.to_u64()-161
+        stride = 191
+    }
+    let at = (row*stride+b.to_u64()-64)*4
+    let value: u32 = 0
+    for j in 0..4 {
+        let digit = table.byte(at+j)
+        value = value*16 + (if digit <= 57 { digit-48 } else { digit-87 }).to_u32()
+    }
+    value
+}
+
+fn decode_pairs(raw: [u8], japanese: bool) -> str fails { SourceError } {
+    let table = if japanese { shiftjis_pairs() } else { big5_pairs() }
+    let text = ""
+    let i: u64 = 0
+    while i < raw.len() {
+        let a = raw[i]
+        if a < 128 {
+            text.push_char(std.text.Char(a.to_u32()))
+        } else if japanese && halfwidth(a) {
+            text.push_char(std.text.Char(0xff61 + a.to_u32()-161))
+        } else {
+            if i+1 == raw.len() { fail .InvalidSequence(i) }
+            let point = pair_scalar(table, japanese, a, raw[i+1])
+            if point == 0 { fail .InvalidSequence(i) }
+            text.push_char(std.text.Char(point))
+            i += 1
+        }
+        i += 1
+    }
+    text
+}

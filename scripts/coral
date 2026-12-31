@@ -175,8 +175,8 @@ def frontend_reference():
 def source_maps(native):
     args = [] if native else ["--vm"]
     report = json.loads(output(sys.executable, "-I", "tests/source.py", *args, timeout=300))
-    expected = dict(total=48, maps=30, rejections=14, matched=44,
-                    unsupported=4, different=0, skipped=0)
+    expected = dict(total=48, maps=31, rejections=14, matched=45,
+                    unsupported=3, different=0, skipped=0)
     engines = ("vm", "native") if native else ("vm",)
     if report != {engine: expected for engine in engines}:
         raise ValueError(f"unexpected source map inventory: {report}")
@@ -274,7 +274,7 @@ def qualification(full):
     group, rows, vm, spans, fingerprint = (
         ("stdlib", 1372, 96, 0, "2b14acd237f062eeeb3913b35e7fbd9d3526620550434f5ba2c2368b520a5f2c")
         if full else
-        ("authored", 371, 802, 5, "f2ace460598341b7aa89e19deb7f81bb0910ced0de62b5ea26da9b7951418a27"))
+        ("authored", 371, 802, 5, "cae074243834fb42b965c9eb0966cac318b9900cfda66c9dfacc51e6ed7139f4"))
     args = ["--stdlib"] if full else []
     report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"run.py",
                                *args, timeout=600))
@@ -422,7 +422,7 @@ def token_inventory(native, mutate=False):
         args.append("--mutate")
     report = json.loads(output(sys.executable, "-I", "tests/tokens.py", *args, timeout=420))
     expected = ({"caught": "shift records[2].exact_type"} if mutate else
-                dict(total=108, matched=100, records=716, unsupported=5,
+                dict(total=108, matched=101, records=724, unsupported=4,
                      skipped=3, different=0, untested=0))
     if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
         raise ValueError(f"incomplete tokenizer verification: {report}")

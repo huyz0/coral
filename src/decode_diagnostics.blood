@@ -29,7 +29,7 @@ fn file_header(mut raw: Vec<u8>) -> Option<u8> {
                 // non-ASCII trivia already consumed by the file reader
                 // from that codec, retaining byte lengths and separators.
                 if encoding is .Ascii || encoding is .Windows1252 || encoding is .Windows1251 ||
-                    (encoding is .Utf8 && key != "utf_8" && !key.starts_with("utf_8_")) {
+                    multibyte(encoding) || (encoding is .Utf8 && key != "utf_8" && !key.starts_with("utf_8_")) {
                     for j in 0..i {
                         if raw[j] >= 128 { raw[j] = 63 }
                     }
@@ -467,6 +467,31 @@ fn decode_issue_mode(raw: [u8], error: SourceError, file: str, cli: bool, mode: 
             }
             .Some(decode_failure(file, "encoding problem: $cookie with BOM"))
         }
+        .InvalidSequence(at) => {
+            let encoding = encoding_of(cookie, false) ?? return .None
+            let japanese = encoding is .ShiftJis
+            let label = if japanese { "shift_jis" } else { "big5" }
+            let byte = std.text.fmt_hex_u64(raw[at].to_u64(), 2)
+            let pending = at+1 == raw.len() && pending_lead(raw[at], japanese)
+            if cli {
+                if !pending { return .Some(decode_failure(file, "encoding problem: $cookie")) }
+                // Incremental flush reports its buffered lead at offset zero
+                // against the last complete line consumed by the file reader.
+                let prefix = source_bytes(raw[0..at]) ?? return .None
+                let line = prefix.lines.len()-1
+                let text = prefix.physical_line(line) ?? return .None
+                return .Some(Diagnostic { stage: "decode", filename: file.clone(), lineno: line,
+                    text: .Some(text.replace("\r\n", "\n").replace("\r", "\n")), offset: -1,
+                    msg: "(unicode error) '$label' codec can't decode byte 0x$byte in position 0: incomplete multibyte sequence" })
+            }
+            // Exec appends a final newline before the whole-buffer decode.
+            let reason = if pending && !(mode is .Exec) { "incomplete" } else { "illegal" }
+            let position = at
+            for j in 1..at {
+                if raw[j] == 10 && raw[j-1] == 13 { position -= 1 }
+            }
+            .Some(decode_failure(file, "'$label' codec can't decode byte 0x$byte in position $position: $reason multibyte sequence"))
+        }
         .InvalidAscii | .UndefinedByte => {
             if cli { return .Some(decode_failure(file, "encoding problem: $cookie")) }
             // Whole-buffer codecs see universal newlines before decoding.
@@ -531,7 +556,7 @@ fn input_issue(raw: [u8], file: str, mode: InputMode, compile: bool) -> Option<D
     }
     let .Ok(source) = decoded else { return .None }
     let issue = grammar_issue(source, file, mode, compile)
-    if single_byte(source.encoding) && issue is .Some(d) && d.recalled_end is .Some(end) {
+    if (single_byte(source.encoding) || multibyte(source.encoding)) && issue is .Some(d) && d.recalled_end is .Some(end) {
         return .Some(recalled_bytes(source, d, end) ?? return issue)
     }
     issue
