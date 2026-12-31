@@ -2,12 +2,12 @@ namespace coral
 
 @derive(Copy)
 pub enum SourceError {
-    UnknownEncoding, UnsupportedEncoding, BomConflict, InvalidUtf8, InvalidAscii, NullByte,
+    UnknownEncoding, UnsupportedEncoding, BomConflict, InvalidUtf8, InvalidAscii, UndefinedByte, NullByte,
     InvalidPosition,
 }
 
 @derive(Copy)
-pub enum SourceEncoding { Text, Utf8, Latin1, Ascii }
+pub enum SourceEncoding { Text, Utf8, Latin1, Windows1252, Ascii }
 
 // All offsets are zero-based. decoded counts UTF-8 bytes before universal
 // newline translation. original includes any skipped signature. Lines start
@@ -91,10 +91,10 @@ fn is_ascii_name(key: str) -> bool {
 }
 
 fn is_deferred_name(key: str) -> bool {
-    " 037 1026 1125 1140 1250 1251 1252 1253 1254 1255 1256 1257 1258 273 424 437 500 775 ".contains(key) ||
+    " 037 1026 1125 1140 1250 1251 1253 1254 1255 1256 1257 1258 273 424 437 500 775 ".contains(key) ||
     " 850 852 855 857 858 860 861 862 863 864 865 866 869 932 936 949 950 arabic asmo_708 ".contains(key) ||
     " big5 big5_hkscs big5_tw big5hkscs charmap chinese cp037 cp1006 cp1026 cp1051 cp1125 ".contains(key) ||
-    " cp1140 cp1250 cp1251 cp1252 cp1253 cp1254 cp1255 cp1256 cp1257 cp1258 cp1361 cp154 ".contains(key) ||
+    " cp1140 cp1250 cp1251 cp1253 cp1254 cp1255 cp1256 cp1257 cp1258 cp1361 cp154 ".contains(key) ||
     " cp273 cp424 cp437 cp500 cp720 cp737 cp775 cp850 cp852 cp855 cp856 cp857 cp858 cp860 ".contains(key) ||
     " cp861 cp862 cp863 cp864 cp865 cp866 cp866u cp869 cp874 cp875 cp932 cp936 cp949 cp950 ".contains(key) ||
     " cp_gr cp_is csbig5 csibm037 csibm1026 csibm273 csibm424 csibm500 csibm855 csibm857 ".contains(key) ||
@@ -132,7 +132,7 @@ fn is_deferred_name(key: str) -> bool {
     " tis_620_2529_1 u16 u32 u7 u_jis uhc ujis undefined unicode_1_1_utf_7 unicode_escape ".contains(key) ||
     " unicodebigunmarked unicodelittleunmarked utf16 utf32 utf7 utf_16 utf_16_be utf_16_le ".contains(key) ||
     " utf_16be utf_16le utf_32 utf_32_be utf_32_le utf_32be utf_32le utf_7 utf_8_sig ".contains(key) ||
-    " windows_1250 windows_1251 windows_1252 windows_1253 windows_1254 windows_1255 ".contains(key) ||
+    " windows_1250 windows_1251 windows_1253 windows_1254 windows_1255 ".contains(key) ||
     " windows_1256 windows_1257 windows_1258 x_mac_japanese x_mac_korean x_mac_simp_chinese ".contains(key) ||
     " x_mac_trad_chinese ".contains(key)
 }
@@ -158,8 +158,29 @@ fn encoding_of(cookie: str, bom: bool) -> SourceEncoding fails { SourceError } {
     if is_utf8_name(key) { return .Utf8 }
     if is_latin1_name(key) { return .Latin1 }
     if is_ascii_name(key) { return .Ascii }
+    if key == " cp1252 " || key == " 1252 " || key == " windows_1252 " { return .Windows1252 }
     if is_deferred_name(key) { fail .UnsupportedEncoding }
     fail .UnknownEncoding
+}
+
+// Windows-1252 differs from Latin-1 in the C1 range. Undefined
+// positions are errors even in comments when compiling a byte buffer.
+fn western_scalar(c: u8) -> u32 fails { SourceError } {
+    match c {
+        128 => 0x20ac, 130 => 0x201a, 131 => 0x0192, 132 => 0x201e,
+        133 => 0x2026, 134 => 0x2020, 135 => 0x2021, 136 => 0x02c6,
+        137 => 0x2030, 138 => 0x0160, 139 => 0x2039, 140 => 0x0152,
+        142 => 0x017d, 145 => 0x2018, 146 => 0x2019, 147 => 0x201c,
+        148 => 0x201d, 149 => 0x2022, 150 => 0x2013, 151 => 0x2014,
+        152 => 0x02dc, 153 => 0x2122, 154 => 0x0161, 155 => 0x203a,
+        156 => 0x0153, 158 => 0x017e, 159 => 0x0178,
+        129 | 141 | 143 | 144 | 157 => fail .UndefinedByte,
+        _ => c.to_u32()
+    }
+}
+
+fn single_byte(encoding: SourceEncoding) -> bool {
+    encoding is .Latin1 || encoding is .Windows1252
 }
 
 pub fn source_bytes(raw: [u8]) -> Source fails { SourceError } {
@@ -168,7 +189,9 @@ pub fn source_bytes(raw: [u8]) -> Source fails { SourceError } {
     let start: u64 = if bom { 3 } else { 0 }
     let encoding = encoding_of(declaration(raw, start), bom)?
     let decoded = ""
-    if encoding is .Latin1 {
+    if encoding is .Windows1252 {
+        for c in raw { decoded.push_char(std.text.Char(western_scalar(c)?)) }
+    } else if encoding is .Latin1 {
         for c in raw { decoded.push_char(std.text.Char(c.to_u32())) }
     } else {
         if encoding is .Ascii {
@@ -188,11 +211,11 @@ pub fn source_text(text: str) -> Source fails { SourceError } {
     index_source(std.bytes.of_str(text), text.clone(), .Text, 0)
 }
 
-fn advance(text: str, latin: bool, mut p: Position) {
+fn advance(text: str, single: bool, mut p: Position) {
     let width = std.text.decode_char(text, p.decoded).len
     let c = text.byte(p.decoded)
     p.decoded += width
-    p.original += if latin { 1 } else { width }
+    p.original += if single { 1 } else { width }
     p.normalized += width
     if c == 13 || c == 10 {
         if c == 13 && p.decoded < text.len() && text.byte(p.decoded) == 10 {
@@ -218,7 +241,7 @@ fn index_source(move original: Vec<u8>, move decoded: str, encoding: SourceEncod
         if p.column == 0 { lines.push(checkpoints.len()) }
         if p.column % 64 == 0 { checkpoints.push(p) }
         if p.decoded == decoded.len() { break }
-        advance(decoded, encoding is .Latin1, mut p)
+        advance(decoded, single_byte(encoding), mut p)
     }
     Source { original: move original, encoding: encoding, decoded: move decoded,
         normalized: move normalized, checkpoints: move checkpoints, lines: move lines }
@@ -246,7 +269,7 @@ fn Source.lookup(s: Source, target: u64, unit: Coordinate) -> Position fails { S
     }
     let p = s.checkpoints[lo]
     while offset(p, unit) < target && p.decoded < s.decoded.len() {
-        advance(s.decoded, s.encoding is .Latin1, mut p)
+        advance(s.decoded, single_byte(s.encoding), mut p)
     }
     if offset(p, unit) != target { fail .InvalidPosition }
     p
@@ -270,7 +293,7 @@ pub fn Source.at_column(s: Source, line: u64, column: u64) -> Position fails { S
     if i >= s.checkpoints.len() { fail .InvalidPosition }
     let p = s.checkpoints[i]
     while p.line == line && p.column < column && p.decoded < s.decoded.len() {
-        advance(s.decoded, s.encoding is .Latin1, mut p)
+        advance(s.decoded, single_byte(s.encoding), mut p)
     }
     if p.line != line || p.column != column { fail .InvalidPosition }
     p

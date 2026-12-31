@@ -8,11 +8,11 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native CLI `-c` | same inputs, stdout, stderr, exit | 115 / 115 | 0 | 0 | 0 | 0 |
 | Native file | two-print smoke program | 1 / 1 | 0 | 0 | 0 | 0 |
 | Native CLI [exploratory probes](findings/bootstrap.md) | including updated leading-zero refusal | 3 / 6 | 0 | 3 | 0 | 0 |
-| VM [source maps](findings/m1-02.md) | 28 maps, 13 rejection categories, 5 gaps | 41 / 46 | 0 | 5 | 0 | 0 |
-| Native [source maps](findings/m1-02.md) | same inputs via Blood tests | 41 / 46 | 0 | 5 | 0 | 0 |
+| VM [source maps](findings/m1-02.md) | 30 maps, 14 rejection cases, 4 gaps | 44 / 48 | 0 | 4 | 0 | 0 |
+| Native [source maps](findings/m1-02.md) | same inputs via Blood tests | 44 / 48 | 0 | 4 | 0 | 0 |
 | Native [AST model](findings/m1-07.md) | hand-built trees, target subtree and unary chains | 7 / 7 | 0 | 0 | 0 | 0 |
-| VM [tokenizer](findings/m1-03.md) | 698 records in 98 matched programs | 98 / 107 | 0 | 6 | 3 | 0 |
-| Native [tokenizer](findings/m1-03.md) | same inventory via Blood tests | 98 / 107 | 0 | 6 | 3 | 0 |
+| VM [tokenizer](findings/m1-03.md) | 716 records in 100 matched programs | 100 / 108 | 0 | 5 | 3 | 0 |
+| Native [tokenizer](findings/m1-03.md) | same inventory via Blood tests | 100 / 108 | 0 | 5 | 3 | 0 |
 | VM [layout](findings/m1-04.md) | 692 records in 35 programs and 12 rejection categories | 47 / 47 | 0 | 0 | 0 | 0 |
 | Native [layout](findings/m1-04.md) | same inventory via Blood tests | 47 / 47 | 0 | 0 | 0 | 0 |
 | VM [literal forms](findings/m1-05.md) | 93 valid, 24 compile rejections, 1 gap | 117 / 118 | 0 | 1 | 0 | 0 |
@@ -83,6 +83,16 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native and VM additional grammar witnesses | classifications and diagnostics per engine across two masks | 1014 / 1014 | 0 | 0 | 0 | 0 |
 | Native file additional grammar witnesses | negative source status and both streams | 169 / 169 | 0 | 0 | 0 | 0 |
 | Native command additional grammar witnesses | negative source status and both streams | 169 / 169 | 0 | 0 | 0 | 0 |
+| Native and VM [ordinary alternatives](findings/m1-12-ordinary.md) | whole trees per engine in four modes | 234 / 234 | 0 | 0 | 0 | 0 |
+| Native and VM ordinary alternative tokens | public token records per engine | 2429 / 2429 | 0 | 0 | 0 | 0 |
+| Native and VM ordinary alternatives | classifications and diagnostics per engine | 681 / 681 | 0 | 0 | 0 | 0 |
+| Native ordinary alternatives | file and command negatives per lane | 76 / 76 | 0 | 0 | 0 | 0 |
+| Native and VM Windows-1252 and controls | valid trees and token streams per engine | 145 / 145 | 0 | 0 | 0 | 0 |
+| Native Windows-1252 and controls | API calls with exact exception or absence | 321 / 331 | 0 | 10 | 0 | 0 |
+| VM Windows-1252 and controls | classifications and diagnostic wires against native | 331 / 331 | 0 | 0 | 0 | 0 |
+| Native Windows-1252 file diagnostics | file negatives including NUL | 18 / 23 | 5 | 0 | 0 | 0 |
+| Native Windows-1252 arithmetic and pass | complete file results | 24 / 24 | 0 | 0 | 0 | 0 |
+| Native Windows-1252 atomic refusal | complete file results | 84 / 84 | 0 | 0 | 0 | 0 |
 | Native [ordinary names](findings/m1-12-ordinary-names.md) and [lookup](findings/m1-12-name-locality.md) | valid trees and token streams | 72 / 72 | 0 | 0 | 0 | 0 |
 | Native ordinary names | AST-only and ordinary exceptions | 21 / 21 | 0 | 0 | 0 | 0 |
 | VM ordinary names | classification and diagnostics | 147 / 147 | 0 | 0 | 0 | 0 |
@@ -209,8 +219,8 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native [recovery](findings/m1-12-recovery.md) | AST-only refusals, four modes | 88 / 88 | 0 | 0 | 0 | 0 |
 | Native recovery | compile refusals, three modes | 68 / 68 | 0 | 0 | 0 | 0 |
 | VM recovery | classification, flags and diagnostic bytes against native | 184 / 184 | 0 | 0 | 0 | 0 |
-| Native authored qualification | AST-only trees on parsed inputs | 85 / 87 | 0 | 2 | 0 | 0 |
-| Native qualification tokens | public records for accepted inputs | 39 / 51 | 0 | 11 | 1 | 0 |
+| Native authored qualification | AST-only trees on parsed inputs | 86 / 87 | 0 | 1 | 0 | 0 |
+| Native qualification tokens | public records for accepted inputs | 40 / 51 | 0 | 10 | 1 | 0 |
 | Native qualification syntax | AST-only exceptions | 228 / 283 | 54 | 1 | 0 | 0 |
 | Native qualification compile | ordinary exceptions | 240 / 295 | 54 | 1 | 0 | 0 |
 | File qualification | selected authored diagnostics and eight runtime gaps | 205 / 259 | 46 | 8 | 0 | 0 |

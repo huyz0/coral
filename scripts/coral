@@ -175,8 +175,8 @@ def frontend_reference():
 def source_maps(native):
     args = [] if native else ["--vm"]
     report = json.loads(output(sys.executable, "-I", "tests/source.py", *args, timeout=300))
-    expected = dict(total=46, maps=28, rejections=13, matched=41,
-                    unsupported=5, different=0, skipped=0)
+    expected = dict(total=48, maps=30, rejections=14, matched=44,
+                    unsupported=4, different=0, skipped=0)
     engines = ("vm", "native") if native else ("vm",)
     if report != {engine: expected for engine in engines}:
         raise ValueError(f"unexpected source map inventory: {report}")
@@ -252,11 +252,29 @@ def further_qualification():
     return report
 
 
+def ordinary_qualification():
+    report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"ordinary.py",
+                               timeout=420))
+    if report != json.loads((QUALIFICATION/"ordinary.json").read_text()):
+        raise ValueError(f"review ordinary grammar evidence: {report}")
+    return report
+
+
+def western_qualification():
+    report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"western.py",
+                               timeout=300))
+    if report != dict(inputs=168, files=dict(valid=24, invalid=84),
+                      digest="b6f675562e17c02b9318b5a1aec48f848828947785e7ec7b459655d7b591b8ef",
+                      vm=dict(requests=331, trees=145, token_streams=145)):
+        raise ValueError(f"review Windows-1252 results: {report}")
+    return report
+
+
 def qualification(full):
     group, rows, vm, spans, fingerprint = (
         ("stdlib", 1372, 96, 0, "2b14acd237f062eeeb3913b35e7fbd9d3526620550434f5ba2c2368b520a5f2c")
         if full else
-        ("authored", 371, 802, 5, "f06eae1c36ffe50190ea5f2dce0738637476ef44ee8e7268969066b649a8f2fd"))
+        ("authored", 371, 802, 5, "f2ace460598341b7aa89e19deb7f81bb0910ced0de62b5ea26da9b7951418a27"))
     args = ["--stdlib"] if full else []
     report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"run.py",
                                *args, timeout=600))
@@ -393,7 +411,7 @@ def token_inventory(native, mutate=False):
         args.append("--mutate")
     report = json.loads(output(sys.executable, "-I", "tests/tokens.py", *args, timeout=420))
     expected = ({"caught": "shift records[2].exact_type"} if mutate else
-                dict(total=107, matched=98, records=698, unsupported=6,
+                dict(total=108, matched=100, records=716, unsupported=5,
                      skipped=3, different=0, untested=0))
     if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
         raise ValueError(f"incomplete tokenizer verification: {report}")
@@ -436,6 +454,8 @@ def steps(command):
         yield "qualification-authored", lambda: qualification(False)
         yield "qualification-arms", arm_qualification
         yield "qualification-further", further_qualification
+        yield "qualification-ordinary", ordinary_qualification
+        yield "qualification-western", western_qualification
     if command == "qualify":
         yield "qualification-stdlib", lambda: qualification(True)
         yield "stack-limits", stack_limits

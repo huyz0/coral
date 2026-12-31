@@ -28,7 +28,7 @@ fn file_header(mut raw: Vec<u8>) -> Option<u8> {
                 // The stream codec starts after its declaration. Exclude
                 // non-ASCII trivia already consumed by the file reader
                 // from that codec, retaining byte lengths and separators.
-                if encoding is .Ascii || (encoding is .Utf8 && key != "utf_8" && !key.starts_with("utf_8_")) {
+                if encoding is .Ascii || encoding is .Windows1252 || (encoding is .Utf8 && key != "utf_8" && !key.starts_with("utf_8_")) {
                     for j in 0..i {
                         if raw[j] >= 128 { raw[j] = 63 }
                     }
@@ -466,15 +466,20 @@ fn decode_issue_mode(raw: [u8], error: SourceError, file: str, cli: bool, mode: 
             }
             .Some(decode_failure(file, "encoding problem: $cookie with BOM"))
         }
-        .InvalidAscii => {
+        .InvalidAscii | .UndefinedByte => {
             if cli { return .Some(decode_failure(file, "encoding problem: $cookie")) }
-            // Whole-buffer codecs see universal newlines. No other octets
-            // before the first invalid ASCII byte require translation.
+            // Whole-buffer codecs see universal newlines before decoding.
             let position: u64 = 0
             for i in 0..raw.len() {
                 if raw[i] > 127 {
                     let byte = std.text.fmt_hex_u64(raw[i].to_u64(), 2)
-                    return .Some(decode_failure(file, "'ascii' codec can't decode byte 0x$byte in position $position: ordinal not in range(128)"))
+                    if error is .UndefinedByte {
+                        if (try western_scalar(raw[i])) is .Err(_) {
+                            return .Some(decode_failure(file, "'charmap' codec can't decode byte 0x$byte in position $position: character maps to <undefined>"))
+                        }
+                    } else {
+                        return .Some(decode_failure(file, "'ascii' codec can't decode byte 0x$byte in position $position: ordinal not in range(128)"))
+                    }
                 }
                 if raw[i] != 10 || i == 0 || raw[i-1] != 13 { position += 1 }
             }
@@ -523,7 +528,7 @@ fn input_issue(raw: [u8], file: str, mode: InputMode, compile: bool) -> Option<D
     }
     let .Ok(source) = decoded else { return .None }
     let issue = grammar_issue(source, file, mode, compile)
-    if source.encoding is .Latin1 && issue is .Some(d) && d.recalled_end is .Some(end) {
+    if single_byte(source.encoding) && issue is .Some(d) && d.recalled_end is .Some(end) {
         return .Some(recalled_bytes(source, d, end) ?? return issue)
     }
     issue

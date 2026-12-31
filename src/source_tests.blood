@@ -67,7 +67,8 @@ test "source malformed input classification" {
     let bad: Vec<u8> = [240, 159, 140]
     assert (try source_bytes(bad)) is .Err(.InvalidUtf8)
     assert (try source_text("a\0b")) is .Err(.NullByte)
-    assert (try source_bytes(std.bytes.of_str("# coding: cp1252"))) is .Err(.UnsupportedEncoding)
+    assert source_bytes(std.bytes.of_str("# coding: cp1252"))?.encoding is .Windows1252
+    assert (try source_bytes(std.bytes.of_str("# coding: cp1251"))) is .Err(.UnsupportedEncoding)
     assert (try source_bytes(std.bytes.of_str("# coding: bogus"))) is .Err(.UnknownEncoding)
     assert (try source_bytes(std.bytes.of_str("﻿# coding: ascii"))) is .Err(.BomConflict)
     assert (try source_bytes(std.bytes.of_str("# coding: ascii\né"))) is .Err(.InvalidAscii)

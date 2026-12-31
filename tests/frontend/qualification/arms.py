@@ -113,7 +113,7 @@ def native(stage, exe):
     return observations, checks, trees
 
 
-def tree_test(group, n):
+def tree_test(group, n, mode="Exec"):
     data = bytearray()
     ends = []
     for raw, wire in group:
@@ -129,7 +129,7 @@ test "full tree {n}" {{
     for i in 0..{len(group)} {{
         let mid = ends[2*i]
         let end = ends[2*i+1]
-        let item = frontend(compilation_source(data[start..mid])?, .Exec, 12, 1024)?
+        let item = frontend(compilation_source(data[start..mid])?, .{mode}, 12, 1024)?
         let wire = std.json.encode(item)
         assert std.bytes.of_str(wire) == data[mid..end]
         start = end
