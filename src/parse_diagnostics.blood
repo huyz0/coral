@@ -63,6 +63,20 @@ fn syntax_token(p: Parser, s: Source, file: str, msg: str, mode: InputMode)
 // A binary operator needs a right operand, but a leading star may
 // belong to an unpack or parameter production with its own diagnostic.
 fn missing_item(mut p: Parser, at: u64) -> bool {
+    // Only assignment_expression consumes COLONEQUAL. After the cut
+    // a closing delimiter cannot start its required right operand.
+    // Require the consumed token itself, skipping only public trivia.
+    if p.at("RPAR") || p.at("RSQB") || p.at("RBRACE") {
+        if p.in_replacement { return false }
+        let i = at
+        while i > 0 {
+            i -= 1
+            let token = p.stream.tokens[i]
+            if token.kind == "COMMENT" || token.kind == "NL" { continue }
+            return token.exact == "COLONEQUAL" && token.end == p.end
+        }
+        return false
+    }
     if !(p.at("LPAR") || p.at("COMMA")) { return false }
     // A replacement field can require a dedicated f-string diagnostic.
     let fields: u64 = 0

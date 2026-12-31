@@ -26,13 +26,13 @@ def inventory():
     table = arms.index()
     reserved, prior, seen = further.previous(table)
     raw = (HERE/"further.json").read_bytes()
-    require(digest(raw) == "0361f8555a3a7d5f801cdc2c65c4c2df4c14a6cbdd35ef9c0918c4b7fbeec9ee",
+    require(digest(raw) == "138a62da7aaa0624bad07976752306f8bbfc565802867daaf03b686b4cee6b16",
             "reconcile prior grammar evidence")
     for key, _, _, _, *texts in more_cases.cases():
         reserved.add(key)
         prior.add(key)
         seen.update(t.encode() for t in texts)
-    require(len(prior) == 284, "overlapping prior evidence")
+    require(len(prior) == 285, "overlapping prior evidence")
     return table, reserved, prior, seen
 
 

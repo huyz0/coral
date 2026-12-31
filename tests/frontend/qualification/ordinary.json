@@ -4,7 +4,7 @@
   "by_kind": {
     "diagnostic": 126,
     "inline-error": 3,
-    "ordinary": 8,
+    "ordinary": 7,
     "retry-reference": 49
   },
   "cli": 76,
@@ -17,7 +17,6 @@
     "single": 6
   },
   "ordinary_left": [
-    "assignment_expression/1",
     "expression_without_invalid/1",
     "expression_without_invalid/2",
     "expression_without_invalid/3",
@@ -26,14 +25,14 @@
     "statement_newline/3",
     "statement_newline/4"
   ],
-  "previous": 284,
+  "previous": 285,
   "tokens": 2429,
   "total": 587,
-  "untraced": 186,
+  "untraced": 185,
   "vm": {
     "requests": 681,
     "token_streams": 234,
     "trees": 234
   },
-  "witnessed": 401
+  "witnessed": 402
 }

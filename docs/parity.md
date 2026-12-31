@@ -75,9 +75,9 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native [eval AST](findings/m1-09.md) | expressions through strings, 176 invalid skipped | 1290 / 1466 | 0 | 0 | 176 | 0 |
 | VM [eval classification](findings/m1-09.md) | parse acceptance and context checks, 176 generic refusals excluded | 1290 / 1466 | 0 | 0 | 176 | 0 |
 | Native and VM [grammar witnesses](findings/m1-12-arms.md) | complete exec trees per engine including compile-only errors | 158 / 158 | 0 | 0 | 0 | 0 |
-| Native and VM grammar witnesses | classifications and diagnostics per engine across two masks | 466 / 468 | 2 | 0 | 0 | 0 |
-| Native file grammar witnesses | negative source status and both streams | 77 / 78 | 1 | 0 | 0 | 0 |
-| Native command grammar witnesses | negative source status and both streams | 77 / 78 | 1 | 0 | 0 | 0 |
+| Native and VM grammar witnesses | classifications and diagnostics per engine across two masks | 468 / 468 | 0 | 0 | 0 | 0 |
+| Native file grammar witnesses | negative source status and both streams | 78 / 78 | 0 | 0 | 0 | 0 |
+| Native command grammar witnesses | negative source status and both streams | 78 / 78 | 0 | 0 | 0 | 0 |
 | Native and VM [additional grammar witnesses](findings/m1-12-further.md) | complete exec trees per engine including compile-only errors | 348 / 348 | 0 | 0 | 0 | 0 |
 | Native and VM additional grammar token streams | public token records per engine on 348 parsed sources | 3953 / 3953 | 0 | 0 | 0 | 0 |
 | Native and VM additional grammar witnesses | classifications and diagnostics per engine across two masks | 1014 / 1014 | 0 | 0 | 0 | 0 |
@@ -87,6 +87,10 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native and VM ordinary alternative tokens | public token records per engine | 2429 / 2429 | 0 | 0 | 0 | 0 |
 | Native and VM ordinary alternatives | classifications and diagnostics per engine | 681 / 681 | 0 | 0 | 0 | 0 |
 | Native ordinary alternatives | file and command negatives per lane | 76 / 76 | 0 | 0 | 0 | 0 |
+| Native and VM [recovery operands](findings/m1-12-retry-arms.md) | repaired trees per engine | 24 / 24 | 0 | 0 | 0 | 0 |
+| Native and VM recovery tokens | public streams including missing commas | 48 / 48 | 0 | 0 | 0 | 0 |
+| Native and VM recovery requests | classifications and diagnostics per engine | 84 / 84 | 0 | 0 | 0 | 0 |
+| Native recovery operands | negative files and commands per lane | 6 / 6 | 0 | 0 | 0 | 0 |
 | Native and VM [Shift-JIS and Big5](findings/m1-12-multibyte.md) | pair lookup slots per engine, including holes | 65536 / 65536 | 0 | 0 | 0 | 0 |
 | Native and VM multibyte strict sources | single bytes and six coordinate maps per engine | 518 / 518 | 0 | 0 | 0 | 0 |
 | Native and VM multibyte frontend | valid trees and token streams per engine | 64 / 64 | 0 | 0 | 0 | 0 |

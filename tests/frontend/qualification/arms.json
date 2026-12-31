@@ -1,21 +1,14 @@
 {
-  "added": 77,
+  "added": 78,
   "attempted": 78,
   "by_kind": {
     "diagnostic": 126,
     "inline-error": 3,
-    "ordinary": 294,
+    "ordinary": 293,
     "retry-reference": 49
   },
-  "deferred": {
-    "assignment_expression/1": [
-      "assignment_expression/1-negative-syntax",
-      "assignment_expression/1-negative-diagnostic",
-      "assignment_expression/1-negative-file",
-      "assignment_expression/1-negative-command"
-    ]
-  },
-  "fingerprint": "148a3268fb29e52ef7eb7b6d3b3254e059eb7236209490293b11fb10f7c284de",
+  "deferred": {},
+  "fingerprint": "d7171a817f41bbf566a848be635fd5cb48ee3ff7560524302bd63b86f27cf8bb",
   "prior": 38,
   "schema": {
     "needs_example": 0,
@@ -30,10 +23,10 @@
     "unsupported": 0
   },
   "total": 587,
-  "untraced": 472,
+  "untraced": 471,
   "vm": {
     "requests": 468,
     "trees": 158
   },
-  "witnessed": 115
+  "witnessed": 116
 }

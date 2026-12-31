@@ -18,9 +18,9 @@ from probe import ENV, ROOT, digest, inventory, oracle, require, tokens
 
 def previous(table):
     # The predecessor's full independent gate still runs first. Never
-    # merge the earlier deferred row into either the new or credited set.
+    # merge a deferred row into either the new or credited set.
     raw = (HERE / "arms.json").read_bytes()
-    require(digest(raw) == "91fdebbebdfb82d00d1f5f2a146f6f9e3b7fb583a1bdffd20b513f531d47253c",
+    require(digest(raw) == "352f7266d75f00326832438221c585d7a495022e44e706eccf23e93166999f16",
             "reconcile earlier evidence before extending it")
     earlier = json.loads(raw)
     initial = {k for k, (_, _, name) in table.items() if name != "-"}

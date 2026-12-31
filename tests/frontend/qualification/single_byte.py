@@ -172,7 +172,7 @@ def comments(stage, exe):
     for key, _, _, _, *forms in ordinary_cases.cases():
         prior.add(key)
         seen.update(s.encode() for s in forms[:3])
-    require(len(prior) == 401, "recheck predecessor evidence")
+    require(len(prior) == 402, "recheck predecessor evidence")
     for key, line, raw, number in (("func_type_comment/1", 1120, COMMENTS[0], 2),
                                     ("func_type_comment/3", 1122, COMMENTS[1], 1)):
         require(key not in prior | reserved and raw not in seen and

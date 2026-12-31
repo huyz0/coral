@@ -236,3 +236,15 @@ test "pending handler and suite errors retain the origin of a dedent" {
         assert pending.requires_eof && !complete.requires_eof
     }
 }
+
+test "closing delimiter locates the missing operand of a named expression" {
+    for text in ["(値 := )", "[値 := ]", "{値 := }"] {
+        let .Some(d) = input_issue(std.bytes.of_str(text), "api", .Exec, true) else { assert false; return }
+        assert d.stage == "parse" && d.category == "SyntaxError" && d.msg == "invalid syntax"
+        assert d.lineno == 1 && d.offset == 7 && d.end_offset is .Some(8)
+    }
+    let raw = std.bytes.of_str("f(value := # next line\r\n )")
+    let .Some(d) = input_issue(raw, "api", .Single, false) else { assert false; return }
+    assert d.lineno == 2 && d.offset == 2 && d.end_offset is .Some(3)
+    assert input_issue(std.bytes.of_str("f(value := 3)"), "api", .Single, true).is_none()
+}
