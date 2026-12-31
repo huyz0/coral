@@ -87,6 +87,13 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native and VM ordinary alternative tokens | public token records per engine | 2429 / 2429 | 0 | 0 | 0 | 0 |
 | Native and VM ordinary alternatives | classifications and diagnostics per engine | 681 / 681 | 0 | 0 | 0 | 0 |
 | Native ordinary alternatives | file and command negatives per lane | 76 / 76 | 0 | 0 | 0 | 0 |
+| Native and VM [single-byte sources](findings/m1-12-single-byte.md) | 512 strict source records and four coordinate maps per engine | 516 / 516 | 0 | 0 | 0 | 0 |
+| Native and VM single-byte frontend | complete valid trees and token streams per engine | 294 / 294 | 0 | 0 | 0 | 0 |
+| Native and VM single-byte API | classifications and diagnostic wires per engine | 619 / 619 | 0 | 0 | 0 | 0 |
+| Native single-byte files | status and both streams, 42 positive and 84 negative | 126 / 126 | 0 | 0 | 0 | 0 |
+| Native single-byte cookie commands | decoded text, status and both streams | 14 / 14 | 0 | 0 | 0 | 0 |
+| Native and VM function type comments | 14 trees and six rejection classifications per engine | 20 / 20 | 0 | 0 | 0 | 0 |
+| Native and VM function type-comment tokens | complete streams per engine | 5 / 5 | 0 | 0 | 0 | 0 |
 | Native and VM Windows-1252 and controls | valid trees and token streams per engine | 145 / 145 | 0 | 0 | 0 | 0 |
 | Native Windows-1252 and controls | API calls with exact exception or absence | 321 / 331 | 0 | 10 | 0 | 0 |
 | VM Windows-1252 and controls | classifications and diagnostic wires against native | 331 / 331 | 0 | 0 | 0 | 0 |
