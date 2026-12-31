@@ -123,7 +123,7 @@ fn retry_allowed(scanner: Scanner, text: str, error: ScanError) -> bool {
 }
 
 fn module_issue(source: Source, file: str) -> Option<Diagnostic> {
-    let issue = grammar_issue(source, file, .Exec, true)
+    let issue = grammar_window(source, file, .Exec, .Command, false)
     if issue is .Some(d) && d.contextual() && file != "<string>" {
         let pos = source.at_utf8_column(d.lineno, 0) ?? return issue
         let rendered = d.clone()
@@ -189,7 +189,7 @@ fn completed_window(source: Source, move tokens: Vec<Token>, file: str, mode: In
     if !tokens.is_empty() {
         let at = tokens[tokens.len()-1].end
         emit(mut tokens, "ENDMARKER", at, at)
-        let earlier = parse_issue(source, move tokens, file, mode, prior.clone(), false, false, clause) ?? .None
+        let earlier = parse_issue(source, move tokens, file, mode, prior.clone(), .Objects, false, clause) ?? .None
         if earlier.is_some() { return earlier }
     }
     if field is .Some(f) {
@@ -200,7 +200,7 @@ fn completed_window(source: Source, move tokens: Vec<Token>, file: str, mode: In
 }
 
 fn grammar_issue(source: Source, file: str, mode: InputMode, compile: bool) -> Option<Diagnostic> {
-    grammar_window(source, file, mode, compile, false)
+    grammar_window(source, file, mode, if compile { .Compiler } else { .Objects }, false)
 }
 
 // Eval and function-type roots require an expression, not a named
@@ -369,7 +369,7 @@ fn spec_close(s: Source, tokens: Vec<Token>, scanner: Scanner, file: str, mode: 
     .None
 }
 
-priv fn grammar_window(source: Source, file: str, mode: InputMode, compile: bool, streaming: bool) -> Option<Diagnostic> {
+priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.ast.Traversal, streaming: bool) -> Option<Diagnostic> {
     let scanner = Scanner { layout: new_layout() }
     let tokens: Vec<Token> = []
     let field: Option<PendingField> = .None
@@ -408,10 +408,10 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, compile: bool
     if streaming && field.is_none() && issue is .Some(d) && d.requires_eof {
         let end = source.normalized.len()
         emit(mut tokens, "ENDMARKER", end, end)
-        return parse_issue(source, move tokens, file, mode, move prior, false, false, false) ?? .None
+        return parse_issue(source, move tokens, file, mode, move prior, .Objects, false, false) ?? .None
     }
     if result is .Ok(_) && field.is_none() {
-        return parse_issue(source, move tokens, file, mode, move prior, compile, !streaming, false) ?? .None
+        return parse_issue(source, move tokens, file, mode, move prior, walk, !streaming, false) ?? .None
     }
     if !streaming && (mode == .Exec || mode == .Single) && prior.is_none() &&
         field.is_none() && issue is .Some(d) && d.msg == "'(' was never closed" {

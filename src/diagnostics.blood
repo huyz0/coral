@@ -19,6 +19,13 @@ struct Diagnostic {
 
 fn Diagnostic.contextual(d: Diagnostic) -> bool { d.stage == "scope" || d.stage == "compile" }
 
+// These exceptions have one argument and no SyntaxError location.
+fn recursion_issue(objects: bool) -> Diagnostic {
+    let phase = if objects { "ast construction" } else { "compilation" }
+    Diagnostic { stage: "resource", category: "RecursionError", filename: "",
+        lineno: 0, offset: 0, msg: "maximum recursion depth exceeded during $phase" }
+}
+
 fn Diagnostic.render(d: Diagnostic) -> str {
     let out = ""
     if d.category == "UnicodeDecodeError" && d.codec.is_none() {
@@ -216,6 +223,12 @@ fn Diagnostic.diagnostic_json(d: Diagnostic) -> str {
     out.push(std.json.encode(d.category))
     out.push(",\"msg\":")
     out.push(std.json.encode(d.msg))
+    if d.category == "RecursionError" {
+        out.push(",\"status\":\"rejected\",\"args\":[")
+        out.push(std.json.encode(d.msg))
+        out.push("]}")
+        return out
+    }
     if d.codec is .Some(c) {
         // The five UnicodeDecodeError arguments have no source tuple.
         // Represent the byte object losslessly as tagged hex.

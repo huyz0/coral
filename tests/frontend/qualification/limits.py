@@ -1,4 +1,4 @@
-"""Linux stack and output boundaries. Isolate both compilers, never run the depth inputs."""
+"""Linux stack and output boundaries. Isolate both compilers, execute only fixed print arithmetic."""
 import json
 from pathlib import Path
 import resource
@@ -45,7 +45,13 @@ def run(command, stack):
         return ("timeout", b"", b"")
 
 
-def classify(result, native):
+def recursion(mask):
+    phase = "ast construction" if int(mask) & 1024 else "compilation"
+    msg = "maximum recursion depth exceeded during " + phase
+    return dict(stage="resource", status="rejected", category="RecursionError", msg=msg, args=[msg])
+
+
+def classify(result, native, mask=None):
     status, out, err = result
     if result == FAILURE and native:
         return "refused"
@@ -53,7 +59,10 @@ def classify(result, native):
         return f"exit-{status}" if status else "stderr"
     if not native:
         return out.decode().strip()
-    return "accepted" if json.loads(out)["valid"] else "context"
+    wire = json.loads(out)
+    if mask is not None and wire == recursion(mask):
+        return "RecursionError"
+    return "accepted" if wire["valid"] else "context"
 
 
 def check(exe, path):
@@ -63,7 +72,7 @@ def check(exe, path):
             path.write_bytes(raw)
             for flags in ("1024", "0"):
                 ref = classify(run([sys.executable, "-ISB", "-c", REFERENCE, path, flags], stack), False)
-                obs = classify(run([exe, path, "frontend", "exec", "12", flags], stack), True)
+                obs = classify(run([exe, path, "frontend", "exec", "12", flags], stack), True, flags)
                 rows.append([stack, shape, n, int(flags), ref, obs])
         for n in (1, 256, 2048, 20000):
             path.write_bytes(b"print((2+3)*4)\n"*n)
@@ -77,6 +86,9 @@ if __name__ == "__main__":
     oracle.reference()
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as tmp:
         folder = Path(tmp)
-        result = check(build_adapter(folder), folder/"limits.py")
+        adapter = build_adapter(folder)
+        result = check(adapter, folder/"limits.py")
+        from chains import boundaries
+        boundaries(adapter, folder/"flat.py", run, recursion)
         print(json.dumps(result, indent=2))
         require(result == json.loads(Path(__file__).with_suffix(".json").read_text()), "limit drift")

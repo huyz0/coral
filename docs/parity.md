@@ -225,7 +225,7 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native qualification compile | ordinary exceptions | 240 / 295 | 54 | 1 | 0 | 0 |
 | File qualification | selected authored diagnostics and eight runtime gaps | 205 / 259 | 46 | 8 | 0 | 0 |
 | Command qualification | eligible authored diagnostics | 83 / 120 | 37 | 0 | 0 | 0 |
-| Native qualification depth | acceptance only, two stack sizes and two flags | 80 / 84 | 4 | 0 | 0 | 0 |
+| Native qualification depth | acceptance only, two stack sizes and two flags | 84 / 84 | 0 | 0 | 0 | 0 |
 | Native and VM [nested AST](findings/m1-12-nesting.md) | whole trees per engine, valid 257-step refusal and five malformed controls | 27 / 33 | 0 | 1 | 5 | 0 |
 | Native and VM nested dictionary keys | valid full trees per engine, ten malformed cases separate | 30 / 40 | 0 | 0 | 10 | 0 |
 | Native nested keyword diagnostics | two masks per budget | 16 / 20 | 0 | 4 | 0 | 0 |
@@ -233,7 +233,7 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | General syntax and diagnostics | partial, bounded expressions and statements | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |
-| Native [flat addition chains](findings/m1-profile-9d7c1fb.md) | three lengths in command and file modes | 4 / 6 | 2 | 0 | 0 | 0 |
+| Native [flat addition chains](findings/m1-12-flat.md) | three lengths in command and file modes | 6 / 6 | 0 | 0 | 0 | 0 |
 
 The [qualification rows](findings/m1-12.md) count distinct inputs to each
 interface. Use bytes for public tokens, mode and bytes within each fixed
@@ -269,3 +269,11 @@ callback order, types and errors. Count unsupported paths explicitly.
 - Count each ID once per inventory. **Matched** agrees on every promised observation, including expected rejection. **Different** includes wrong acceptance, unexpected refusal, crashes, timeouts or output drift. **Unsupported** marks known missing valid behavior. **Skipped** requires a named reason for a planned omission. **Untested** has no usable result. Broken oracles invalidate runs. Never reclassify regressions to improve a score.
 - Total = matched + different + unsupported + skipped + untested. Report executions separately. Unknown is never zero. A 100% claim needs independently reviewed inventory completeness and every item matched across the stated matrix. No finite suite alone proves equivalence for all programs.
 - In the same change as behavior, update the ledger with implementation, fixtures, [findings](templates.md) and [performance evidence](plans/performance.md). Split into linked area tables as needed. Record counterexamples even if a benchmark improves.
+
+## Flat-chain runtime follow-up
+
+[Caller-specific classifications](findings/m1-12-flat.md#caller-context-and-independent-review-of-cd404c9)
+per stack budget reached 252/252 fresh, 168/252 repeated (84 gains and
+84 losses), and 168/252 via C callbacks. Track the separate warmed
+losses of 83 accepts and one syntax classification per budget until
+runtime caller and thread recursion state are available.

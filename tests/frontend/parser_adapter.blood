@@ -49,7 +49,12 @@ pub fn frontend_json(move source: Source, mode: str, version: str, mask: str) ->
     }
     let minor = std.num.parse_u64(version) catch { _ => fail .Unsupported }
     let flags = std.num.parse_u64(mask) catch { _ => fail .Unsupported }
-    std.json.encode(frontend(move source, entry, minor, flags)?)
+    let result = try frontend(move source, entry, minor, flags)
+    if result is .Err(.ObjectDepth) { return recursion_issue(true).diagnostic_json() }
+    if result is .Err(.CompilerDepth) { return recursion_issue(false).diagnostic_json() }
+    if result is .Err(reason) { fail reason }
+    let .Ok(sample) = result else { fail .Unsupported }
+    std.json.encode(sample)
 }
 
 // Materialize records only for the parse-only qualification harness.

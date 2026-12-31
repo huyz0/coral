@@ -180,7 +180,7 @@ fn literal_indent(s: Source, tokens: Vec<Token>, repairs: Vec<Repair>, at: u64,
         let prefix = tokens.clone()
         prefix.truncate(i+1)
         emit(mut prefix, "ENDMARKER", t.end, t.end)
-        let confirmed = parse_issue(s, move prefix, file, mode, .Some(move d), false, false, false)?
+        let confirmed = parse_issue(s, move prefix, file, mode, .Some(move d), .Objects, false, false)?
         if confirmed is .Some(issue) && issue.category == "IndentationError" { return confirmed }
         return .None
     }
@@ -242,7 +242,7 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: In
         // before the stream has delivered its final bytes.
         let before = source_text(normalized[0..i]) ?? return .None
         let reason = unicode_reason(lead, width, 0, true)
-        if grammar_window(before, file, .Exec, false, true) is .Some(previous) && !previous.requires_eof {
+        if grammar_window(before, file, .Exec, .Objects, true) is .Some(previous) && !previous.requires_eof {
             if previous.stage == "scan" || previous.msg == "unexpected indent" { return .Some(previous.clone()) }
             let failure = decode_failure(file, reason)
             failure.category = "UnicodeDecodeError"

@@ -331,7 +331,7 @@
       10000,
       1024,
       "RecursionError",
-      "accepted"
+      "RecursionError"
     ],
     [
       4,
@@ -339,7 +339,7 @@
       10000,
       0,
       "RecursionError",
-      "accepted"
+      "RecursionError"
     ],
     [
       8,
@@ -667,7 +667,7 @@
       10000,
       1024,
       "RecursionError",
-      "accepted"
+      "RecursionError"
     ],
     [
       8,
@@ -675,7 +675,7 @@
       10000,
       0,
       "RecursionError",
-      "accepted"
+      "RecursionError"
     ]
   ],
   "prints": [

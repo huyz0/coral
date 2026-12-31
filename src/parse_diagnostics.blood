@@ -552,7 +552,7 @@ fn unfinished_key(p: Parser, first: u64, file: str, mode: InputMode)
 }
 
 fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode,
-    move prior: Option<Diagnostic>, compile: bool, complete: bool, pending_clause: bool) -> Option<Diagnostic> fails { SourceError } {
+    move prior: Option<Diagnostic>, walk: coral.ast.Traversal, complete: bool, pending_clause: bool) -> Option<Diagnostic> fails { SourceError } {
     let stream = TokenStream { source: source_text(source.normalized)?, tokens: move tokens }
     let cursor = stream.cursor()
     // A partial decoder or scanner window is only checking for an
@@ -561,8 +561,12 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         scanner: Scanner { layout: new_layout() },
         arena: coral.ast.new_arena() }
     let parsed = try grammar_root(mut p, mode, [])
-    if parsed is .Ok(root) && compile {
-        return context_issue(p.arena, root, p.flags.annotations, file)
+    if parsed is .Ok(root) {
+        if complete && p.arena.chain_limit(walk, root) {
+            return .Some(recursion_issue(walk == .Objects))
+        }
+        if walk != .Objects { return context_issue(p.arena, root, p.flags.annotations, file) }
+        return .None
     }
     if !(parsed is .Err(.Unsupported)) { return .None }
     let i = p.cursor.index

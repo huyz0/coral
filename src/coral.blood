@@ -1,7 +1,7 @@
 namespace coral
 
 @derive(Copy)
-pub enum EvalError { Unsupported, Limit }
+pub enum EvalError { Unsupported, Limit, ObjectDepth, CompilerDepth }
 
 fn bounded(n: i64) -> i64 fails { EvalError } {
     if n > 1000000000 || n < -1000000000 { fail .Limit }
@@ -161,6 +161,11 @@ pub fn main() -> u8 fails { std.sys.IoError, EvalError } {
             return 1
         }
         let .Ok(module) = parsed else { fail EvalError.Unsupported }
+        if module.arena.chain_limit(.Command, module.root) {
+            let d = recursion_issue(false)
+            std.sys.Stdio.write_err_bytes(std.bytes.of_str(d.render()))?
+            return 1
+        }
         let output = evaluate(module)?
         std.sys.Stdio.write_out(std.bytes.of_str(output))?
         return 0

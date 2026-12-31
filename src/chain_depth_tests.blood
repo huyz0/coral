@@ -1,0 +1,10 @@
+namespace coral
+
+test "AST depth" {
+    let terms = std.text.repeat("+x", 10000)
+    assert (try frontend(source_text("x$terms")?, .Exec, 12, 1024)) is .Err(.ObjectDepth)
+}
+test "ordinary depth" {
+    let terms = std.text.repeat("+x", 10000)
+    assert (try frontend(source_text("x$terms")?, .Exec, 12, 0)) is .Err(.CompilerDepth)
+}

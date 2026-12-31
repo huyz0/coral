@@ -26,6 +26,11 @@ fn frontend(move source: Source, mode: InputMode, minor: u64, mask: u64)
         flags: FutureFlags { barry: mask & 4194304 != 0, annotations: mask & 16777216 != 0 }
     }
     let tree = parse_options(move source, mode, options)?
+    let walk: coral.ast.Traversal = if ast_only { .Objects } else { .Compiler }
+    if tree.arena.chain_limit(walk, tree.root) {
+        if ast_only { fail .ObjectDepth }
+        fail .CompilerDepth
+    }
     if ast_only { return FrontendSample { tree: move tree, valid: true, code_flags: 0 } }
     let result = tree.context_result(mask & 8192 != 0)
     let code_flags = mask & futures

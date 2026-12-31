@@ -1,0 +1,83 @@
+namespace coral.ast
+
+// CPython 3.12.16 spends C recursion entries when converting the internal
+// tree to Python objects and when compiling. These are distinct from both
+// the parser's own stack and Python's sys.getrecursionlimit(). Count edges
+// in the expression tree, never tokens or widths of argument lists.
+@derive(Copy, Eq)
+pub enum Traversal { Objects, Compiler, Command }
+
+priv fn deeper(a: u64, b: u64) -> u64 { if a > b { a } else { b } }
+
+pub fn Arena.chain_limit(a: Arena, walk: Traversal, root: Root) -> bool {
+    // Fresh top-level compile(bytes, ...) and the direct file/-c entry
+    // have different outer frames. Expression and FunctionType omit a stmt.
+    let outer: u64 = match walk { .Objects => 5, .Compiler => 4, .Command => 1 }
+    let expression_root = root is .Expression(_) || root is .FunctionType { .. }
+    let edges = 10000 - outer + (if expression_root { 1 } else { 0 })
+    if a.expressions.len() <= edges { return false }
+    // The chain builder appends operands before operators. Keep a scalar
+    // height per ID so that no native frame depends on chain length.
+    let h: Vec<u64> = []
+    h.reserve(a.expressions.len())
+    for e in a.expressions {
+        let depth: u64 = 0
+        match e.node {
+            .BinOp { left, right, .. } => depth = 1 + deeper(h[left.index], h[right.index]),
+            .UnaryOp { operand, .. } => depth = 1 + h[operand.index],
+            .Call { func, args, keywords } => {
+                depth = 1 + h[func.index]
+                for arg in args { depth = deeper(depth, 1 + h[arg.index]) }
+                let extra: u64 = if walk == .Objects { 2 } else { 1 }
+                for kw in keywords { depth = deeper(depth, extra + h[kw.value.index]) }
+            }
+            .Attribute { value, .. } | .Starred { value, .. } | .Await { value } =>
+                depth = 1 + h[value.index],
+            .Subscript { value, slice, .. } => depth = 1 + deeper(h[value.index], h[slice.index]),
+            .Tuple { elts, .. } | .List { elts, .. } | .Set { elts } => {
+                for id in elts { depth = deeper(depth, 1 + h[id.index]) }
+            }
+            .Dict { keys, values } => {
+                for key in keys { if key is .Some(id) { depth = deeper(depth, 1 + h[id.index]) } }
+                for id in values { depth = deeper(depth, 1 + h[id.index]) }
+            }
+            .Compare { left, comparators, .. } => {
+                depth = 1 + h[left.index]
+                for id in comparators { depth = deeper(depth, 1 + h[id.index]) }
+            }
+            .BoolOp { values, .. } => {
+                for id in values { depth = deeper(depth, 1 + h[id.index]) }
+            }
+            .IfExp { r#test: condition, body, orelse } =>
+                depth = 1 + deeper(h[condition.index], deeper(h[body.index], h[orelse.index])),
+            _ => {}
+        }
+        if depth >= edges {
+            // Feature validation precedes compilation, while returning
+            // an AST does not require a legal future-feature prefix.
+            if walk != .Objects && a.invalid_directive(root) { return false }
+            return true
+        }
+        h.push(depth)
+    }
+    false
+}
+
+priv fn Arena.invalid_directive(a: Arena, root: Root) -> bool {
+    match root {
+        .Module { body, .. } | .Interactive(body) => {
+            let remaining = a.future_prefix(body)
+            for id in body {
+                if remaining == 0 { break }
+                let .Simple(i) = a.statements[id.index].node else { continue }
+                let .ImportFrom { names, .. } = a.simple[i] else { break }
+                for alias in names {
+                    if !valid_feature(alias.name) { return true }
+                }
+                remaining -= 1
+            }
+        }
+        _ => {}
+    }
+    false
+}
