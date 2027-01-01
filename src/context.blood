@@ -183,7 +183,9 @@ fn Arena.check_expression(a: Arena, root: ExprId, mut names: Symbols, track: boo
         match a.expressions[visit.id.index].node {
             .JoinedStr(values) => { c.sequence(values, scope) }
             .FormattedValue { value, format_spec, .. } => {
-                if a.expressions[value.index].node is .Starred { .. } { return false }
+                if a.expressions[value.index].node is .Starred { .. } {
+                    names.compiler_error(a.expressions[value.index].span, "can't use starred expression here")
+                }
                 c.push(value, scope)
                 c.optional(format_spec, scope)
             }

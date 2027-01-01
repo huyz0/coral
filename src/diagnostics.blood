@@ -205,8 +205,8 @@ fn lexical_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanErr
             }
             if !scanner.modes.frames.is_empty() {
                 let frame = scanner.modes.frames[scanner.modes.frames.len()-1]
-                if !(frame.mode is .Literal) || frame.width != 1 { return .None }
-                // A failed single-quoted literal region retains its
+                if !(frame.mode is .Literal) { return .None }
+                // A failed literal region retains its
                 // opener even after doubled braces or completed fields.
                 let i = tokens.len()
                 let nested: u64 = 0
@@ -217,8 +217,10 @@ fn lexical_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanErr
                     if t.kind != "FSTRING_START" { continue }
                     if nested > 0 { nested -= 1; continue }
                     let pos = s.at_normalized(t.start)?
+                    let line = if frame.width == 3 { s.at_normalized(text.len())?.line } else { pos.line }
+                    let prefix = if frame.width == 3 { "triple-quoted " } else { "" }
                     let d = scan_point(s, file, t.start,
-                        "unterminated f-string literal (detected at line ${pos.line})", false)?
+                        "unterminated ${prefix}f-string literal (detected at line $line)", false)?
                     d.requires_eof = true
                     return .Some(move d)
                 }

@@ -8,13 +8,18 @@ fn field_operand(mut p: Parser, first: u64) {
         p.failure = .Field(.Missing)
         return
     }
-    // A dangling binary operator is not part of the shorter successful
-    // star_expressions prefix. Limit this fallback to one complete atom
-    // followed by one infix token at the outer closing brace.
-    if !p.at("RBRACE") || p.cursor.index != first+2 { return }
-    let token = p.stream.tokens[first]
-    if token.kind != "NAME" && token.kind != "NUMBER" && token.kind != "STRING" { return }
-    if infix(p.stream.tokens[first+1].exact).is_some() { p.failure = .Field(.Operator(first+1)) }
+    // The operator was consumed after a primary, but the following
+    // close or debug marker cannot start its right operand.
+    if !(p.at("RBRACE") || p.at("EQUAL")) || p.cursor.index < first+2 { return }
+    let index = p.cursor.index-1
+    let token = p.stream.tokens[index-1]
+    if token.kind != "NAME" && token.kind != "NUMBER" && token.kind != "STRING" &&
+        token.exact != "RPAR" && token.exact != "RSQB" { return }
+    let op = p.stream.tokens[index].exact
+    if infix(op).is_some() || op == "EQEQUAL" || op == "NOTEQUAL" || op == "GREATER" ||
+        op == "LESS" || op == "GREATEREQUAL" || op == "LESSEQUAL" {
+        p.failure = .Field(.Operator(index))
+    }
 }
 
 fn field_diagnostic(mut p: Parser, source: Source, reason: FieldError, file: str, mode: InputMode)
