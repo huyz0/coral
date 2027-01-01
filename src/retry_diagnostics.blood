@@ -220,7 +220,10 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     if p.at_word("except") && left.first > 0 && p.stream.tokens[left.first-1].exact == "EQUAL" {
         return syntax_token(p, source, file, "invalid syntax", mode)?
     }
-    if p.at("NAME") && !(p.name_followed("LPAR") ?? false) {
+    if !p.in_replacement && p.at("FSTRING_START") && inside_sequence(p, left.first) {
+        return adjacent_issue(mut p, file, mode)?
+    }
+    if !p.in_replacement && p.at("NAME") && !(p.name_followed("LPAR") ?? false) {
         if inside_sequence(p, left.first) {
             return adjacent_issue(mut p, file, mode)?
         }

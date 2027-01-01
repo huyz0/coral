@@ -49,7 +49,7 @@ fn field_cutoff(s: Source, tokens: Vec<Token>, scanner: Scanner, file: str, mode
                 let q = at
                 while q < end && !lit_quote(text.byte(q)) { q += 1 }
                 if q < end && text.byte(q) == frame.quote &&
-                    (frame.width == 1 || (lit_byte(text, q+1) == frame.quote && lit_byte(text, q+2) == frame.quote)) {
+                    ((frame.width == 3) == (lit_byte(text, q+1) == frame.quote && lit_byte(text, q+2) == frame.quote)) {
                     return .Some(scan_point(s, file, start, "f-string: expecting '}'", false)?)
                 }
                 return .Some(scan_point(s, file, start, lit.message, false)?)
