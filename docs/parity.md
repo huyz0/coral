@@ -114,7 +114,7 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native and VM multibyte strict sources | single bytes and six coordinate maps per engine | 518 / 518 | 0 | 0 | 0 | 0 |
 | Native and VM multibyte frontend | valid trees and token streams per engine | 64 / 64 | 0 | 0 | 0 | 0 |
 | Native and VM multibyte API | classifications and diagnostic wires per engine | 214 / 214 | 0 | 0 | 0 | 0 |
-| Native multibyte files | arithmetic and rejection streams, NUL and runtime gaps | 120 / 144 | 12 | 12 | 0 | 0 |
+| Native multibyte files | arithmetic and rejection streams, including NUL, runtime gaps | 132 / 144 | 0 | 12 | 0 | 0 |
 | Native multibyte command | text with coding comments | 12 / 12 | 0 | 0 | 0 | 0 |
 | Native and VM [single-byte sources](findings/m1-12-single-byte.md) | 512 strict source records and four coordinate maps per engine | 516 / 516 | 0 | 0 | 0 | 0 |
 | Native and VM single-byte frontend | complete valid trees and token streams per engine | 294 / 294 | 0 | 0 | 0 | 0 |
@@ -124,9 +124,9 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native and VM function type comments | 14 trees and six rejection classifications per engine | 20 / 20 | 0 | 0 | 0 | 0 |
 | Native and VM function type-comment tokens | complete streams per engine | 5 / 5 | 0 | 0 | 0 | 0 |
 | Native and VM Windows-1252 and controls | valid trees and token streams per engine | 145 / 145 | 0 | 0 | 0 | 0 |
-| Native Windows-1252 and controls | API calls with exact exception or absence | 321 / 331 | 0 | 10 | 0 | 0 |
+| Native Windows-1252 and controls | API calls with exact exception or absence | 331 / 331 | 0 | 0 | 0 | 0 |
 | VM Windows-1252 and controls | classifications and diagnostic wires against native | 331 / 331 | 0 | 0 | 0 | 0 |
-| Native Windows-1252 file diagnostics | file negatives including NUL | 18 / 23 | 5 | 0 | 0 | 0 |
+| Native Windows-1252 file diagnostics | file negatives including NUL | 23 / 23 | 0 | 0 | 0 | 0 |
 | Native Windows-1252 arithmetic and pass | complete file results | 24 / 24 | 0 | 0 | 0 | 0 |
 | Native Windows-1252 atomic refusal | complete file results | 84 / 84 | 0 | 0 | 0 | 0 |
 | Native [ordinary names](findings/m1-12-ordinary-names.md) and [lookup](findings/m1-12-name-locality.md) | valid trees and token streams | 72 / 72 | 0 | 0 | 0 | 0 |
@@ -160,20 +160,20 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native installed mutations | valid trees, token records and flags | 208 / 208 | 0 | 0 | 0 | 0 |
 | Native invalid mutations | compile exception fields | 475 / 475 | 0 | 0 | 0 | 0 |
 | Native [dictionary and handler](findings/m1-12-keys.md) | valid trees and public tokens | 32 / 32 | 0 | 0 | 0 | 0 |
-| Native dictionary and handler | both diagnostic masks where applicable | 181 / 188 | 7 | 0 | 0 | 0 |
+| Native dictionary and handler | both diagnostic masks where applicable | 188 / 188 | 0 | 0 | 0 | 0 |
 | VM dictionary and handler | classifications and diagnostics against native | 188 / 188 | 0 | 0 | 0 | 0 |
-| Native dictionary and handler file | status and both streams | 25 / 26 | 1 | 0 | 0 | 0 |
-| Native dictionary and handler command | status and both streams | 25 / 26 | 1 | 0 | 0 | 0 |
+| Native dictionary and handler file | status and both streams | 26 / 26 | 0 | 0 | 0 | 0 |
+| Native dictionary and handler command | status and both streams | 26 / 26 | 0 | 0 | 0 | 0 |
 | Native [continued deletion](findings/m1-12-recalled.md) | valid trees and tokens | 24 / 24 | 0 | 0 | 0 | 0 |
 | Native continued deletion errors | negative diagnostics per mask | 186 / 186 | 0 | 0 | 0 | 0 |
 | VM continued deletion | classifications and diagnostics against native | 420 / 420 | 0 | 0 | 0 | 0 |
 | Native continued deletion file | status and both streams | 96 / 96 | 0 | 0 | 0 | 0 |
 | Native continued deletion command | exec negatives, 56 unavailable as UTF-8 | 40 / 96 | 0 | 0 | 56 | 0 |
 | Native [deletion and grouped conditions](findings/m1-12-deletion.md) | valid trees, contexts and tokens | 48 / 48 | 0 | 0 | 0 | 0 |
-| Native deletion and grouped condition errors | negative diagnostics per mask | 107 / 108 | 1 | 0 | 0 | 0 |
+| Native deletion and grouped condition errors | negative diagnostics per mask | 108 / 108 | 0 | 0 | 0 | 0 |
 | VM deletion and grouped conditions | classifications and diagnostics against native | 312 / 312 | 0 | 0 | 0 | 0 |
-| Native deletion and grouped condition CLI | status and both streams per lane | 58 / 59 | 1 | 0 | 0 | 0 |
-| Native [reduced diagnostics](findings/m1-12-items.md) | distinct deletion results, compile exception fields | 82 / 96 | 13 | 1 | 0 | 0 |
+| Native deletion and grouped condition CLI | status and both streams per lane | 59 / 59 | 0 | 0 | 0 | 0 |
+| Native [reduced diagnostics](findings/m1-12-items.md) | distinct deletion results, compile exception fields | 96 / 96 | 0 | 0 | 0 | 0 |
 | Native missing items | valid trees and tokens | 33 / 33 | 0 | 0 | 0 | 0 |
 | Native missing item errors | AST-only and ordinary negative records | 88 / 88 | 0 | 0 | 0 | 0 |
 | VM missing items | classifications and diagnostics against native | 148 / 148 | 0 | 0 | 0 | 0 |
@@ -187,9 +187,9 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | VM completed expressions | classification and diagnostic records against native | 396 / 396 | 0 | 0 | 0 | 0 |
 | Native completed expressions file and command | exit and both streams per lane | 53 / 53 | 0 | 0 | 0 | 0 |
 | Native [adjacent expressions](findings/m1-12-adjacent.md) | valid trees and tokens | 57 / 57 | 0 | 0 | 0 | 0 |
-| Native adjacent expressions | exception fields per mask | 137 / 143 | 4 | 2 | 0 | 0 |
+| Native adjacent expressions | exception fields per mask | 143 / 143 | 0 | 0 | 0 | 0 |
 | VM adjacent expressions | classification and diagnostic records against native | 400 / 400 | 0 | 0 | 0 | 0 |
-| Native adjacent expressions file and command | exit and both streams per lane | 59 / 61 | 2 | 0 | 0 | 0 |
+| Native adjacent expressions file and command | exit and both streams per lane | 61 / 61 | 0 | 0 | 0 | 0 |
 | Native [function signatures](findings/m1-12-signatures.md) | valid trees and tokens | 68 / 68 | 0 | 0 | 0 | 0 |
 | Native function signatures | exception fields per mask | 204 / 204 | 0 | 0 | 0 | 0 |
 | VM function signatures | classifications and diagnostics | 544 / 544 | 0 | 0 | 0 | 0 |
@@ -260,15 +260,17 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | VM recovery | classification, flags and diagnostic bytes against native | 184 / 184 | 0 | 0 | 0 | 0 |
 | Native authored qualification | AST-only trees on parsed inputs | 87 / 87 | 0 | 0 | 0 | 0 |
 | Native qualification tokens | public records for accepted inputs | 41 / 51 | 0 | 9 | 1 | 0 |
-| Native qualification syntax | AST-only exceptions | 228 / 283 | 54 | 1 | 0 | 0 |
-| Native qualification compile | ordinary exceptions | 240 / 295 | 54 | 1 | 0 | 0 |
-| File qualification | selected authored diagnostics and eight runtime gaps | 205 / 259 | 46 | 8 | 0 | 0 |
-| Command qualification | eligible authored diagnostics | 83 / 120 | 37 | 0 | 0 | 0 |
+| Native qualification syntax | AST-only exceptions | 283 / 283 | 0 | 0 | 0 | 0 |
+| Native qualification compile | ordinary exceptions | 295 / 295 | 0 | 0 | 0 | 0 |
+| File qualification | selected authored diagnostics and eight runtime gaps | 251 / 259 | 0 | 8 | 0 | 0 |
+| Command qualification | eligible authored diagnostics | 120 / 120 | 0 | 0 | 0 | 0 |
 | Native qualification depth | acceptance only, two stack sizes and two flags | 84 / 84 | 0 | 0 | 0 | 0 |
 | Native and VM [nested AST](findings/m1-12-nesting.md) | whole trees per engine, valid 257-step refusal and five malformed controls | 27 / 33 | 0 | 1 | 5 | 0 |
 | Native and VM nested dictionary keys | valid full trees per engine, ten malformed cases separate | 30 / 40 | 0 | 0 | 10 | 0 |
-| Native nested keyword diagnostics | two masks per budget | 16 / 20 | 0 | 4 | 0 | 0 |
-| Native nested keyword CLI | complete outcomes per lane per budget | 8 / 10 | 2 | 0 | 0 | 0 |
+| Native nested keyword diagnostics | two masks per budget | 20 / 20 | 0 | 0 | 0 | 0 |
+| Native nested keyword CLI | complete outcomes per lane per budget | 10 / 10 | 0 | 0 | 0 | 0 |
+| Native nested malformed controls | five errors under two masks per budget | 10 / 10 | 0 | 0 | 0 | 0 |
+| Native and VM reduced diagnostics | two masks per distinct reduction | 192 / 192 | 0 | 0 | 0 | 0 |
 | General syntax and diagnostics | partial, bounded expressions and statements | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |
@@ -278,9 +280,10 @@ The [qualification rows](findings/m1-12.md) count distinct inputs to each
 interface. Use bytes for public tokens, mode and bytes within each fixed
 compiler lane, and include stack and flag settings for depth. Path counts,
 repeat runs, independent review and cross-suite overlaps are separate.
-The single unsupported authored error per API lacks a diagnostic and earns
-no matching credit. The 475 invalid edits cover one frozen installed corpus.
-Independent probes and reduced cases still contain discrepancies.
+The [frozen diagnostics replay](findings/m1-12-frozen-diagnostics.md)
+covers all 475 distinct invalid edits and all 96 distinct reduction results.
+The eight successful try/pass files remain unsupported at runtime.
+Independent probes outside these inventories still expose diagnostic differences.
 
 The 115 cases are shared across two execution paths. Count them once per path. The original two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python with a statement AST, still unsupported by the evaluator. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
 

@@ -264,7 +264,7 @@ def western_qualification():
     report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"western.py",
                                timeout=300))
     if report != dict(inputs=168, files=dict(valid=24, invalid=84),
-                      digest="b6f675562e17c02b9318b5a1aec48f848828947785e7ec7b459655d7b591b8ef",
+                      digest="d00b505c884b1cace34b2416bf7bb42d78b6b84ca9de1cb714dfd793eb615262",
                       vm=dict(requests=331, trees=145, token_streams=145)):
         raise ValueError(f"review Windows-1252 results: {report}")
     return report
@@ -274,7 +274,7 @@ def qualification(full):
     group, rows, vm, spans, fingerprint = (
         ("stdlib", 1372, 96, 0, "2b14acd237f062eeeb3913b35e7fbd9d3526620550434f5ba2c2368b520a5f2c")
         if full else
-        ("authored", 371, 802, 5, "cae074243834fb42b965c9eb0966cac318b9900cfda66c9dfacc51e6ed7139f4"))
+        ("authored", 371, 802, 5, "b9f8319db45d3fd41965e1605562c59772c237519fc43dbed768a7f05e7afdba"))
     args = ["--stdlib"] if full else []
     report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"run.py",
                                *args, timeout=600))
@@ -319,8 +319,8 @@ def nested_qualification():
                                timeout=300))
     if report != dict(inputs=33, stacks=[4, 8], trees=27, requests=65,
                       keys=dict(inputs=40, trees=30, requests=80,
-                                digest="8e5012c619507f565d7211855ec7f09a4852ab58070968057c96c2205a750b21"),
-                      fingerprint="e587e8e63e9d95d001f68af5eed3775590709a8c93813b6cbe316288a66bd983"):
+                                digest="0d0a80d66e3ff791c79db65ef6aac6f64f164e6b022cd0c482debd4067d18412"),
+                      fingerprint="a170d891d15a795f5122cee852916ca1844ccd382140dbbc0179a79f157d6f5c"):
         raise ValueError(f"review nested input inventory: {report}")
     return report
 

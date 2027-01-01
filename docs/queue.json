@@ -10,5 +10,5 @@
   {"id": "M1-09", "title": "Expression grammar", "needs": ["M1-06", "M1-08"], "status": "done", "owner": null, "evidence": "findings/m1-09.md"},
   {"id": "M1-10", "title": "Statement grammar", "needs": ["M1-09"], "status": "done", "owner": null, "evidence": "findings/m1-10.md"},
   {"id": "M1-11", "title": "Syntax diagnostics", "needs": ["M1-10"], "status": "done", "owner": null, "evidence": "findings/m1-11.md"},
-  {"id": "M1-12", "title": "Frontend qualification, grammar reachability and residual parity gaps", "needs": ["M1-11"], "status": "active", "owner": "cloud-m1-12", "evidence": null}
+  {"id": "M1-12", "title": "Frontend qualification beyond frozen diagnostics, grammar reachability and residual parity gaps", "needs": ["M1-11"], "status": "active", "owner": "cloud-m1-12", "evidence": null}
 ]

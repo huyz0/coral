@@ -13,19 +13,13 @@
           "rejected": 281
         },
         "command": {
-          "different": 37,
-          "match": 83
+          "match": 120
         },
         "diagnostic": {
-          "error.args[0]": 26,
-          "error.args[1][2]": 27,
-          "error.category": 1,
-          "match": 240,
-          "missing": 1
+          "match": 295
         },
         "file": {
-          "different": 46,
-          "match": 205,
+          "match": 251,
           "unsupported": 8
         },
         "inputs": 370,
@@ -37,11 +31,7 @@
         },
         "records": 571,
         "syntax": {
-          "error.args[0]": 26,
-          "error.args[1][2]": 27,
-          "error.category": 1,
-          "match": 228,
-          "missing": 1
+          "match": 283
         },
         "tokens": {
           "match": 63,
@@ -61,19 +51,13 @@
           "rejected": 282
         },
         "command": {
-          "different": 38,
-          "match": 83
+          "match": 121
         },
         "diagnostic": {
-          "error.args[0]": 26,
-          "error.args[1][2]": 28,
-          "error.category": 1,
-          "match": 240,
-          "missing": 1
+          "match": 296
         },
         "file": {
-          "different": 47,
-          "match": 205,
+          "match": 252,
           "unsupported": 8
         },
         "inputs": 371,
@@ -85,11 +69,7 @@
         },
         "records": 571,
         "syntax": {
-          "error.args[0]": 26,
-          "error.args[1][2]": 28,
-          "error.category": 1,
-          "match": 228,
-          "missing": 1
+          "match": 284
         },
         "tokens": {
           "match": 63,
@@ -122,7 +102,7 @@
     "vm_distinct_requests": 736
   },
   "cases": 371,
-  "digest": "cae074243834fb42b965c9eb0966cac318b9900cfda66c9dfacc51e6ed7139f4",
+  "digest": "b9f8319db45d3fd41965e1605562c59772c237519fc43dbed768a7f05e7afdba",
   "grammar": {
     "diagnostic": 126,
     "inline-error": 3,
@@ -141,22 +121,18 @@
         "rejected": 144
       },
       "command": {
-        "different": 36,
-        "match": 72
+        "match": 108
       },
       "compiled": 0,
       "diagnostic": {
-        "different": 44,
-        "match": 100
+        "match": 144
       },
       "file": {
-        "different": 40,
-        "match": 104
+        "match": 144
       },
       "parsed": 0,
       "syntax": {
-        "different": 44,
-        "match": 100
+        "match": 144
       },
       "total": 144,
       "warnings": 0
@@ -172,17 +148,14 @@
       },
       "compiled": 6,
       "diagnostic": {
-        "match": 7,
-        "missing": 1
+        "match": 8
       },
       "file": {
-        "different": 1,
-        "match": 1
+        "match": 2
       },
       "parsed": 6,
       "syntax": {
-        "match": 7,
-        "missing": 1
+        "match": 8
       },
       "tokens": {
         "different": 1,
@@ -229,18 +202,15 @@
       },
       "compiled": 8,
       "diagnostic": {
-        "different": 4,
-        "match": 96
+        "match": 100
       },
       "file": {
-        "different": 4,
-        "match": 88,
+        "match": 92,
         "unsupported": 8
       },
       "parsed": 8,
       "syntax": {
-        "different": 4,
-        "match": 96
+        "match": 100
       },
       "tokens": {
         "refused": 8
@@ -295,22 +265,18 @@
         "rejected": 43
       },
       "command": {
-        "different": 2,
-        "match": 11
+        "match": 13
       },
       "compiled": 42,
       "diagnostic": {
-        "different": 7,
-        "match": 92
+        "match": 99
       },
       "file": {
-        "different": 2,
-        "match": 11
+        "match": 13
       },
       "parsed": 56,
       "syntax": {
-        "different": 7,
-        "match": 92
+        "match": 99
       },
       "tokens": {
         "match": 42
@@ -404,22 +370,18 @@
         "rejected": 144
       },
       "command": {
-        "different": 36,
-        "match": 72
+        "match": 108
       },
       "compiled": 0,
       "diagnostic": {
-        "different": 44,
-        "match": 100
+        "match": 144
       },
       "file": {
-        "different": 40,
-        "match": 104
+        "match": 144
       },
       "parsed": 0,
       "syntax": {
-        "different": 44,
-        "match": 100
+        "match": 144
       },
       "total": 144,
       "warnings": 0
@@ -435,17 +397,14 @@
       },
       "compiled": 6,
       "diagnostic": {
-        "match": 7,
-        "missing": 1
+        "match": 8
       },
       "file": {
-        "different": 1,
-        "match": 1
+        "match": 2
       },
       "parsed": 6,
       "syntax": {
-        "match": 7,
-        "missing": 1
+        "match": 8
       },
       "tokens": {
         "different": 1,
@@ -492,18 +451,15 @@
       },
       "compiled": 8,
       "diagnostic": {
-        "different": 4,
-        "match": 96
+        "match": 100
       },
       "file": {
-        "different": 4,
-        "match": 88,
+        "match": 92,
         "unsupported": 8
       },
       "parsed": 8,
       "syntax": {
-        "different": 4,
-        "match": 96
+        "match": 100
       },
       "tokens": {
         "refused": 8
@@ -558,22 +514,18 @@
         "rejected": 43
       },
       "command": {
-        "different": 2,
-        "match": 11
+        "match": 13
       },
       "compiled": 42,
       "diagnostic": {
-        "different": 7,
-        "match": 92
+        "match": 99
       },
       "file": {
-        "different": 2,
-        "match": 11
+        "match": 13
       },
       "parsed": 56,
       "syntax": {
-        "different": 7,
-        "match": 92
+        "match": 99
       },
       "tokens": {
         "match": 42
