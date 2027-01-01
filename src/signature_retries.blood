@@ -50,3 +50,54 @@ fn packed_header_issue(source: Source, move tokens: Vec<Token>, file: str, mode:
     }
     .None
 }
+
+// Once the parameter-ending comma or colon has been consumed, a
+// following scanner failure cannot turn this parameter into a default.
+fn required_prefix(p: Parser, file: str, mode: InputMode) -> Option<Diagnostic> fails { SourceError } {
+    let .RequiredParameter { at, end, repeat, both, .. } = p.failure else { return .None }
+    if repeat || both { return .None }
+    let msg = "parameter without a default follows parameter with a default"
+    let issue = syntax_span(p.stream.source, file, at, end, msg, mode)?
+    adjacency_line(p.stream, p.cursor, .Some(move issue))?
+}
+
+// Called only at a real token in a truncated stream. Keep retries which
+// need an unfinished operand or the closing delimiter deferred.
+fn signature_prefix(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnostic> fails { SourceError } {
+    match p.failure {
+        .BadSignature { kind, reason } => {
+            match reason {
+                .FirstSlash => {
+                    let next = p.cursor
+                    next.bump(p.stream)
+                    if p.stream.tokens[next.index].exact != "COMMA" { return .None }
+                }
+                .Invalid => if !p.at("COMMA") && !p.at("COLON") { return .None },
+                .RepeatedSlash | .VariadicDefault | .KeywordDefault | .MissingDefault => {}
+                _ => return .None
+            }
+            return signature_issue(mut p, kind, reason, file, mode)?
+        }
+        .RequiredParameter { .. } => return required_prefix(p, file, mode)?,
+        .Statement(reason) => {
+            if reason is .InvalidTail || reason is .MissingChain { .. } {
+                return statement_issue(mut p, reason, file, mode)?
+            }
+            if reason is .Walrus { item } && p.arena.expression(item) is .Some(node) && node.node is .Starred { .. } {
+                return syntax_token(p, p.stream.source, file, "invalid syntax", mode)?
+            }
+        }
+        .Assignment { value, first, previous } => {
+            if p.arena.expression(value) is .Some(node) && node.node is .IfExp { .. } {
+                return assignment_issue(p, value, first, previous, file, mode)?
+            }
+        }
+        .Other => {
+            if p.at_word("lambda") && p.disjunction is .Some(left) && left.end == p.end {
+                return adjacent_conditional(p, false, file, mode)?
+            }
+        }
+        _ => {}
+    }
+    .None
+}

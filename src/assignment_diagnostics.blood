@@ -61,7 +61,7 @@ fn assignment_issue(p: Parser, value: coral.ast.ExprId, first: bool, previous: O
             span.end_col_offset ?? span.col_offset)?.normalized
         let grouped = p.end > end
         let excluded = kind == "True" || kind == "False" || kind == "None" || kind == "comparison" ||
-            kind == "lambda" || item.node is .BoolOp { .. }
+            kind == "lambda" || item.node is .BoolOp { .. } || item.node is .IfExp { .. }
         let direct = id == value
         if !direct && p.arena.expression(value) is .Some(container) && container.node is .Tuple { .. } {
             let start = expression_start(p, value)? ?? return .None

@@ -167,7 +167,19 @@ fn assignment_or_expression(mut p: Parser) -> coral.ast.Stmt fails { EvalError }
             }
             targets.push(value)
             p.advance()?
+            if bare && targets.len() == 2 && p.at("NEWLINE") &&
+                p.arena.expression(value) is .Some(item) && item.node is .Tuple { elts, .. } &&
+                !elts.is_empty() && p.arena.expression(target) is .Some(left) && left.node is .Name { .. } &&
+                p.arena.expression(elts[0]) is .Some(operand) && !(operand.node is .Starred { .. }) &&
+                (expression_start(p, value) ?? .None) is .Some(at) && bare_tuple_target(p, at) {
+                p.failure = .Statement(.MissingChain { first: target, right: elts[0] })
+                fail .Unsupported
+            }
             value = assignment_value(mut p)?
+        }
+        if p.at("COLON") || p.at("COLONEQUAL") || augmented(p.stream.tokens[p.cursor.index].exact).is_some() {
+            p.failure = .Statement(.InvalidTail)
+            fail .Unsupported
         }
         let comment = p.type_comment()?
         return p.arena.simple_node(.Assign { targets: move targets, value, type_comment: move comment })

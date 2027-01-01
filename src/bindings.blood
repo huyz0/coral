@@ -44,6 +44,10 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
     let star: u64 = 0
     let slash_defaults: u64 = 0
     while !p.at(end) {
+        if p.at("COMMA") {
+            p.failure = .BadSignature { kind, reason: .Invalid }
+            fail .Unsupported
+        }
         if p.at("SLASH") {
             if p.minor < 8 { fail .Unsupported }
             if keyword_only {
@@ -134,6 +138,10 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
                 p.advance()?
                 if p.at("RPAR") || p.at("COMMA") {
                     p.failure = .BadSignature { kind, reason: .MissingDefault }
+                    fail .Unsupported
+                }
+                if kind == .Function && p.at("COLON") {
+                    p.failure = .BadSignature { kind, reason: .Invalid }
                     fail .Unsupported
                 }
                 let first = p.stream.tokens[p.cursor.index].start
