@@ -311,7 +311,8 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: In
         if result.is_ok() { recovered = .Some(move s); return .None }
         if retry {
             let prefix = prefix_issue(s, tokens, file, true) ?? .None
-            let earlier = completed_issue(s, move tokens, file, .Exec, move field, move prefix)
+            let unclosed = lexical is .Some(d) && d.msg.ends_with("was never closed")
+            let earlier = completed_window(s, move tokens, file, .Exec, move field, move prefix, unclosed)
             if earlier.is_some() { return earlier }
         }
         if prior.is_some() { return prior }
