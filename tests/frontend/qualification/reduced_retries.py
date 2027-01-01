@@ -88,12 +88,29 @@ def check(stage, exe):
     return checks, counts
 
 
+def vm_batches(checks):
+    # Keep each reduced input and its paired masks together, in the
+    # original order. Long reductions otherwise dominate a single VM
+    # invocation. Each batch uses the shared runner's unchanged limits.
+    batch = []
+    size = 0
+    for entries, reports in checks:
+        raw = entries[0][0]
+        if batch and size + len(raw) > 48 * 1024:
+            yield batch
+            batch, size = [], 0
+        batch.append((entries, reports))
+        size += len(raw)
+    if batch:
+        yield batch
+
+
 def main():
     oracle.reference()
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as tmp:
         stage = Path(tmp)
         checks, counts = check(stage, build_adapter(stage))
-    vm = engine.vm(checks, 1)
+    vm = sum(engine.vm(batch, 1) for batch in vm_batches(checks))
     require(vm == 313, vm)
     print(json.dumps(dict(vm=vm, **counts)))
 
