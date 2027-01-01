@@ -23,7 +23,8 @@ fn type_parameters(mut p: Parser, owner: ParameterOwner) -> Vec<coral.ast.Locate
         let bound: Option<coral.ast.ExprId> = .None
         if p.at("COLON") {
             if pack || spec {
-                p.failure = .PackedBound { spec }
+                let opening: Option<u64> = if owner == .Function { .Some(first) } else { .None }
+                p.failure = .PackedBound { spec, opening }
                 fail .Unsupported
             }
             p.advance()?
@@ -105,7 +106,7 @@ fn definition(mut p: Parser, nesting: Nesting, start: Mark, asynchronous: bool,
         p.advance()?
         returns = .Some(eval_expression(mut p, 0)?)
     }
-    let typed = typed_suite(mut p, nesting, true)?
+    let typed = typed_suite(mut p, nesting, .Some(start.line))?
     let span = p.location(start)
     if asynchronous {
         return p.arena.compound(.AsyncFunctionDef { name: move name, args, body: move typed.body,

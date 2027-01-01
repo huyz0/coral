@@ -88,7 +88,8 @@ fn prefix_issue(s: Source, tokens: Vec<Token>, file: str, retry: bool)
             if last == "COLON" && !(first == "except*" && count == 3) && (count > 2 || first == "try" || first == "else" || first == "finally" || first == "except") {
                 header = suite_name(first)
             }
-            if last == "EQUAL" && count == 2 && !first.is_empty() {
+            if last == "EQUAL" && count == 2 && !first.is_empty() &&
+                first != "None" && first != "True" && first != "False" {
                 // A tokenizer exception can supersede a generic parse
                 // error. EOF delimiters and failed joins do not.
                 if !retry { return .None }
@@ -475,6 +476,11 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
             let earlier = open_prefix(source, tokens.clone(), file, mode, true) ?? .None
             if earlier.is_some() { return earlier }
         }
+    }
+    if !streaming && (mode == .Exec || mode == .Single) && prior.is_none() &&
+        field.is_none() && issue is .Some(d) && d.msg == "'[' was never closed" {
+        let header = packed_header_issue(source, tokens.clone(), file, mode) ?? .None
+        if header.is_some() { return header }
     }
     if !streaming && (mode == .Exec || mode == .Single) && prior.is_none() &&
         field.is_none() && issue is .Some(d) && d.msg == "'(' was never closed" {
