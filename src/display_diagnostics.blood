@@ -4,7 +4,7 @@ namespace coral
 // may advance the diagnostic parser but never the accepting parser.
 @derive(Copy)
 enum DisplayError {
-    MissingStar, DoubleGroup, DictionaryValue, DictUnpack { at: u64 },
+    InvalidOperand, MissingStar, DoubleGroup, DictionaryValue, DictUnpack { at: u64 },
     Items { first: coral.ast.ExprId, last: coral.ast.ExprId },
     ConstantKeyword, NoArgument { at: u64 }, KeywordTarget { item: coral.ast.ExprId },
     UnpackAssignment { at: u64, mapping: bool }, UnpackOrder,
@@ -80,6 +80,7 @@ fn display_issue(mut p: Parser, reason: DisplayError, file: str, mode: InputMode
     let stop = t.end
     let fallback = syntax_token(p, p.stream.source, file, "invalid syntax", mode)?
     let message = match reason {
+        .InvalidOperand => return fallback,
         .MissingStar => "Invalid star expression",
         .DoubleGroup => {
             p.advance() ?? return fallback

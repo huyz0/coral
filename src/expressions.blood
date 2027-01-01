@@ -204,6 +204,23 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
                     fail .Unsupported
                 }
             }
+            if !unpack {
+                // Neither a binary-only operator nor a walrus can start
+                // the expression after a key. Unary signs need an operand.
+                let sign = p.at("PLUS") || p.at("MINUS") || p.at("TILDE")
+                if sign {
+                    let next = TokenCursor { index: p.cursor.index }
+                    next.bump(p.stream)
+                    if next.index < p.stream.tokens.len() && p.stream.tokens[next.index].exact == "RBRACE" {
+                        p.advance()?
+                        p.failure = .Display(.InvalidOperand)
+                        fail .Unsupported
+                    }
+                } else if p.at("COLONEQUAL") || infix(p.stream.tokens[p.cursor.index].exact).is_some() {
+                    p.failure = .Display(.InvalidOperand)
+                    fail .Unsupported
+                }
+            }
             keys.push(key)
             let value = if unpack { eval_binary(mut p, depth, 1)? } else { eval_expression(mut p, depth)? }
             if unpack && values.is_empty() && p.for_clause() {
@@ -239,6 +256,16 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
         }
         if !p.at("COMMA") { break }
         p.advance()?
+    }
+    // An unconsumed walrus has no right operand before the close.
+    // Keep a complete invalid assignment target on its own retry path.
+    if p.at("COLONEQUAL") {
+        let next = TokenCursor { index: p.cursor.index }
+        next.bump(p.stream)
+        if next.index < p.stream.tokens.len() && p.stream.tokens[next.index].exact == "RBRACE" {
+            p.failure = .Display(.InvalidOperand)
+            fail .Unsupported
+        }
     }
     p.expect("RBRACE")?
     let span = p.location(start)

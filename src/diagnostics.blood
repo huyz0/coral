@@ -137,6 +137,13 @@ fn delimiter_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, at: u64, fil
     }
     let close = text[at..at+1]
     if close != ")" && close != "]" && close != "}" { return .None }
+    if !scanner.modes.frames.is_empty() {
+        // The layout stack has already popped the mismatched opener.
+        let frame = scanner.modes.frames[scanner.modes.frames.len()-1]
+        if frame.depth == scanner.layout.closers.len()+1 && (frame.mode is .Expression) {
+            return .Some(scan_point(s, file, at, "f-string: unmatched '$close'", false)?)
+        }
+    }
     let msg = "unmatched '$close'"
     if opening is .Some(start) {
         msg = "closing parenthesis '$close' does not match opening parenthesis '${text[start..start+1]}'"
@@ -196,7 +203,27 @@ fn lexical_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanErr
             if scanner.modes.lone_close is .Some(close) {
                 return .Some(scan_point(s, file, close, "f-string: single '}' is not allowed", false)?)
             }
-            if !scanner.modes.frames.is_empty() { return .None }
+            if !scanner.modes.frames.is_empty() {
+                let frame = scanner.modes.frames[scanner.modes.frames.len()-1]
+                if !(frame.mode is .Literal) || frame.width != 1 { return .None }
+                // A failed single-quoted literal region retains its
+                // opener even after doubled braces or completed fields.
+                let i = tokens.len()
+                let nested: u64 = 0
+                while i > 0 {
+                    i -= 1
+                    let t = tokens[i]
+                    if t.kind == "FSTRING_END" { nested += 1 }
+                    if t.kind != "FSTRING_START" { continue }
+                    if nested > 0 { nested -= 1; continue }
+                    let pos = s.at_normalized(t.start)?
+                    let d = scan_point(s, file, t.start,
+                        "unterminated f-string literal (detected at line ${pos.line})", false)?
+                    d.requires_eof = true
+                    return .Some(move d)
+                }
+                return .None
+            }
             let lit = literal_extent(text, scanner.offset)
             if lit.kind != "ERROR" { return .None }
             let d = scan_point(s, file, lit.at, lit.message, false)?

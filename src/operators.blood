@@ -62,6 +62,12 @@ fn inversion(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } 
         p.advance()?
         // A colon cannot start the operand. Preserve the failing token
         // even when the next recursive descent would exhaust its budget.
+        if depth == 128 {
+            // At the recursion boundary, consume only the remaining
+            // prefix operators to locate an impossible colon operand.
+            while p.at_word("not") { p.advance()? }
+            if !p.at("COLON") { fail .Limit }
+        }
         if p.at("COLON") { fail .Unsupported }
         let operand = inversion(mut p, depth+1)?
         let span = p.location(start)
