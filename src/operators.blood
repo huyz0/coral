@@ -23,7 +23,13 @@ fn eval_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalEr
         return body
     }
     p.advance()?
-    let condition = boolean_chain(mut p, depth, .Or)?
+    let test_start = p.cursor.index
+    let condition = boolean_chain(mut p, depth, .Or) catch { error => {
+        if error is .Unsupported && p.failure is .Other {
+            p.failure = .PartialCondition { body, first: test_start }
+        }
+        fail error
+    } }
     if !p.at_word("else") {
         // invalid_expression excludes a colon, which may instead
         // terminate a header. The two disjunctions are complete here.

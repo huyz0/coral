@@ -75,3 +75,39 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     }
     .None
 }
+
+// A failed operator tail can leave a complete disjunction before it.
+// Prove that prefix on a separate token window only during diagnostics.
+// Do not retry partial groups or invent an operand at the cutoff.
+fn condition_prefix(p: Parser, body: coral.ast.ExprId, first: u64, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    if !(p.at("NEWLINE") || p.at("RPAR") || p.at("RSQB") || p.at("RBRACE") ||
+        p.at("COLON") || p.at("COMMA") || p.at("SEMI")) { return .None }
+    let i = p.cursor.index
+    while i > first {
+        i -= 1
+        let t = p.stream.tokens[i]
+        if t.kind != "COMMENT" && t.kind != "NL" { break }
+    }
+    if i <= first { return .None }
+    let token = p.stream.tokens[i]
+    let word = p.stream.source.normalized[token.start..token.end]
+    if token.exact != "DOT" && infix(token.exact).is_none() && word != "and" && word != "or" {
+        return .None
+    }
+    let tokens = p.stream.tokens.clone()
+    tokens.truncate(i)
+    emit(mut tokens, "ENDMARKER", token.start, token.start)
+    let stream = TokenStream { source: source_text(p.stream.source.normalized)?, tokens: move tokens }
+    let retry = Parser { stream: move stream, cursor: TokenCursor { index: first },
+        scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
+    let id = boolean_chain(mut retry, 0, .Or) ?? return .None
+    if !retry.at("ENDMARKER") { return .None }
+    let .Some(a) = p.arena.expression(body) else { return .None }
+    let .Some(b) = retry.arena.expression(id) else { return .None }
+    let s = p.stream.source
+    let at = s.at_utf8_column(a.span.lineno, a.span.col_offset)?.normalized
+    let end = s.at_utf8_column(b.span.end_lineno ?? b.span.lineno, b.span.end_col_offset ?? b.span.col_offset)?.normalized
+    let d = syntax_span(s, file, at, end, "expected 'else' after 'if' expression", mode)?
+    adjacency_line(p.stream, TokenCursor { index: i }, .Some(move d))?
+}

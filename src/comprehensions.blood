@@ -55,7 +55,13 @@ fn clauses(mut p: Parser, depth: u64) -> Vec<coral.ast.Comprehension> fails { Ev
         let ifs: Vec<coral.ast.ExprId> = []
         while p.at_word("if") {
             p.advance()?
-            ifs.push(boolean_chain(mut p, depth, .Or)?)
+            let guard = boolean_chain(mut p, depth, .Or) catch { error => {
+                if !p.in_replacement && p.failure is .Other && (p.at("RPAR") || p.at("RSQB") || p.at("RBRACE")) {
+                    p.failure = .GuardToken
+                }
+                fail error
+            } }
+            ifs.push(guard)
             if !p.in_replacement && p.at("EXCLAMATION") {
                 p.failure = .GuardBang
                 fail .Unsupported
@@ -75,6 +81,12 @@ fn sequence_comp(mut p: Parser, depth: u64, start: Mark, elt: coral.ast.ExprId, 
         let last = comprehension_end(generators)
         p.failure = .Display(.TrailingGenerator { elt, last })
         fail .Unsupported
+    }
+    // Only a call can continue to the dedicated trailing-generator
+    // diagnostic. A filter here is a disjunction, not a conditional.
+    if !p.in_replacement && !generators.is_empty() && !generators[generators.len()-1].ifs.is_empty() &&
+        (p.at("COMMA") || p.at("EQUAL") || p.at("COLONEQUAL") || p.at("SEMI")) {
+        p.failure = .GuardToken
     }
     p.expect(if parens { "RPAR" } else { "RSQB" })?
     let span = p.location(start)
