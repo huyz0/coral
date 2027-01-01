@@ -80,12 +80,18 @@ def cases():
     yield ("nested-target", 0, "((x:=y) := 1)", "cannot use assignment expressions with named expression",
            "(x:=y)", "NamedExpr")
 
+    for first, second, root in (("except", "except*", "Try"), ("except*", "except", "TryStar")):
+        for alias in ("", " as err"):
+            prefix = f"try: run()\n{first} X: pass\n"
+            yield (f"unfinished-{first}-{alias}", 0, f"{prefix}{second} A,B{alias}\n", "invalid syntax",
+                   f"{prefix}{first} (A,B){alias}: pass", root)
+
 
 def inventory():
     table, reserved, prior, seen = field_retries.inventory()
     require(len(prior) == 555, "prior grammar coverage")
     require(digest(json.dumps(list(cases())).encode()) ==
-            "09da47bc57dcbbb521a6bc41f8e8f28ed1655d5601b363931feb9589fc9c2a09", "review changed statement cases")
+            "ab59f3542789ef0dc78a0167cdac84f229a0df49c1b8764f70ef20a62d98a0a4", "review changed statement cases")
     for key, line, bad, _, good, _ in cases():
         if line:
             kind = "diagnostic" if key.startswith("invalid_") else "retry-reference"
@@ -107,8 +113,8 @@ def main():
         stage = Path(tmp).resolve()
         checks, trees, records = diagnostic_arms.check(stage, arms.build_adapter(stage), cases)
     vm = further.vm(checks, trees, records)
-    require(len(checks) == 64 and vm == dict(requests=128, trees=32, token_streams=64), vm)
-    print(json.dumps(dict(vm=vm, file=32, command=32, witnessed=len(prior),
+    require(len(checks) == 72 and vm == dict(requests=144, trees=36, token_streams=72), vm)
+    print(json.dumps(dict(vm=vm, file=36, command=36, witnessed=len(prior),
                           remaining=Counter(table[k][1] for k in table.keys() - prior),
                           witnesses=[case[0] for case in witnesses()])))
 

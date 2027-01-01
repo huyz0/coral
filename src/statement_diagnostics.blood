@@ -3,7 +3,7 @@ namespace coral
 @derive(Copy)
 enum StatementError {
     ImportComma, ImportOrder { first: u64 },
-    MixedHandlers { at: u64, end: u64 }, ExceptionList { item: coral.ast.ExprId },
+    MixedHandlers { at: u64 }, ExceptionList { item: coral.ast.ExprId },
     ClassArguments { depth: u64 }, AsTarget, BadCapture, YieldAssignment { item: coral.ast.ExprId },
     Target { item: coral.ast.ExprId, augmented: bool }, Walrus { item: coral.ast.ExprId }
 }
@@ -113,7 +113,23 @@ fn handler_tail(mut p: Parser) -> bool {
         p.advance() ?? return false
         p.identifier() ?? return false
     }
-    p.at("COLON")
+    p.at("COLON") || p.at("NEWLINE")
+}
+
+fn exception_list_issue(mut p: Parser, item: coral.ast.ExprId, file: str, mode: InputMode,
+    move fallback: Option<Diagnostic>) -> Option<Diagnostic> fails { SourceError } {
+    let .Some(at) = expression_start(p, item)? else { return fallback }
+    p.advance() ?? return fallback
+    eval_expression(mut p, 0) ?? return fallback
+    while p.at("COMMA") {
+        p.advance() ?? return fallback
+        if p.at("COLON") || p.at_word("as") { break }
+        eval_expression(mut p, 0) ?? return fallback
+    }
+    if !handler_tail(mut p) || !p.at("COLON") { return fallback }
+    let stop = p.stream.tokens[p.cursor.index].start
+    let d = syntax_span(p.stream.source, file, at, stop, "multiple exception types must be parenthesized", mode)?
+    adjacency_line(p.stream, p.cursor, .Some(move d))?
 }
 
 fn statement_issue(mut p: Parser, reason: StatementError, file: str, mode: InputMode)
@@ -134,25 +150,28 @@ fn statement_issue(mut p: Parser, reason: StatementError, file: str, mode: Input
             "Did you mean to use 'from ... import ...' instead?"
         }
         .BadCapture => return fallback,
-        .MixedHandlers { at, end } => {
+        .MixedHandlers { at } => {
+            // A failed mixed header leaves the first pass at the token
+            // immediately after 'except'. Speculate only on this retry,
+            // retaining that location unless a complete rule fires.
             first = at
-            stop = end
+            if p.at("STAR") {
+                p.advance() ?? return fallback
+                if p.at("COLON") || p.at("NEWLINE") {
+                    return syntax_token(p, p.stream.source, file, "expected one or more exception types", mode)?
+                }
+            }
+            stop = p.end
+            if !p.at("COLON") && !p.at("NEWLINE") {
+                let item = eval_expression(mut p, 0) ?? return fallback
+                if p.at("COMMA") { return exception_list_issue(mut p, item, file, mode, move fallback)? }
+                if !handler_tail(mut p) { return fallback }
+            }
+            if p.at("NEWLINE") { return syntax_token(p, p.stream.source, file, "expected ':'", mode)? }
+            if !p.at("COLON") { return fallback }
             "cannot have both 'except' and 'except*' on the same 'try'"
         }
-        .ExceptionList { item } => {
-            let .Some(at) = expression_start(p, item)? else { return fallback }
-            first = at
-            p.advance() ?? return fallback
-            eval_expression(mut p, 0) ?? return fallback
-            while p.at("COMMA") {
-                p.advance() ?? return fallback
-                if p.at("COLON") || p.at_word("as") { break }
-                eval_expression(mut p, 0) ?? return fallback
-            }
-            if !handler_tail(mut p) { return fallback }
-            stop = p.stream.tokens[p.cursor.index].start
-            "multiple exception types must be parenthesized"
-        }
+        .ExceptionList { item } => return exception_list_issue(mut p, item, file, mode, move fallback)?,
         .AsTarget => {
             if p.at_word("_") { "cannot use '_' as a target" }
             else {

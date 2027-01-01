@@ -266,13 +266,15 @@ fn try_statement(mut p: Parser, nesting: Nesting, start: Mark)
     while p.at_word("except") {
         let clause = p.start()
         p.advance()?
-        let mixed = !handlers.is_empty() && star != p.at("STAR")
+        if !handlers.is_empty() && star != p.at("STAR") {
+            p.failure = .Statement(.MixedHandlers { at: clause.offset })
+            fail .Unsupported
+        }
         star = p.at("STAR")
         if star {
             if p.minor < 11 { fail .Unsupported }
             p.advance()?
         }
-        let marker_end = p.end
         let exception: Option<coral.ast.ExprId> = .None
         let name: Option<str> = .None
         if star && (p.at("COLON") || p.at("NEWLINE")) {
@@ -290,12 +292,6 @@ fn try_statement(mut p: Parser, nesting: Nesting, start: Mark)
                 p.advance()?
                 name = .Some(p.identifier()?)
             }
-        }
-        // The mixed-handler diagnostic needs a complete header. An
-        // invalid exception list or missing type has priority over it.
-        if mixed && p.at("COLON") {
-            p.failure = .Statement(.MixedHandlers { at: clause.offset, end: marker_end })
-            fail .Unsupported
         }
         let statements = suite(mut p, nesting)?
         let location = p.location(clause)
