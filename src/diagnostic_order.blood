@@ -192,7 +192,7 @@ fn handler_lookahead(source: Source, tokens: Vec<Token>, file: str, mode: InputM
         if t.kind != "NL" && t.kind != "COMMENT" && t.kind != "DEDENT" { break }
         i += 1
     }
-    if i == tokens.len() || tokens[i].kind == "INDENT" { return .None }
+    if i == tokens.len() { return .None }
     let prefix = tokens.clone()
     prefix.truncate(i+1)
     let end = tokens[i].end
@@ -205,6 +205,10 @@ fn handler_lookahead(source: Source, tokens: Vec<Token>, file: str, mode: InputM
     if parsed is .Err(.Unsupported) && p.failure is .Handler &&
         p.cursor.index >= start && p.cursor.index <= i {
         return handler_issue(p, source, file, mode)?
+    }
+    if parsed is .Err(.Unsupported) && p.cursor.index == i && p.at_word("except") &&
+        p.failure is .Other {
+        return syntax_token(p, source, file, "invalid syntax", mode)?
     }
     .None
 }
@@ -268,15 +272,42 @@ fn root_assignment(tokens: Vec<Token>, mode: InputMode) -> Option<u64> {
 }
 
 fn completed_root(source: Source, move tokens: Vec<Token>, mode: InputMode, i: u64) -> bool {
-    let at = tokens[i].start
-    tokens.truncate(i)
-    emit(mut tokens, "ENDMARKER", at, at)
-    let stream = TokenStream { source: source_text(source.normalized) ?? return false, tokens: move tokens }
-    let cursor = stream.cursor()
-    let p = Parser { stream: move stream, cursor, scanner: Scanner { layout: new_layout() },
-        arena: coral.ast.new_arena() }
+    let p = root_parser(source, move tokens, mode, i, false) ?? return false
     let parsed = try grammar_root(mut p, mode, [])
     parsed is .Ok(_)
+}
+
+fn root_parser(source: Source, move tokens: Vec<Token>, mode: InputMode, i: u64, assignment: bool)
+    -> Parser fails { SourceError } {
+    let at = tokens[i].start
+    tokens.truncate(i)
+    // A trailing comma terminates an eval tuple at a logical newline.
+    if assignment && mode == .Eval { emit(mut tokens, "NEWLINE", at, at) }
+    emit(mut tokens, "ENDMARKER", at, at)
+    let stream = TokenStream { source: source_text(source.normalized)?, tokens: move tokens }
+    let cursor = stream.cursor()
+    Parser { stream: move stream, cursor, scanner: Scanner { layout: new_layout() },
+        arena: coral.ast.new_arena() }
+}
+
+fn root_issue(source: Source, move tokens: Vec<Token>, mode: InputMode, i: u64, file: str)
+    -> Option<Diagnostic> fails { SourceError } {
+    let stop = tokens[i].end
+    let named = tokens[i].exact == "COLONEQUAL"
+    let at = tokens[i].start
+    let p = root_parser(source, move tokens, mode, i, true)?
+    let cursor = p.cursor
+    let parsed = try grammar_root(mut p, mode, [])
+    if parsed is .Err(.Unsupported) && p.failure is .MissingElse { body, condition } && p.at("NEWLINE") {
+        return expression_span(p, body, condition, file, mode, "expected 'else' after 'if' expression")?
+    }
+    // A named assignment cannot supply a lambda parameter default.
+    if parsed is .Ok(_) || (named && parsed is .Err(.Unsupported) && p.at("NEWLINE") &&
+        p.failure is .Other && cursor.index < i && p.stream.tokens[cursor.index].kind == "NAME" &&
+        source.normalized[p.stream.tokens[cursor.index].start..p.stream.tokens[cursor.index].end] == "lambda") {
+        return .Some(syntax_span(source, file, at, stop, "invalid syntax", mode)?)
+    }
+    .None
 }
 
 // A suite colon can rule out a parenthesized header before EOF.
@@ -440,11 +471,8 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
     }
     if (mode == .Eval || mode == .FuncType) && prior.is_none() && field.is_none() &&
         result is .Err(.Layout) && retry && issue.is_some() && root_assignment(tokens, mode) is .Some(i) {
-        let start = tokens[i].start
-        let stop = tokens[i].end
-        if completed_root(source, move tokens, mode, i) {
-            return .Some(syntax_span(source, file, start, stop, "invalid syntax", mode) ?? return issue)
-        }
+        let root = root_issue(source, move tokens, mode, i, file) ?? .None
+        if root.is_some() { return root }
         return issue
     }
     // A later indentation conflict cannot displace a rejected eval
@@ -472,6 +500,10 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
             if earlier is .Some(d) && d.lineno <= open.lineno { return earlier }
         } else if (field.is_some() && retry) ||
             (result is .Err(.Literal) && scanner.modes.lone_close.is_none()) {
+            if field.is_none() && !scanner.modes.frames.is_empty() {
+                let handler = handler_lookahead(source, tokens, file, mode) ?? .None
+                if handler.is_some() { return handler }
+            }
             let earlier = open_prefix(source, tokens.clone(), file, mode, true) ?? .None
             if earlier.is_some() { return earlier }
         }
