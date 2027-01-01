@@ -47,8 +47,10 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
         if p.at("SLASH") {
             if p.minor < 8 { fail .Unsupported }
             if keyword_only {
-                if signature.vararg is .Some(arg) && starred_annotation(p, arg) { fail .Unsupported }
-                p.failure = .BadSignature { kind, reason: .LateSlash }
+                let reason: SignatureError = if signature.vararg is .Some(arg) && starred_annotation(p, arg) {
+                    .Invalid
+                } else { .LateSlash }
+                p.failure = .BadSignature { kind, reason }
                 fail .Unsupported
             }
             if !signature.posonlyargs.is_empty() {
@@ -108,8 +110,9 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
             bare_star = p.at("COMMA")
             if !bare_star {
                 let arg = parameter(mut p, depth, kind, true)?
-                if p.at("EQUAL") && !starred_annotation(p, arg) {
-                    p.failure = .BadSignature { kind, reason: .VariadicDefault }
+                if p.at("EQUAL") {
+                    let reason: SignatureError = if starred_annotation(p, arg) { .Invalid } else { .VariadicDefault }
+                    p.failure = .BadSignature { kind, reason }
                     fail .Unsupported
                 }
                 let more = parameter_end(mut p, mut arg, kind)?
@@ -118,9 +121,9 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
                 continue
             }
         } else {
-            if p.at("LPAR") && !keyword_only && signature.posonlyargs.is_empty() &&
-                signature.defaults.is_empty() {
-                p.failure = .BadSignature { kind, reason: .Grouped }
+            if p.at("LPAR") {
+                let plain = !keyword_only && signature.posonlyargs.is_empty() && signature.defaults.is_empty()
+                p.failure = .BadSignature { kind, reason: if plain { .Grouped } else { .Invalid } }
                 fail .Unsupported
             }
             let at = p.stream.tokens[p.cursor.index].start
@@ -207,7 +210,9 @@ fn assignment_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { 
 }
 
 fn named_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
-    if p.name_followed("COLONEQUAL")? { return assignment_expression(mut p, depth)? }
+    if p.name_followed("COLONEQUAL")? && !p.at_word("None") && !p.at_word("True") && !p.at_word("False") {
+        return assignment_expression(mut p, depth)?
+    }
     eval_expression(mut p, depth)?
 }
 

@@ -152,12 +152,17 @@ fn assignment_or_expression(mut p: Parser) -> coral.ast.Stmt fails { EvalError }
     let grouped = p.at("LPAR")
     let start = p.start()
     let target = star_expressions(mut p, 0)?
+    if p.at("COLONEQUAL") {
+        p.failure = .Statement(.Walrus { item: target })
+        fail .Unsupported
+    }
     if p.at("EQUAL") {
         let targets: Vec<coral.ast.ExprId> = []
         let value = target
         while p.at("EQUAL") {
             if !p.arena.store_target(value) {
-                p.failure = .Assignment { value, first: targets.is_empty() }
+                let previous: Option<coral.ast.ExprId> = if targets.len() == 1 && bare { .Some(target) } else { .None }
+                p.failure = .Assignment { value, first: targets.is_empty(), previous }
                 fail .Unsupported
             }
             targets.push(value)

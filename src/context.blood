@@ -63,6 +63,21 @@ fn valid_parameters(args: Arguments, mut context: Symbols) -> bool {
     true
 }
 
+// A lone starred store is legal in the AST. Record the compiler
+// failure but still visit its binding for higher-priority scope errors.
+fn Arena.store_operand(a: Arena, id: ExprId, mut names: Symbols) -> ExprId {
+    if a.expressions[id.index].node is .Starred { value, .. } {
+        names.compiler_error(a.expressions[id.index].span, "starred assignment target must be in a list or tuple")
+        return value
+    }
+    id
+}
+
+fn Arena.check_target(a: Arena, id: ExprId, mut names: Symbols) -> bool {
+    let target = a.store_operand(id, mut names)
+    a.collect_target(target, names.private_prefix, mut names.seen) && a.check_value(target, mut names)
+}
+
 // Only direct binding names participate in walrus conflicts. An attribute
 // receiver or subscript index is evaluated, not bound by the for clause.
 fn Arena.collect_target(a: Arena, root: ExprId, prefix: str, mut names: Set<str>) -> bool {
@@ -129,7 +144,8 @@ fn Checks.comprehension(mut c: Checks, arena: Arena, scope: Scope, generators: V
     let targets: Vec<ExprId> = []
     for clause in generators {
         targets.push(clause.target)
-        if !arena.collect_target(clause.target, names_scope.private_prefix, mut names) { return false }
+        let operand = arena.store_operand(clause.target, mut names_scope)
+        if !arena.collect_target(operand, names_scope.private_prefix, mut names) { return false }
         if clause.is_async != 0 && !scope.lambda_body { c.uses_async = true }
         if clause.is_async != 0 && !generator && !scope.awaits && !c.postponed && !names_scope.local_annotation {
             names_scope.compiler_error(span, "asynchronous comprehension outside of an asynchronous function")
@@ -434,7 +450,7 @@ fn Arena.check_suite(a: Arena, body: Vec<StmtId>, mut names: Symbols, flow: Flow
                     .Assign { targets, value, .. } => {
                         if !a.check_value(value, mut names) { return false }
                         for target in targets {
-                            if !a.collect_target(target, names.private_prefix, mut names.seen) || !a.check_value(target, mut names) {
+                            if !a.check_target(target, mut names) {
                                 return false
                             }
                         }
@@ -462,7 +478,7 @@ fn Arena.check_suite(a: Arena, body: Vec<StmtId>, mut names: Symbols, flow: Flow
                         // Target legality and annotation uses still matter.
                         if simple == 0 && value.is_none() && a.expressions[target.index].node is .Name { .. } {
                             if !a.check_expression(target, mut names, false) { return false }
-                        } else if !a.collect_target(target, names.private_prefix, mut names.seen) || !a.check_value(target, mut names) {
+                        } else if !a.check_target(target, mut names) {
                             return false
                         }
                         // Function-local annotations are visited for symbols
@@ -517,8 +533,8 @@ fn Arena.check_compound(a: Arena, index: u64, span: Span, mut names: Symbols, fl
                 }
                 names.uses_async = true
             }
-            a.check_value(iter, mut names) && a.collect_target(target, names.private_prefix, mut names.seen) &&
-                a.check_value(target, mut names) && a.check_suite(body, mut names, flow.loop_body()) &&
+            a.check_value(iter, mut names) && a.check_target(target, mut names) &&
+                a.check_suite(body, mut names, flow.loop_body()) &&
                 a.check_suite(orelse, mut names, flow)
         }
         .With { items, body, .. } | .AsyncWith { items, body, .. } => {
@@ -531,7 +547,7 @@ fn Arena.check_compound(a: Arena, index: u64, span: Span, mut names: Symbols, fl
             for item in items {
                 if !a.check_value(item.context_expr, mut names) { return false }
                 if item.optional_vars is .Some(target) {
-                    if !a.collect_target(target, names.private_prefix, mut names.seen) || !a.check_value(target, mut names) {
+                    if !a.check_target(target, mut names) {
                         return false
                     }
                 }
