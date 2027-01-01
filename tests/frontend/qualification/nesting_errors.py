@@ -20,7 +20,7 @@ def cases():
         if 28 <= i <= 32:
             require(mode == "exec", i)
             yield f"nest-{i}", text
-    for i, (text, valid, _) in enumerate(nesting.key_cases()):
+    for i, (text, valid) in enumerate(nesting.key_cases()):
         if i in (24, 32):
             require(not valid and text.startswith("("*127 + "{not:"), i)
             yield f"key-{i}", text
