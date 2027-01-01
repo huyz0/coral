@@ -41,7 +41,7 @@ def inventory():
         require(key not in prior | reserved and table[key] == (line, kind, "-"), key)
         prior.add(key)
     require(len(prior) == 411, "overlapping grammar entries")
-    return seen
+    return table, reserved, prior, seen
 
 
 def cases():
@@ -62,7 +62,7 @@ def cases():
 def check(stage, exe):
     path = stage/"input.py"
     checks, trees, records = [], defaultdict(list), []
-    seen = inventory()
+    seen = inventory()[3]
     tested = set()
     for key, source, message, target in cases():
         for mode in ordinary.MODES:
