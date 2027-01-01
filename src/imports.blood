@@ -73,7 +73,7 @@ fn import_statement(mut p: Parser) -> coral.ast.Stmt fails { EvalError } {
             if alias.name == "annotations" { p.flags.annotations = true }
         }
     }
-    p.arena.simple_node(.ImportFrom { module: move module, names: move names, level })
+    p.arena.simple_node(.ImportFrom { module: move module, names: move names, level: .Some(level) })
 }
 
 namespace coral.ast

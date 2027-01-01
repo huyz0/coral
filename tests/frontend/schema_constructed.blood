@@ -1,0 +1,118 @@
+namespace coral.ast
+
+// Shape fixtures only. Empty suites and missing locations are legal model
+// states even where a compiler would reject the tree.
+@derive(std.Json)
+struct Constructed { arena: Arena, root: Root }
+
+fn schema_simple(mut a: Arena, move node: SimpleStmt, span: Span) -> StmtId {
+    let item = a.simple_node(move node)
+    a.stmt(item, span)
+}
+
+fn model(span: Span) -> Constructed {
+    let a = Arena {}
+    let x = a.expr(.Name { id: "ξ", ctx: .Load }, span)
+    let args = a.signature(Arguments { args: [Arg { arg: "x", span }] })
+    let kw = Keyword { arg: .Some("k"), value: x, span }
+    let expressions: Vec<Expr> = [
+        .BoolOp { op: .And, values: [] },
+        .NamedExpr { target: x, value: x },
+        .BinOp { left: x, op: .Add, right: x },
+        .UnaryOp { op: .Not, operand: x },
+        .Lambda { args, body: x },
+        .IfExp { r#test: x, body: x, orelse: x },
+        .Dict { keys: [], values: [] },
+        .Set { elts: [] },
+        .ListComp { elt: x, generators: [] },
+        .SetComp { elt: x, generators: [] },
+        .DictComp { key: x, value: x, generators: [] },
+        .GeneratorExp { elt: x, generators: [] },
+        .Await(x), .Yield(.None), .YieldFrom(x),
+        .Compare { left: x, ops: [], comparators: [] },
+        .Call { func: x, args: [], keywords: [kw] },
+        .FormattedValue { value: x, conversion: -1, format_spec: .None },
+        .JoinedStr([]),
+        .Constant { value: .Null, kind: .None },
+        .Attribute { value: x, attr: "a", ctx: .Load },
+        .Subscript { value: x, slice: x, ctx: .Load },
+        .Starred { value: x, ctx: .Load },
+        .List { elts: [], ctx: .Load }, .Tuple { elts: [], ctx: .Load },
+        .Slice { lower: .None, upper: .None, step: .None }
+    ]
+    let body: Vec<StmtId> = []
+    for expr in move expressions {
+        let id = a.expr(move expr, span)
+        body.push(a.stmt(.Expr(id), span))
+    }
+    let alias = Alias { name: "y", asname: .None, span }
+    let simple: Vec<SimpleStmt> = [
+        .Return(.None), .Delete([]),
+        .Assign { targets: [], value: x, type_comment: .None },
+        .AugAssign { target: x, op: .Add, value: x },
+        .AnnAssign { target: x, annotation: x, value: .None, simple: 1 },
+        .Raise { exc: .None, cause: .None },
+        .Assert { r#test: x, msg: .None },
+        .Import([]), .Import([alias]),
+        .ImportFrom { module: .Some("pkg"), names: [], level: .None },
+        .ImportFrom { module: .Some("pkg"), names: [], level: .Some(0) },
+        .Global([]), .Nonlocal([]), .Pass, .Break, .Continue
+    ]
+    for stmt in move simple {
+        body.push(schema_simple(mut a, move stmt, span))
+    }
+    let or_id = a.pattern(.MatchOr([]),
+        Span { lineno: 1, col_offset: 0, end_lineno: .Some(1), end_col_offset: .Some(2) })
+    let branch = MatchCase { pattern: or_id, guard: .None, body: [] }
+    let handler = Handler { r#type: .None, name: .None, body: [], span }
+    let compounds: Vec<Compound> = [
+        .FunctionDef { name: "f", args, body: [], decorator_list: [], returns: .None,
+            type_comment: .None, type_params: [] },
+        .AsyncFunctionDef { name: "f", args, body: [], decorator_list: [], returns: .None,
+            type_comment: .None, type_params: [] },
+        .ClassDef { name: "C", bases: [], keywords: [], body: [], decorator_list: [], type_params: [] },
+        .TypeAlias { name: x, type_params: [], value: x },
+        .For { target: x, iter: x, body: [], orelse: [], type_comment: .None },
+        .AsyncFor { target: x, iter: x, body: [], orelse: [], type_comment: .None },
+        .While { r#test: x, body: [], orelse: [] }, .If { r#test: x, body: [], orelse: [] },
+        .With { items: [], body: [], type_comment: .None },
+        .AsyncWith { items: [], body: [], type_comment: .None },
+        .Match { subject: x, cases: [] }, .Match { subject: x, cases: [branch] },
+        .Try { body: [], handlers: [handler], orelse: [], finalbody: [] },
+        .TryStar { body: [], handlers: [], orelse: [], finalbody: [] }
+    ]
+    for stmt in move compounds {
+        body.push(a.compound(move stmt, span))
+    }
+    Constructed { arena: move a, root: .Module { body: move body, type_ignores: [] } }
+}
+
+pub fn schema_model(which: str) -> str {
+    if which == "empty" {
+        return std.json.encode(Constructed { arena: Arena {}, root: .Interactive([]) })
+    }
+    let span = Span { lineno: 1, col_offset: 0,
+        end_lineno: if which == "line" { .Some(1) } else { .None },
+        end_col_offset: if which == "column" { .Some(2) } else { .None } }
+    std.json.encode(model(span))
+}
+
+namespace coral
+
+pub fn schema_wire(which: str) -> str fails { EvalError, SourceError } {
+    if which == "source" {
+        let raw = std.bytes.of_str("from pkg import x\nfrom . import y\nfrom ...pkg import z\n")
+        return std.json.encode(parse_configured(compilation_source(raw)?, .Exec, FutureFlags {})?)
+    }
+    coral.ast.schema_model(which)
+}
+
+namespace coral.schema_test
+
+pub fn main() fails { coral.EvalError, coral.SourceError, std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let wire = coral.schema_wire(args[0])?
+        std.sys.Stdio.write_out(std.bytes.of_str(wire))?
+    }
+}
