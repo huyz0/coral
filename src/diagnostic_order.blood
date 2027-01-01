@@ -437,6 +437,10 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
                 if d.category == "ValueError" { return early }
                 if field is .Some(f) && (f.issue.lineno < d.lineno ||
                     (f.issue.lineno == d.lineno && f.issue.offset <= d.offset)) { break }
+                // A spec can end at the quote with its opening brace
+                // still on the stack. Preserve the later bracket error.
+                if literal && field.is_none() && d.msg == "f-string: expecting ':' or '}'" &&
+                    (spec_close(source, tokens, scanner, file, mode) ?? .None).is_some() { break }
                 if literal || open { return early }
             }
             break
@@ -444,8 +448,14 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
         // Conversion validation needs a lookahead. An open field at
         // physical EOF can prevent it from seeing the next token.
         if open && field is .Some(f) && !scanner.modes.frames.is_empty() &&
-            f.cutoff+1 == tokens.len() && f.issue.msg.starts_with("f-string: invalid conversion character") &&
-            issue is .Some(d) && d.msg == "'{' was never closed" { field = .None }
+            f.issue.msg.starts_with("f-string: invalid conversion character") &&
+            issue is .Some(d) && d.msg == "'{' was never closed" {
+            let stop = tokens.len()
+            while stop > f.cutoff && (tokens[stop-1].kind == "COMMENT" || tokens[stop-1].kind == "NL") {
+                stop -= 1
+            }
+            if stop <= f.cutoff+1 { field = .None }
+        }
     }
     let prior = prefix_issue(source, tokens, file, retry) ?? .None
     if !streaming && source.repairs.is_empty() && field.is_none() {
