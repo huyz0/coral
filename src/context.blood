@@ -75,12 +75,13 @@ fn Arena.store_operand(a: Arena, id: ExprId, mut names: Symbols) -> ExprId {
 
 fn Arena.check_target(a: Arena, id: ExprId, mut names: Symbols) -> bool {
     let target = a.store_operand(id, mut names)
-    a.collect_target(target, names.private_prefix, mut names.seen) && a.check_value(target, mut names)
+    a.collect_target(target, names.private_prefix, mut names.seen, mut names.fault) && a.check_value(target, mut names)
 }
 
 // Only direct binding names participate in walrus conflicts. An attribute
 // receiver or subscript index is evaluated, not bound by the for clause.
-fn Arena.collect_target(a: Arena, root: ExprId, prefix: str, mut names: Set<str>) -> bool {
+fn Arena.collect_target(a: Arena, root: ExprId, prefix: str, mut names: Set<str>,
+    mut fault: Option<ContextFault>) -> bool {
     if a.expressions[root.index].node is .Starred { .. } { return false }
     let pending: Vec<ExprId> = [root]
     while !pending.is_empty() {
@@ -95,11 +96,23 @@ fn Arena.collect_target(a: Arena, root: ExprId, prefix: str, mut names: Set<str>
                 let star = false
                 for i in 0..elts.len() {
                     let item = elts[i]
-                    if a.expressions[item.index].node is .Starred { value, .. } {
-                        if star || i >= 256 { return false }
+                    if a.expressions[item.index].node is .Starred { .. } {
+                        if fault.is_none() && (star || i >= 256) {
+                            let msg = if star { "multiple starred expressions in assignment" }
+                                else { "too many expressions in star-unpacking assignment" }
+                            fault = .Some(ContextFault { stage: "compile", span: a.expressions[id.index].span, msg })
+                        }
                         star = true
-                        pending.push(value)
-                    } else { pending.push(item) }
+                    }
+                }
+                // The unpack operation precedes its children. Visit nested
+                // targets left to right without abandoning symbol analysis.
+                let i = elts.len()
+                while i > 0 {
+                    i -= 1
+                    let item = elts[i]
+                    if a.expressions[item.index].node is .Starred { value, .. } { pending.push(value) }
+                    else { pending.push(item) }
                 }
             }
             _ => return false,
@@ -145,7 +158,7 @@ fn Checks.comprehension(mut c: Checks, arena: Arena, scope: Scope, generators: V
     for clause in generators {
         targets.push(clause.target)
         let operand = arena.store_operand(clause.target, mut names_scope)
-        if !arena.collect_target(operand, names_scope.private_prefix, mut names) { return false }
+        if !arena.collect_target(operand, names_scope.private_prefix, mut names, mut names_scope.fault) { return false }
         if clause.is_async != 0 && !scope.lambda_body { c.uses_async = true }
         if clause.is_async != 0 && !generator && !scope.awaits && !c.postponed && !names_scope.local_annotation {
             names_scope.compiler_error(span, "asynchronous comprehension outside of an asynchronous function")

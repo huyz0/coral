@@ -39,6 +39,26 @@ fn nul_chunk_fault(rest: [u8], encoding: SourceEncoding) -> Option<DecoderFault>
     .Some(DecoderFault { index: i, width, pending })
 }
 
+// The file error path re-reads the requested physical line into a
+// 1000-byte C buffer, reserving one byte for the terminator. Limit the
+// encoded input before decoding: the boundary can split a scalar.
+fn stream_excerpt(prior: Source, line: u64) -> str fails { SourceError } {
+    let first = prior.at_column(line, 0)?.original
+    if prior.original.len()-first <= 999 { return prior.physical_line(line)? }
+    let end = first+999
+    loop {
+        let result = try decode_body(prior.original[first..end], 0, prior.encoding)
+        if result is .Ok(text) {
+            if end != first+999 { text.push("�") }
+            return text
+        }
+        // The complete line decoded strictly, so only the last scalar
+        // can need repair (up to three buffered bytes for UTF-8).
+        if end == first+996 { fail .InvalidPosition }
+        end -= 1
+    }
+}
+
 fn nul_chunk_issue(raw: [u8], file: str, encoding: SourceEncoding, fault: DecoderFault,
     start: u64, delivered: u64) -> Option<Diagnostic> {
     let i = start+fault.index
@@ -63,7 +83,7 @@ fn nul_chunk_issue(raw: [u8], file: str, encoding: SourceEncoding, fault: Decode
     while end > 0 && raw[end-1] != 10 && raw[end-1] != 13 { end -= 1 }
     let prior = source_bytes(raw[0..end]) ?? return .None
     let line = prior.lines.len()-1
-    let text = prior.physical_line(line) ?? return .None
+    let text = stream_excerpt(prior, line) ?? return .None
     .Some(Diagnostic { stage: "decode", filename: file.clone(), lineno: line,
         offset: -1, text: .Some(text.replace("\r\n", "\n").replace("\r", "\n")),
         msg: "(unicode error) $reason" })

@@ -50,6 +50,10 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     let result = try grammar_root(mut p, mode, [])
     if !(result is .Err(.Unsupported)) || p.at("ENDMARKER") { return .None }
     let i = p.cursor.index
+    if !literal {
+        let early = signature_prefix(mut p, file, mode)?
+        if early.is_some() { return early }
+    }
     // These retries require real lookahead beyond a complete
     // disjunction. The synthetic sentinel was excluded above.
     if !literal && !p.in_replacement {
@@ -337,6 +341,9 @@ fn adjacent_conditional(p: Parser, soft: bool, file: str, mode: InputMode)
     let retry = Parser { stream: move stream, cursor: p.cursor, scanner: Scanner { layout: new_layout() },
         arena: coral.ast.new_arena() }
     let result = try eval_expression(mut retry, 0)
+    if result is .Err(.Unsupported) && retry.failure is .RequiredParameter { .. } {
+        return required_prefix(retry, file, mode)?
+    }
     if result is .Err(.Unsupported) && retry.failure is .MissingElse { body, condition } {
         let d = expression_span(retry, body, condition, file, mode, "expected 'else' after 'if' expression")?
         return adjacency_line(retry.stream, retry.cursor, move d)?

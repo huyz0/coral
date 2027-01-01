@@ -44,6 +44,10 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
     let star: u64 = 0
     let slash_defaults: u64 = 0
     while !p.at(end) {
+        if p.at("COMMA") {
+            p.failure = .BadSignature { kind, reason: .Invalid }
+            fail .Unsupported
+        }
         if p.at("SLASH") {
             if p.minor < 8 { fail .Unsupported }
             if keyword_only {
@@ -136,6 +140,10 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
                     p.failure = .BadSignature { kind, reason: .MissingDefault }
                     fail .Unsupported
                 }
+                if kind == .Function && p.at("COLON") {
+                    p.failure = .BadSignature { kind, reason: .Invalid }
+                    fail .Unsupported
+                }
                 let first = p.stream.tokens[p.cursor.index].start
                 let value = eval_expression(mut p, depth) catch { error => {
                     // A multiplication missing its operand can end at the
@@ -161,6 +169,8 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
                 if more || p.at(end) {
                     let repeat = more && !signature.posonlyargs.is_empty()
                     p.failure = .RequiredParameter { at, end: stop, kind, repeat, both }
+                } else if kind == .Function && p.at("COLON") {
+                    p.failure = .BadSignature { kind, reason: .Invalid }
                 }
                 fail .Unsupported
             }
