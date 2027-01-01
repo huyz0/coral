@@ -153,7 +153,8 @@ fn field_precedence(source: Source, tokens: Vec<Token>, scanner: Scanner, file: 
                 }
             }
         }
-        if field.is_some() && failure is .Some(.Layout) && scanner.layout.error_at < source.normalized.len() &&
+        if field.is_some() && !scanner.modes.frames.is_empty() && failure is .Some(.Layout) &&
+            scanner.layout.error_at < source.normalized.len() &&
             source.normalized.byte(scanner.layout.error_at) == 92 {
             let at = scanner.layout.error_at
             if at+1 == source.normalized.len() {

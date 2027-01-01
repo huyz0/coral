@@ -664,6 +664,8 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
             if field is .Some(f) && issue is .Some(d) && d.msg.ends_with("was never closed") &&
                 f.issue.msg.starts_with("f-string: invalid conversion character '") &&
                 f.cutoff+1 < tokens.len() && tokens[f.cutoff+1].kind == "NL" { return issue }
+            if field is .Some(f) && issue is .Some(d) && d.msg.ends_with("was never closed") &&
+                scanner.modes.frames.is_empty() && d.lineno < f.issue.lineno { return issue }
             if field is .Some(f) && (f.issue.msg.starts_with("f-string: invalid conversion character '") ||
                 f.issue.msg.starts_with("f-string: conversion type")) && retry {
                 return .Some(f.issue.clone())
