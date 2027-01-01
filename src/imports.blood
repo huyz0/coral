@@ -30,15 +30,27 @@ fn import_names(mut p: Parser, dotted: bool, grouped: bool) -> Vec<coral.ast.Ali
         if !p.at("COMMA") { break }
         p.advance()?
         if grouped && p.at("RPAR") { break }
+        if !grouped && !dotted && p.at("NEWLINE") {
+            p.failure = .Statement(.ImportComma)
+            fail .Unsupported
+        }
     }
     names
 }
 
 fn import_statement(mut p: Parser) -> coral.ast.Stmt fails { EvalError } {
+    let first = p.stream.tokens[p.cursor.index].start
     let direct = p.at_word("import")
     p.advance()?
     if direct {
         let names = import_names(mut p, true, false)?
+        if p.at_word("from") {
+            for name in names {
+                if name.asname.is_some() { fail .Unsupported }
+            }
+            p.failure = .Statement(.ImportOrder { first })
+            fail .Unsupported
+        }
         return p.arena.simple_node(.Import(move names))
     }
     let level: u64 = 0

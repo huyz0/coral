@@ -133,6 +133,10 @@ fn sequence_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
         }
         let star = p.at("STAR")
         let item = if star { starred(mut p, depth, true)? } else { named_expression(mut p, depth)? }
+        if !star && p.at("COLONEQUAL") {
+            p.failure = .Statement(.Walrus { item })
+            fail .Unsupported
+        }
         if p.for_clause() {
             if !star && elts.is_empty() {
                 return sequence_comp(mut p, depth, start, item, parens, false)?

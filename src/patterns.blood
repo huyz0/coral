@@ -6,6 +6,10 @@ pub fn Arena.pattern(mut a: Arena, move node: Pattern, span: Span) -> PatternId 
     PatternId { index }
 }
 
+pub fn Arena.pattern_span(a: Arena, id: PatternId) -> Span {
+    a.patterns[id.index].span
+}
+
 namespace coral
 
 // A match header must end the logical line with a colon. Look ahead
@@ -126,7 +130,14 @@ fn case_pattern(mut p: Parser, depth: u64) -> coral.ast.PatternId fails { EvalEr
     }
     if p.at_word("as") {
         p.advance()?
-        let name = capture_name(mut p)?
+        let name = capture_name(mut p) catch { error => {
+            if p.failure is .Other { p.failure = .Statement(.AsTarget) }
+            fail error
+        } }
+        if p.at("DOT") || p.at("LPAR") || p.at("EQUAL") {
+            p.failure = .Statement(.BadCapture)
+            fail .Unsupported
+        }
         let span = p.location(start)
         item = p.arena.pattern(.MatchAs { pattern: .Some(item), name: .Some(move name) }, span)
     }
@@ -245,7 +256,10 @@ fn class_pattern(mut p: Parser, depth: u64, start: Mark, cls: coral.ast.ExprId)
             p.advance()?
             keywords.push(case_pattern(mut p, depth)?)
         } else {
-            if !attrs.is_empty() { fail .Unsupported }
+            if !attrs.is_empty() {
+                p.failure = .Statement(.ClassArguments { depth })
+                fail .Unsupported
+            }
             positional.push(case_pattern(mut p, depth)?)
         }
         if !p.at("COMMA") { break }
