@@ -5,6 +5,7 @@ enum StatementError {
     ImportComma, ImportOrder { first: u64 },
     MixedHandlers { at: u64 }, ExceptionList { item: coral.ast.ExprId },
     ClassArguments { depth: u64 }, AsTarget, BadCapture, BadCondition, YieldAssignment { item: coral.ast.ExprId },
+    MissingChain { first: coral.ast.ExprId, right: coral.ast.ExprId }, InvalidTail,
     Target { item: coral.ast.ExprId, augmented: bool }, Walrus { item: coral.ast.ExprId }
 }
 
@@ -68,7 +69,9 @@ fn target_issue(mut p: Parser, item: coral.ast.ExprId, augmented: bool, file: st
     -> Option<Diagnostic> fails { SourceError } {
     let fallback = syntax_token(p, p.stream.source, file, "invalid syntax", mode)?
     let target = item
-    let .Some(kind) = target_description(p, item) else { return fallback }
+    let kind = if augmented && p.arena.expression(item) is .Some(node) && node.node is .Starred { .. } {
+        "starred"
+    } else { target_description(p, item) ?? return fallback }
     let message = if augmented {
         "'$kind' is an illegal expression for augmented assignment"
     } else if kind == "list" || kind == "tuple" {
@@ -213,7 +216,19 @@ fn statement_issue(mut p: Parser, reason: StatementError, file: str, mode: Input
             return expression_span(p, item, item, file, mode, "assignment to yield expression not possible")?
         }
         .Target { item, augmented } => return target_issue(mut p, item, augmented, file, mode)?,
-        .Walrus { item } => {
+        .InvalidTail => return fallback,
+        .MissingChain { first: left, right } => {
+            let message = "invalid syntax. Maybe you meant '==' or ':=' instead of '='?"
+            return expression_span(p, left, right, file, mode, message)?
+        }
+        .Walrus { item: operand } => {
+            let item = operand
+            // A comma exposes the final expression to the named-expression
+            // retry. A parenthesized tuple is itself the operand.
+            if p.arena.expression(item) is .Some(expr) && expr.node is .Tuple { elts, .. } &&
+                !elts.is_empty() && expression_start(p, item)? is .Some(at) && bare_tuple_target(p, at) {
+                item = elts[elts.len()-1]
+            }
             let .Some(kind) = target_description(p, item) else { return fallback }
             // A bare NAME at a statement root cannot start a walrus.
             // Only grouped names and named expressions reach the

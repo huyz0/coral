@@ -85,10 +85,10 @@ fn missing_item(mut p: Parser, at: u64) -> bool {
             }
             break
         }
-        // A closing brace can follow a dangling binary operator in a
-        // dictionary value. Require the same left operand proof as for
+        // Closing brackets and braces can follow a dangling infix in a
+        // display. Require the same left operand proof as for
         // commas, keeping starred displays and field retries separate.
-        if !p.at("RBRACE") { return false }
+        if !p.at("RBRACE") && !p.at("RSQB") { return false }
     } else if !(p.at("LPAR") || p.at("COMMA")) { return false }
     // A replacement field can require a dedicated f-string diagnostic.
     let fields: u64 = 0
@@ -150,7 +150,11 @@ fn field_issue(s: Source, file: str, scanner: Scanner, mode: InputMode) -> Optio
     }
     if c != 33 || !frame.seen || at+1 >= text.len() { return .None }
     let start = at+1
-    while start < text.len() && horizontal(text.byte(start)) { start += 1 }
+    while start < text.len() {
+        if horizontal(text.byte(start)) || text.byte(start) == 10 { start += 1; continue }
+        if text.byte(start) != 35 { break }
+        while start < text.len() && text.byte(start) != 10 { start += 1 }
+    }
     let end = start
     while end < text.len() {
         let width = name_width(text, end, end == start)
@@ -158,13 +162,24 @@ fn field_issue(s: Source, file: str, scanner: Scanner, mode: InputMode) -> Optio
         end += width
     }
     if end == start {
-        if start >= text.len() || text.byte(start) >= 128 { return .None }
+        if start == text.len() {
+            return .Some(syntax_span(s, file, at, at+1, "f-string: invalid conversion character", mode)?)
+        }
+        if text.byte(start) >= 128 { return .None }
         let msg = if text.byte(start) == 125 || text.byte(start) == 58 {
             "f-string: missing conversion character"
         } else { "f-string: invalid conversion character" }
         let lit = literal_extent(text, start)
-        let stop = if lit.kind == "NUMBER" || lit.kind == "STRING" { lit.end } else { start+1 }
+        let stop = start+1
+        if lit.kind == "NUMBER" || lit.kind == "STRING" { stop = lit.end }
+        else {
+            while stop < text.len() && stop-start < 3 && text.byte(stop) < 128 { stop += 1 }
+            while stop > start+1 && operator_kind(text[start..stop]) == "" { stop -= 1 }
+        }
         return .Some(syntax_span(s, file, start, stop, msg, mode)?)
+    }
+    if hard_keyword(text[start..end]) {
+        return .Some(syntax_span(s, file, start, end, "f-string: invalid conversion character", mode)?)
     }
     if start != at+1 {
         let msg = "f-string: conversion type must come right after the exclamanation mark"
@@ -185,6 +200,7 @@ fn condition_issue(mut p: Parser, first: u64, value: coral.ast.ExprId, file: str
         .Attribute { .. } => "attribute",
         .Subscript { .. } => "subscript",
         .Call { .. } => "function call",
+        .BinOp { .. } => "expression",
         .BoolOp { .. } => {
             if p.stream.source.at_utf8_column(item.span.lineno, item.span.col_offset)?.normalized == first {
                 return syntax_token(p, p.stream.source, file, "invalid syntax", mode)?
@@ -230,7 +246,8 @@ fn condition_issue(mut p: Parser, first: u64, value: coral.ast.ExprId, file: str
         return adjacency_line(p.stream, p.cursor, .Some(move d))?
     }
     let msg = "cannot assign to $kind here. Maybe you meant '==' instead of '='?"
-    .Some(syntax_span(s, file, start.normalized, end.normalized, msg, mode)?)
+    let d = syntax_span(s, file, start.normalized, end.normalized, msg, mode)?
+    adjacency_line(p.stream, p.cursor, .Some(move d))?
 }
 
 @derive(Copy)
@@ -464,6 +481,15 @@ fn adjacent_issue(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnosti
         }
         return .None
     } }
+    // On a scanner cutoff a bare right operand may still acquire
+    // trailers. Only a real following token proves it complete.
+    if !p.resolve_names && p.at("ENDMARKER") { return .None }
+    // Reading a subsequent physical line can expose the unclosed
+    // delimiter before the adjacent expression has been confirmed.
+    // A later opener cannot displace an already confirmed pair.
+    if !p.resolve_names && unmatched_open(p.stream.tokens) is .Some(open) &&
+        p.stream.source.at_normalized(p.stream.tokens[p.cursor.index].start)?.line >
+        p.stream.source.at_normalized(open)?.line { return .None }
     let d = comma_span(p, left.id, right, file, mode)?
     adjacency_line(p.stream, p.cursor, move d)?
 }
@@ -745,16 +771,31 @@ fn call_order_issue(mut p: Parser, mapping: bool, depth: u64, file: str, mode: I
     let start = p.line_start
     let end = p.end
     let opening = p.start()
+    if p.at("LESS") { return syntax_token(p, source, file, "invalid syntax", mode)? }
     let suffix = try argument_items(mut p, depth, false, opening)
     let msg = if mapping { "positional argument follows keyword argument unpacking" }
         else { "positional argument follows keyword argument" }
     // After a keyword, the retry may finish an argument before a
     // colon or reach a more specific error in its expression.
     if suffix is .Err(.Unsupported) {
-        if (p.resolve_names || p.at("COMMA") || p.at("RPAR")) && p.failure is .MissingElse { body, condition } {
-            return expression_span(p, body, condition, file, mode, "expected 'else' after 'if' expression")?
+        if !p.at("ENDMARKER") && p.failure is .MissingElse { body, condition } {
+            if !p.resolve_names && continued_condition(p) { return .None }
+            let d = expression_span(p, body, condition, file, mode, "expected 'else' after 'if' expression")?
+            return adjacency_line(p.stream, p.cursor, move d)?
         }
-        if p.at("COLON") && p.disjunction is .Some(left) && left.end == p.end {
+        if p.failure is .PartialCondition { body, first } {
+            if p.at_word("lambda") && first == p.cursor.index { return syntax_token(p, source, file, msg, mode)? }
+            return condition_prefix(p, body, first, file, mode)?
+        }
+        if (p.at("EXCLAMATION") || p.at("SEMI") || p.at_word("else")) && !p.in_replacement {
+            if saved.index+1 < p.cursor.index && p.stream.tokens[saved.index+1].exact == "COLONEQUAL" {
+                p.cursor.index = saved.index+1
+                return syntax_token(p, source, file, "invalid syntax", mode)?
+            }
+            return syntax_token(p, source, file, msg, mode)?
+        }
+        if p.at("COLON") && (after_conditional(p) ||
+            (p.disjunction is .Some(left) && left.end == p.end)) {
             return syntax_token(p, source, file, msg, mode)?
         }
     }
@@ -764,7 +805,19 @@ fn call_order_issue(mut p: Parser, mapping: bool, depth: u64, file: str, mode: I
     if p.failure is .Display(reason) {
         return display_issue(mut p, reason, file, mode)?
     }
-    if p.resolve_names && (p.at("NAME") || p.at("FSTRING_START")) {
+    if p.failure is .CallOrder { mapping: inner, depth: nested } && nested > depth && p.at("NAME") {
+        // Prove the inner suffix independently. A closed nested call
+        // can commit before the outer call sees its closing parenthesis.
+        let mark = p.start()
+        let result = try argument_items(mut p, nested, false, mark)
+        if result is .Ok(_) {
+            let message = if inner { "positional argument follows keyword argument unpacking" }
+                else { "positional argument follows keyword argument" }
+            return .Some(syntax_span(source, file, p.end-1, p.end, message, mode)?)
+        }
+        return .None
+    }
+    if p.at("NAME") || p.at("NUMBER") || p.at("FSTRING_START") {
         let issue = adjacent_issue(mut p, file, mode)?
         if issue.is_some() { return issue }
     }
@@ -779,6 +832,10 @@ fn call_order_issue(mut p: Parser, mapping: bool, depth: u64, file: str, mode: I
         if (p.at("COLON") && before == "LPAR") || infix(before).is_some() {
             return syntax_token(p, source, file, msg, mode)?
         }
+    }
+    if saved.index < p.cursor.index && p.stream.tokens[saved.index].exact == "LPAR" && missing_operand(p) {
+        p.cursor = saved
+        return syntax_token(p, source, file, "invalid syntax", mode)?
     }
     // A trailing comma can complete the second args sequence.
     // A following '=' cannot start another item and owns the range.
@@ -833,7 +890,9 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     // A misplaced clause can itself look like a suite header. Its
     // missing body must not displace the error on the clause token.
     let pos = source.at_normalized(t.start)?
-    let inline_error = p.failure is .CallOrder { .. } || (p.failure is .Other && p.at("NAME"))
+    let inline_error = p.failure is .CallOrder { .. } || p.failure is .MissingElse { .. } ||
+        p.failure is .PartialCondition { .. } || (p.failure is .Other &&
+            (p.at("NAME") || (p.at("COLON") && after_conditional(p))))
     if prior is .Some(d) && !(inline_error && d.msg.starts_with("expected an indented block") &&
         d.lineno == pos.line && d.offset > pos.column.to_i64()+1) && (d.lineno < pos.line || (d.lineno == pos.line &&
         (!misplaced || d.offset <= pos.column.to_i64()+1) &&
@@ -1023,6 +1082,17 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
     if complete && p.failure is .Other {
+        if rejected_raise(p) { return syntax_token(p, source, file, "invalid syntax", mode)? }
+        if (p.at("EXCLAMATION") || p.at("SEMI")) && !p.in_replacement && i > 0 {
+            let t = p.stream.tokens[i-1]
+            if infix(t.exact).is_some() || (t.kind == "NAME" && source.normalized[t.start..t.end] == "else") {
+                return syntax_token(p, source, file, "invalid syntax", mode)?
+            }
+        }
+        if p.at("RBRACE") && p.failed_key is .Some(first) && first < i &&
+            (p.stream.tokens[first].exact == "PLUS" || p.stream.tokens[first].exact == "MINUS") {
+            return syntax_token(p, source, file, "invalid syntax", mode)?
+        }
         if bad_parameter(p) { return syntax_token(p, source, file, "invalid syntax", mode)? }
         if p.at("EQUAL") && p.disjunction is .Some(left) && left.end == p.end && left.first > 0 {
             let origin = p.stream.tokens[left.first-1].exact
@@ -1044,6 +1114,9 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         if (mode == .Exec || mode == .Single) && p.at("LBRACE") && simple_reference(p.stream, i) &&
             p.disjunction is .Some(left) && left.end == p.end {
             let right = try eval_expression(mut p, 0)
+            if right is .Err(.Unsupported) && p.failure is .Display(.DictionaryValue) && p.at("STAR") {
+                return display_issue(mut p, .DictionaryValue, file, mode)?
+            }
             if right is .Err(.Unsupported) && p.failure is .DictKey { item } {
                 return key_issue(p, item, file, mode)?
             }
@@ -1069,7 +1142,7 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
             let line = p.line
             let start = p.line_start
             let parsed_right = try eval_expression(mut p, 0)
-            if parsed_right is .Ok(_) && p.line_end() {
+            if (parsed_right is .Ok(_) && p.line_end()) || p.failure is .Field(.Operator { .. }) {
                 return adjacency_line(p.stream, p.cursor, move issue)?
             }
             p.cursor = first
@@ -1087,7 +1160,7 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     if complete && (current.exact == "ELLIPSIS" || p.at("FSTRING_START")) && !generic {
         let fallback = syntax_token(p, source, file, "invalid syntax", mode)?
         let d = adjacent_issue(mut p, file, mode)?
-        if d.is_none() && p.stream.tokens[i].kind == "FSTRING_START" && before == "NAME" { return fallback }
+        if d.is_none() && p.stream.tokens[i].kind == "FSTRING_START" && (before == "NAME" || before == "NUMBER") { return fallback }
         return d
     }
     if !generic && complete && p.failure is .Other && missing_item(mut p, i) {

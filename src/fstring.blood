@@ -19,6 +19,7 @@ struct FStack {
     diagnostic: bool = false,
     // Only the literal-region scanner can distinguish a lone close
     // from a doubled brace or the end of a replacement field.
+    nested_limit: Option<u64> = .None,
     lone_close: Option<u64> = .None
 }
 
@@ -86,7 +87,7 @@ fn FStack.region(mut f: FStack, text: str, start: u64, mut layout: Layout,
                 f_operator(mut tokens, "RBRACE", i)
                 f.frames.truncate(top)
             } else {
-                if frame.fields >= 3 { fail .TooDeep }
+                if frame.fields >= 3 { f.nested_limit = .Some(i); fail .TooDeep }
                 // After a nested replacement, doubled opening braces in
                 // the remaining spec again behave like escaped text.
                 if spec { f.frames[top].mode = .SpecTail }

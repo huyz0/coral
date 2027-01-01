@@ -50,6 +50,40 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     let result = try grammar_root(mut p, mode, [])
     if !(result is .Err(.Unsupported)) || p.at("ENDMARKER") { return .None }
     let i = p.cursor.index
+    if !literal {
+        let early = signature_prefix(mut p, file, mode)?
+        if early.is_some() { return early }
+    }
+    // These retries require real lookahead beyond a complete
+    // disjunction. The synthetic sentinel was excluded above.
+    if !literal && !p.in_replacement {
+        if p.failure is .MissingElse { body, condition } {
+            if continued_condition(p) { return .None }
+            let d = expression_span(p, body, condition, file, mode, "expected 'else' after 'if' expression")?
+            return adjacency_line(p.stream, p.cursor, move d)?
+        }
+        if p.failure is .PartialCondition { body, first } {
+            if p.at_word("lambda") && first == i { return syntax_token(p, source, file, "invalid syntax", mode)? }
+            return condition_prefix(p, body, first, file, mode)?
+        }
+        if p.failure is .Display(.DictionaryValue) && p.at("STAR") {
+            return display_issue(mut p, .DictionaryValue, file, mode)?
+        }
+        if p.failure is .Statement(.Walrus { item }) && p.at("COLONEQUAL") {
+            let next = p.cursor
+            next.bump(p.stream)
+            if p.stream.tokens[next.index].exact == "LPAR" {
+                next.bump(p.stream)
+                if p.stream.tokens[next.index].exact == "EXCLAMATION" {
+                    return statement_issue(mut p, .Walrus { item }, file, mode)?
+                }
+            }
+        }
+        if (p.failure is .Other && (p.at("EXCLAMATION") || p.at("COLONEQUAL"))) ||
+            (p.at("COLON") && p.failure is .Other && after_conditional(p)) {
+            return syntax_token(p, source, file, "invalid syntax", mode)?
+        }
+    }
     // An eval root cannot begin a compound statement, assignment
     // or annotation. The real delimiter disproves it before the scan
     // cutoff. A lambda colon belongs to its own grammar instead.
@@ -81,7 +115,21 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
             return target_issue(mut p, item, false, file, mode)?
         }
     }
-    if p.failure is .DictKey { item } && (p.at("NAME") || p.at("STRING") || p.at("EQUAL") || p.at("FSTRING_START")) {
+    if !literal && p.failed_key is .Some(first) && first < i {
+        // A failed primary trailer leaves a complete simple key
+        // before its opening parenthesis.
+        if first+1 < i && p.stream.tokens[first].kind == "NAME" && p.stream.tokens[first+1].exact == "LPAR" &&
+            (p.at("NAME") || p.failure is .CallOrder { .. }) {
+            p.cursor.index = first
+            p.line = 1
+            p.line_start = 0
+            let mark = p.start()
+            let key = atom_literal(mut p, mark) ?? return .None
+            return key_issue(p, key, file, mode)?
+        }
+        if missing_operand(p) { return syntax_token(p, source, file, "invalid syntax", mode)? }
+    }
+    if p.failure is .DictKey { item } && (p.at("COMMA") || p.at("NAME") || p.at("STRING") || p.at("EQUAL") || p.at("FSTRING_START")) {
         return key_issue(p, item, file, mode)?
     }
     if p.failure is .CallOrder { mapping, depth } {
@@ -110,6 +158,12 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         }
         return .None
     }
+    if p.failure is .Display(.NoArgument { at }) && p.at("COMMA") {
+        return display_issue(mut p, .NoArgument { at }, file, mode)?
+    }
+    if p.failure is .Display(.InvalidOperand) && p.at("STAR") {
+        return syntax_token(p, source, file, "invalid syntax", mode)?
+    }
     if p.failure is .Display(.KeywordTarget { item }) {
         return display_issue(mut p, .KeywordTarget { item }, file, mode)?
     }
@@ -127,6 +181,7 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         return .None
     }
     if !(p.failure is .Other) { return .None }
+    if rejected_raise(p) || rejected_element_tail(p) { return syntax_token(p, source, file, "invalid syntax", mode)? }
     if p.delete_item is .Some(first) && p.at("COMMA") { return deletion_issue(p, first, file, mode)? }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
     if p.failed_key is .Some(first) {
@@ -145,8 +200,9 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         return .None
     }
     if (p.at("COLON") && (before == "LPAR" || before == "LSQB" || (before == "COMMA" && p.failed_key.is_some()))) ||
-        (p.at("LESS") && (before == "NEWLINE" || before == "" || before == "COLON")) ||
-        (p.at("COMMA") && infix(before).is_some() && missing_item(mut p, i)) ||
+        (p.at("LESS") && (before == "NEWLINE" || before == "" || before == "COLON" ||
+            before == "EQUAL" || (before == "COMMA" && p.failed_key.is_some()))) ||
+        ((p.at("COMMA") || p.at("RBRACE") || p.at("RSQB")) && infix(before).is_some() && missing_item(mut p, i)) ||
         (p.at("FSTRING_START") && before == "NAME" && i > 1 && p.stream.tokens[i-2].kind == "NAME" &&
             source.normalized[p.stream.tokens[i-2].start..p.stream.tokens[i-2].end] != "return") ||
         (p.at("STRING") && before == "COMMA" && p.disjunction.is_none()) {
@@ -154,11 +210,37 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     }
     let .Some(left) = p.disjunction else { return .None }
     if p.end != left.end { return .None }
+    if p.at("LBRACE") && simple_reference(p.stream, i) {
+        let result = try eval_expression(mut p, 0)
+        if result is .Err(.Unsupported) && p.failure is .Display(.DictionaryValue) && p.at("STAR") {
+            return display_issue(mut p, .DictionaryValue, file, mode)?
+        }
+        return .None
+    }
+    if p.at_word("except") && left.first > 0 && p.stream.tokens[left.first-1].exact == "EQUAL" {
+        return syntax_token(p, source, file, "invalid syntax", mode)?
+    }
+    if !p.in_replacement && p.at("FSTRING_START") && inside_sequence(p, left.first) {
+        return adjacent_issue(mut p, file, mode)?
+    }
+    if !p.in_replacement && p.at("NAME") && !(p.name_followed("LPAR") ?? false) {
+        if inside_sequence(p, left.first) {
+            return adjacent_issue(mut p, file, mode)?
+        }
+        if p.name_followed("EQUAL") ?? false {
+            return syntax_token(p, source, file, "invalid syntax", mode)?
+        }
+        if p.name_followed("NAME") ?? false {
+            return adjacent_conditional(p, false, file, mode)?
+        }
+    }
     // Parsing the adjacent call can advance the lookahead across a
     // physical newline. Only a completed right operand can do so.
     if !p.in_replacement && simple_reference(p.stream, i) && (p.name_followed("LPAR") ?? false) {
         let issue = syntax_token(p, source, file, "invalid syntax", mode)?
-        let _ = eval_expression(mut p, 0) ?? return .None
+        let result = try eval_expression(mut p, 0)
+        if result is .Err(.Unsupported) && p.failure is .CallOrder { .. } { return issue }
+        if !(result is .Ok(_)) { return .None }
         if p.line_end() { return adjacency_line(p.stream, p.cursor, move issue)? }
         return .None
     }
@@ -183,7 +265,8 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
 fn condition_prefix(p: Parser, body: coral.ast.ExprId, first: u64, file: str, mode: InputMode)
     -> Option<Diagnostic> fails { SourceError } {
     if !(p.at("NEWLINE") || p.at("RPAR") || p.at("RSQB") || p.at("RBRACE") ||
-        p.at("COLON") || p.at("COMMA") || p.at("SEMI")) { return .None }
+        p.at("COLON") || p.at("COMMA") || p.at("SEMI") || p.at("EQUAL") ||
+        p.at_word("else") || p.at_word("and") || p.at_word("or") || p.at("EXCLAMATION")) { return .None }
     let i = p.cursor.index
     while i > first {
         i -= 1
@@ -210,7 +293,7 @@ fn condition_prefix(p: Parser, body: coral.ast.ExprId, first: u64, file: str, mo
     let at = s.at_utf8_column(a.span.lineno, a.span.col_offset)?.normalized
     let end = s.at_utf8_column(b.span.end_lineno ?? b.span.lineno, b.span.end_col_offset ?? b.span.col_offset)?.normalized
     let d = syntax_span(s, file, at, end, "expected 'else' after 'if' expression", mode)?
-    adjacency_line(p.stream, TokenCursor { index: i }, .Some(move d))?
+    adjacency_line(p.stream, p.cursor, .Some(move d))?
 }
 
 // An unannotated first positional parameter must finish before another
@@ -261,6 +344,9 @@ fn adjacent_conditional(p: Parser, soft: bool, file: str, mode: InputMode)
     let retry = Parser { stream: move stream, cursor: p.cursor, scanner: Scanner { layout: new_layout() },
         arena: coral.ast.new_arena() }
     let result = try eval_expression(mut retry, 0)
+    if result is .Err(.Unsupported) && retry.failure is .RequiredParameter { .. } {
+        return required_prefix(retry, file, mode)?
+    }
     if result is .Err(.Unsupported) && retry.failure is .MissingElse { body, condition } {
         let d = expression_span(retry, body, condition, file, mode, "expected 'else' after 'if' expression")?
         return adjacency_line(retry.stream, retry.cursor, move d)?
@@ -289,4 +375,55 @@ fn inside_sequence(p: Parser, first: u64) -> bool {
         }
     }
     false
+}
+
+// A colon after the conditional test suppresses the missing-else
+// suggestion. Only use this fallback in a failed expression.
+fn after_conditional(p: Parser) -> bool {
+    let i = p.cursor.index
+    while i > 0 {
+        i -= 1
+        let token = p.stream.tokens[i]
+        if token.kind == "NEWLINE" || token.exact == "COLON" { return false }
+        if token.kind == "NAME" && p.stream.source.normalized[token.start..token.end] == "if" {
+            return i > 0 && p.stream.tokens[i-1].kind != "NEWLINE"
+        }
+    }
+    false
+}
+
+// With an open delimiter the next physical line can supply a second
+// operand. Do not commit before the scanner reaches that line.
+fn continued_condition(p: Parser) -> bool {
+    let i = p.cursor.index
+    i > 0 && p.stream.tokens[i-1].kind == "NL"
+}
+
+// A second display item can rule out a comprehension or a key-value
+// pair before a missing closer is scanned. The parser must have stopped
+// at the actual offending token. A valid slice consumes its colon and
+// a generator in a call has its own dedicated argument diagnostic.
+fn rejected_element_tail(p: Parser) -> bool {
+    let i = p.cursor.index
+    if i == 0 { return false }
+    let tokens = p.stream.tokens
+    if p.at_word("if") {
+        // A starred display operand stops at bitwise_or. In a call a
+        // starred_expression admits the full conditional expression.
+        return i >= 3 && tokens[i-1].kind == "NAME" && tokens[i-1].end == p.end &&
+            tokens[i-2].exact == "STAR" && tokens[i-3].exact == "COMMA" && inside_sequence(p, i-3)
+    }
+    if !p.at("COLON") && !p.at_word("for") { return false }
+    let .Some(left) = p.disjunction else { return false }
+    left.end == p.end && left.first > 0 && tokens[left.first-1].exact == "COMMA" &&
+        inside_sequence(p, left.first)
+}
+
+// An assignment cannot extend a completed raise operand.
+fn rejected_raise(p: Parser) -> bool {
+    if !p.at("EQUAL") { return false }
+    let .Some(left) = p.disjunction else { return false }
+    if left.end != p.end || left.first == 0 { return false }
+    let t = p.stream.tokens[left.first-1]
+    t.kind == "NAME" && p.stream.source.normalized[t.start..t.end] == "raise"
 }

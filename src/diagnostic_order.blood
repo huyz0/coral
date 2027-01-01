@@ -57,6 +57,7 @@ fn prefix_issue(s: Source, tokens: Vec<Token>, file: str, retry: bool)
     let line: u64 = 0
     let comment = text.len()
     let incomplete_header = false
+    let colon = false
     for t in tokens {
         if t.kind == "COMMENT" { comment = t.start; continue }
         if t.kind == "NL" || t.kind == "ENCODING" { continue }
@@ -84,7 +85,10 @@ fn prefix_issue(s: Source, tokens: Vec<Token>, file: str, retry: bool)
         }
         if t.kind == "DEDENT" || t.kind == "ENDMARKER" { continue }
         if t.kind == "NEWLINE" {
-            incomplete_header = !suite_name(first).is_empty() || first == "async"
+            // A one-line try suite still needs a real handler lookahead.
+            // Its next INDENT must not preempt invalid_try_stmt.
+            incomplete_header = first == "try" || ((!suite_name(first).is_empty() || first == "async") && !colon)
+            colon = false
             if last == "COLON" && !(first == "except*" && count == 3) && (count > 2 || first == "try" || first == "else" || first == "finally" || first == "except") {
                 header = suite_name(first)
             }
@@ -110,6 +114,7 @@ fn prefix_issue(s: Source, tokens: Vec<Token>, file: str, retry: bool)
             first = text[t.start..t.end].clone()
         }
         if count == 1 && first == "except" && t.exact == "STAR" { first = "except*" }
+        if t.exact == "COLON" { colon = true }
         count += 1
         last = t.exact.clone()
     }
@@ -389,7 +394,8 @@ fn failed_before_indent(source: Source, move tokens: Vec<Token>, mode: InputMode
         arena: coral.ast.new_arena() }
     let parsed = try grammar_root(mut p, mode, [])
     if !(parsed is .Err(.Unsupported)) { return false }
-    if p.failure is .CallOrder { .. } || p.at("LESS") || p.at("NEWLINE") { return true }
+    if p.failure is .CallOrder { .. } || p.failure is .Handler || p.failure is .Statement(.Target { .. }) ||
+        p.at("LESS") || p.at("NEWLINE") || p.at("COLON") || p.at("NAME") { return true }
     if !(p.failure is .Other) { return false }
     let .Some(left) = p.disjunction else { return false }
     if p.at("NAME") && (p.name_followed("EQUAL") ?? false) && left.end == p.end { return true }
@@ -427,7 +433,7 @@ fn spec_close(s: Source, tokens: Vec<Token>, scanner: Scanner, file: str, mode: 
             if retry.layout.closers.len() == 1 && tail[tail.len()-1].exact == "COLON" { break }
         }
         i = retry.offset
-    } else if !(frame.mode is .Spec) || tokens[tokens.len()-1].exact != "COLON" { return .None }
+    } else if !(frame.mode is .SpecTail) && (!(frame.mode is .Spec) || tokens[tokens.len()-1].exact != "COLON") { return .None }
     while i < limit && text.byte(i) != frame.quote {
         let c = text.byte(i)
         if c == 123 || c == 125 || c == 92 { return .None }
@@ -466,13 +472,30 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
         // completed lines and pending replacement-field diagnostics.
         retry = scanner.modes.lone_close.is_some() || retry_allowed(scanner, source.normalized, error)
     }
+    if !streaming && source.repairs.is_empty() {
+        let failure: Option<ScanError> = if result is .Err(e) { .Some(e) } else { .None }
+        let first = field_precedence(source, tokens, scanner, file, mode, field, issue, failure, retry)
+        if first.is_some() { return first }
+    }
     if !streaming && result is .Err(_) && source.repairs.is_empty() {
+        // A failed join also permits the tokenizer to report an
+        // earlier unclosed group. Compare it with a completed field
+        // using the same ordering as an EOF delimiter failure.
+        if result is .Err(.Layout) && retry && scanner.modes.frames.is_empty() &&
+            scanner.layout.error_at < source.normalized.len() && field is .Some(f) &&
+            unmatched_open(tokens) is .Some(start) &&
+            (source.at_normalized(start) ?? return .None).line < f.issue.lineno {
+            issue = delimiter_issue(source, tokens, scanner, source.normalized.len(), file, mode) ?? .None
+        }
         let open = result is .Err(.Layout) && scanner.layout.error_at == source.normalized.len()
         let literal = result is .Err(.Literal) && scanner.modes.lone_close.is_none()
         for token in tokens {
             if token.kind != "FSTRING_START" { continue }
             let early = completed_field(source, tokens.clone(), file, mode, field) ?? .None
             if early is .Some(d) {
+                if d.msg == "f-string: expecting ':' or '}'" && scanner.modes.frames.is_empty() &&
+                    issue is .Some(scan) && (scan.msg.starts_with("unmatched") ||
+                    scan.msg.starts_with("closing parenthesis")) { return issue }
                 if d.category == "ValueError" { return early }
                 if field is .Some(f) && (f.issue.lineno < d.lineno ||
                     (f.issue.lineno == d.lineno && f.issue.offset <= d.offset)) { break }
@@ -480,10 +503,45 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
                 // still on the stack. Preserve the later bracket error.
                 if literal && field.is_none() && d.msg == "f-string: expecting ':' or '}'" &&
                     (spec_close(source, tokens, scanner, file, mode) ?? .None).is_some() { break }
-                if literal || open { return early }
+                if open && issue is .Some(scan) && d.lineno == scan.lineno &&
+                    d.msg.starts_with("f-string: expecting '=',") && !tokens.is_empty() &&
+                    (source.at_normalized(tokens[tokens.len()-1].start) ?? return .None).line > d.lineno &&
+                    scanner.modes.frames.is_empty() { return issue }
+                if literal || open || scanner.modes.lone_close.is_some() || d.msg == "f-string: expecting '!', or ':', or '}'" ||
+                    d.msg == "f-string: expecting ':' or '}'" { return early }
             }
             break
         }
+        if literal && field.is_none() && !scanner.modes.frames.is_empty() {
+            let frame = scanner.modes.frames[scanner.modes.frames.len()-1]
+            if frame.mode is .SpecTail && frame.width == 1 {
+                let start = unmatched_open(tokens)
+                let stop = tokens[tokens.len()-1].end
+                if stop < source.normalized.len() && source.normalized.byte(stop) == frame.quote &&
+                    start is .Some(at) && (source.at_normalized(at) ?? return .None).line < (source.at_normalized(stop) ?? return .None).line {
+                    return delimiter_issue(source, tokens, scanner, source.normalized.len(), file, mode) ?? .None
+                }
+            }
+        }
+        // An invalid non-name token rejects the conversion immediately.
+        // A completed field can also reject its conversion before the
+        // scanner reaches an unfinished literal tail.
+        if field is .Some(f) && f.cutoff < tokens.len() {
+            let t = tokens[f.cutoff]
+            // The conversion parser skipped trivia and reached a name.
+            // A later delimiter error cannot hide its non-adjacency.
+            if f.issue.msg.starts_with("f-string: conversion type") { retry = true }
+            if (!scanner.modes.frames.is_empty() && (f.issue.msg == "f-string: invalid conversion character" ||
+                f.issue.msg == "f-string: missing conversion character") &&
+                t.kind != "NL" && t.kind != "COMMENT" && t.exact != "RBRACE" &&
+                source.normalized.byte(t.start) != 92) ||
+                (literal && scanner.modes.frames.len() > 0 &&
+                (scanner.modes.frames[scanner.modes.frames.len()-1].mode is .Literal ||
+                scanner.modes.frames[scanner.modes.frames.len()-1].mode is .SpecTail) &&
+                f.issue.msg.contains("conversion character")) { retry = true }
+
+        }
+        if result is .Err(.InvalidCharacter) && field.is_some() { retry = true }
         // Conversion validation needs a lookahead. An open field at
         // physical EOF can prevent it from seeing the next token.
         if open && field is .Some(f) && !scanner.modes.frames.is_empty() &&
@@ -498,6 +556,26 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
                 !hard_keyword(source.normalized[tokens[f.cutoff].start..tokens[f.cutoff].end])) {
                 field = .None
             }
+        }
+    }
+    if !streaming && field is .Some(f) && f.issue.msg.starts_with("f-string: invalid conversion character '") &&
+        f.cutoff < tokens.len() {
+        let j = f.cutoff+1
+        while j < tokens.len() && (tokens[j].kind == "NL" || tokens[j].kind == "COMMENT") { j += 1 }
+        if j < tokens.len() && tokens[j].exact != "RBRACE" && tokens[j].exact != "COLON" &&
+            (retry || !scanner.modes.frames.is_empty()) {
+            let d = syntax_span(source, file, tokens[j].start, tokens[j].end,
+                "f-string: expecting ':' or '}'", mode) ?? return .None
+            field = .Some(PendingField { issue: move d, cutoff: f.cutoff })
+            retry = true
+        } else if j < tokens.len() && tokens[j].exact == "COLON" &&
+            !scanner.modes.frames.is_empty() && result is .Err(_) {
+            field = .None
+        } else if j > f.cutoff+1 && j < tokens.len() {
+            let d = f.issue.clone()
+            let pos = source.at_normalized(tokens[f.cutoff].start) ?? return .None
+            d.text = .Some(error_line(source.normalized, pos, false))
+            field = .Some(PendingField { issue: move d, cutoff: f.cutoff })
         }
     }
     let prior = prefix_issue(source, tokens, file, retry) ?? .None
@@ -553,25 +631,72 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
     if !streaming && source.repairs.is_empty() && (prior.is_none() ||
         (prior is .Some(d) && d.msg == "unexpected indent")) {
         if field.is_none() && issue is .Some(open) && open.msg.ends_with("was never closed") {
+            if open.msg == "'(' was never closed" && !scanner.modes.frames.is_empty() &&
+                scanner.modes.frames[scanner.modes.frames.len()-1].mode is .SpecEnd {
+                let d = adjacent_field(source, tokens, file, mode, .None, .None, scanner) ?? .None
+                if d.is_some() { return d }
+            }
             let earlier = open_prefix(source, tokens.clone(), file, mode, false, false) ?? .None
             if earlier is .Some(d) && d.lineno <= open.lineno { return earlier }
+            if scanner.modes.frames.is_empty() && tokens.len() > 1 {
+                for i in 0..tokens.len() {
+                    if tokens[i].kind != "FSTRING_END" { continue }
+                    if i+2 < tokens.len() && tokens[i+1].kind == "NEWLINE" && mode == .Eval {
+                        let t = tokens[i+2]
+                        return .Some(syntax_span(source, file, t.start, t.end, "invalid syntax", mode) ?? return .None)
+                    }
+                    if i+1 >= tokens.len() || tokens[i+1].kind != "NEWLINE" {
+                        if i+1 < tokens.len() && tokens[i+1].kind == "FSTRING_START" { continue }
+                        if i < 2 || tokens[i-2].exact != "PLUS" { break }
+                    }
+                    let adjacent = adjacent_field(source, tokens, file, mode, .None, .None, scanner) ?? .None
+                    if adjacent.is_some() { return adjacent }
+                    break
+                }
+            }
         } else if prior.is_none() && ((field.is_some() && retry) ||
             (field is .Some(f) && f.issue.msg.starts_with("f-string: valid expression required") &&
-                !scanner.modes.frames.is_empty() && issue is .Some(d) && d.msg.starts_with("closing parenthesis")) ||
+                !scanner.modes.frames.is_empty() && issue is .Some(d) &&
+                (d.msg.starts_with("closing parenthesis") || d.msg.starts_with("f-string: unmatched"))) ||
             (result is .Err(.Literal) && scanner.modes.lone_close.is_none() &&
                 (field.is_some() || issue.is_none() || (issue is .Some(d) && d.msg.starts_with("unterminated f-string"))))) {
-            if field.is_none() && !scanner.modes.frames.is_empty() {
-                let handler = handler_lookahead(source, tokens, file, mode) ?? .None
-                if handler.is_some() { return handler }
+            if result is .Err(.Literal) && field is .Some(f) && f.cutoff < tokens.len() &&
+                (tokens[f.cutoff].kind == "NL" || tokens[f.cutoff].kind == "COMMENT") {
+                let failed = field_cutoff(source, tokens, scanner, file, mode) ?? .None
+                if failed is .Some(d) && d.msg.starts_with("unterminated triple-quoted") { return failed }
             }
             let missing = field is .Some(f) && f.issue.msg.starts_with("f-string: valid expression required")
             let earlier = open_prefix(source, tokens.clone(), file, mode, true, missing) ?? .None
-            if earlier.is_some() { return earlier }
+            if earlier is .Some(d) && d.msg != "invalid syntax" &&
+                !(d.msg == "':' expected after dictionary key" && field is .Some(f) &&
+                f.issue.msg == "f-string: missing conversion character") { return earlier }
+            if field is .Some(f) && issue is .Some(d) && d.msg.ends_with("was never closed") &&
+                f.issue.msg.starts_with("f-string: invalid conversion character '") &&
+                f.cutoff+1 < tokens.len() && tokens[f.cutoff+1].kind == "NL" { return issue }
+            if field is .Some(f) && issue is .Some(d) && d.msg.ends_with("was never closed") &&
+                scanner.modes.frames.is_empty() && d.lineno < f.issue.lineno { return issue }
+            if field is .Some(f) && (f.issue.msg.starts_with("f-string: invalid conversion character '") ||
+                f.issue.msg.starts_with("f-string: conversion type")) && retry {
+                return .Some(f.issue.clone())
+            }
+            let adjacent = adjacent_field(source, tokens, file, mode, field, issue, scanner) ?? .None
+            // A rejected eval root can precede the apparent adjacency.
+            if mode == .Eval && earlier is .Some(root) && adjacent is .Some(next) &&
+                (root.lineno < next.lineno || (root.lineno == next.lineno && root.offset < next.offset)) {
+                return earlier
+            }
+            if adjacent.is_some() { return adjacent }
+            if missing && issue is .Some(d) && d.msg.starts_with("f-string: unmatched") && field is .Some(f) {
+                if earlier.is_none() { return .Some(f.issue.clone()) }
+            }
+            if earlier.is_some() && (missing || (field is .Some(f) && f.issue.msg == "f-string: invalid conversion character" &&
+                (retry || result is .Err(.InvalidCharacter)))) { return earlier }
             // Only diagnose the unfinished field after ruling out a
             // completed reference immediately preceding the f-string.
             if result is .Err(.Literal) && !scanner.modes.frames.is_empty() &&
                 scanner.modes.lone_close.is_none() {
-                if field is .Some(f) && f.issue.msg.starts_with("f-string: valid expression required") {
+                if field is .Some(f) && (f.issue.msg.starts_with("f-string: valid expression required") ||
+                    (retry && f.issue.msg.contains("conversion character"))) {
                     return .Some(f.issue.clone())
                 }
                 if issue.is_none() { issue = field_cutoff(source, tokens, scanner, file, mode) ?? .None }

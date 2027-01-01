@@ -16,8 +16,11 @@ fn completed_field(source: Source, move tokens: Vec<Token>, file: str, mode: Inp
     // A resumed diagnostic scan can omit invalid conversion tokens.
     // A field closing after that cutoff cannot establish a debug value.
     if pending is .Some(f) && p.cursor.index >= f.cutoff { return .None }
+    if p.failure is .MissingElse { body, condition } && p.at("RBRACE") && p.in_replacement {
+        return expression_span(p, body, condition, file, mode, "expected 'else' after 'if' expression")?
+    }
     let .Field(reason) = p.failure else { return .None }
-    if reason is .Debug || reason is .Conversion || reason is .Format ||
+    if reason is .Operand { .. } || reason is .Missing || reason is .Debug || reason is .Conversion || reason is .Format ||
         reason is .MissingDebugText || reason is .Operator(_) {
         return field_diagnostic(mut p, source, reason, file, mode)?
     }
@@ -33,6 +36,26 @@ fn field_cutoff(s: Source, tokens: Vec<Token>, scanner: Scanner, file: str, mode
     // Command input carries a final newline beyond the closing quote.
     let end = text.len()
     if end > 0 && text.byte(end-1) == 10 { end -= 1 }
+    // The opening quote of a failed inner literal can precede a
+    // suffix. A matching outer quote at field depth closes no field.
+    if frame.mode is .Expression || frame.mode is .Debug || frame.mode is .Conversion {
+        let at = scanner.offset
+        if at >= last.end && at < end {
+            let lit = literal_extent(text, at)
+            if lit.kind == "ERROR" && lit.message.starts_with("unterminated") {
+                let start = at
+                if frame.mode is .Conversion && last.end == at && last.kind == "NAME" &&
+                    literal_extent(text, last.start).kind == "ERROR" { start = last.start }
+                let q = at
+                while q < end && !lit_quote(text.byte(q)) { q += 1 }
+                if q < end && text.byte(q) == frame.quote &&
+                    ((frame.width == 3) == (lit_byte(text, q+1) == frame.quote && lit_byte(text, q+2) == frame.quote)) {
+                    return .Some(scan_point(s, file, start, "f-string: expecting '}'", false)?)
+                }
+                return .Some(scan_point(s, file, start, lit.message, false)?)
+            }
+        }
+    }
     let quote = end
     if quote >= frame.width {
         let first = quote-frame.width
@@ -43,7 +66,17 @@ fn field_cutoff(s: Source, tokens: Vec<Token>, scanner: Scanner, file: str, mode
         if quote < end && quote >= last.end {
             return .Some(syntax_span(s, file, quote, end, "f-string: expecting '}', or format specs", mode)?)
         }
-        if mode == .Exec && frame.width == 1 {
+        // A spec quote may precede further tokens on the same line.
+        let at = last.end
+        while at < end && text.byte(at) != 10 {
+            if text.byte(at) == frame.quote && (frame.width == 1 ||
+                (lit_byte(text, at+1) == frame.quote && lit_byte(text, at+2) == frame.quote)) {
+                return .Some(syntax_span(s, file, at, at+frame.width, "f-string: expecting '}', or format specs", mode)?)
+            }
+            if text.byte(at) == 92 { at += 1 }
+            at += 1
+        }
+        if mode == .Exec && frame.width == 1 && frame.mode is .Spec {
             return delimiter_issue(s, tokens, scanner, text.len(), file, mode)?
         }
         let i = tokens.len()
@@ -51,7 +84,7 @@ fn field_cutoff(s: Source, tokens: Vec<Token>, scanner: Scanner, file: str, mode
             i -= 1
             if tokens[i].kind != "FSTRING_START" { continue }
             let start = tokens[i].start
-            let line = s.at_normalized(text.len())?.line
+            let line = s.at_normalized(if frame.width == 1 { at } else { text.len() })?.line
             let prefix = if frame.width == 3 { "triple-quoted " } else { "" }
             return .Some(scan_point(s, file, start,
                 "unterminated ${prefix}f-string literal (detected at line $line)", false)?)
@@ -66,6 +99,31 @@ fn field_cutoff(s: Source, tokens: Vec<Token>, scanner: Scanner, file: str, mode
     }
     if last.end < text.len() && text.byte(last.end) == 33 {
         return delimiter_issue(s, tokens, scanner, text.len(), file, mode)?
+    }
+    .None
+}
+
+// A failed expression before a semicolon ends the statement before the
+// scanner needs any token from a later literal. Prove the failure at
+// that separator, never at the sentinel.
+fn field_prefix(s: Source, tokens: Vec<Token>, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let separator = false
+    for t in tokens {
+        if t.exact == "SEMI" { separator = true }
+        if t.kind == "FSTRING_START" { break }
+    }
+    if !separator { return .None }
+    let window = tokens.clone()
+    let end = s.normalized.len()
+    emit(mut window, "ENDMARKER", end, end)
+    let stream = TokenStream { source: source_text(s.normalized)?, tokens: move window }
+    let cursor = stream.cursor()
+    let p = Parser { stream: move stream, cursor, resolve_names: false,
+        scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
+    let result = try grammar_root(mut p, mode, [])
+    if result is .Err(.Unsupported) && p.at("SEMI") && p.failure is .Other {
+        return syntax_token(p, s, file, "invalid syntax", mode)?
     }
     .None
 }

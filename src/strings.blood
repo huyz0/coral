@@ -120,6 +120,10 @@ fn string_region(mut p: Parser, mut parts: StringParts, raw: bool,
             let extent = LiteralExtent { kind: "STRING", start: start.offset, end: limit,
                 form: "text", radix: 0, raw, body: start.offset, limit, message: "", warning: "", at: 0 }
             let data = literal_value(p.stream.source.normalized, extent, p.resolve_names)
+            if !raw && !in_spec && data.message.starts_with("(unicode error)") {
+                p.failure = .Field(.Escape)
+                fail .Unsupported
+            }
             if data.deferred || data.message != "" { p.failure = .Deferred; fail .Unsupported }
             p.advance()?
             // The scanner consumes both braces but exposes the first.
