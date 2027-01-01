@@ -85,7 +85,22 @@ fn target_issue(mut p: Parser, item: coral.ast.ExprId, augmented: bool, file: st
     }
     p.advance() ?? return fallback
     if augmented { assignment_value(mut p) ?? return fallback }
-    else { eval_expression(mut p, 0) ?? return fallback }
+    else {
+        // A failed annotation can itself contain an earlier invalid
+        // production. Do not report an illegal target without a value.
+        p.failure = .Other
+        let value = try eval_expression(mut p, 0)
+        if value is .Err(.Unsupported) {
+            if p.failure is .CallOrder { mapping, depth } {
+                let issue = call_order_issue(mut p, mapping, depth, file, mode)?
+                if issue.is_some() { return issue }
+            } else if p.failure is .Other && p.at("NAME") {
+                let issue = adjacent_issue(mut p, file, mode)?
+                if issue.is_some() { return issue }
+            }
+        }
+        if !value.is_ok() { return fallback }
+    }
     let issue = expression_span(p, target, target, file, mode, message)?
     adjacency_line(p.stream, p.cursor, move issue)?
 }
