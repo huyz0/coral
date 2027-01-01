@@ -266,12 +266,13 @@ fn try_statement(mut p: Parser, nesting: Nesting, start: Mark)
     while p.at_word("except") {
         let clause = p.start()
         p.advance()?
-        if !handlers.is_empty() && star != p.at("STAR") { fail .Unsupported }
+        let mixed = !handlers.is_empty() && star != p.at("STAR")
         star = p.at("STAR")
         if star {
             if p.minor < 11 { fail .Unsupported }
             p.advance()?
         }
+        let marker_end = p.end
         let exception: Option<coral.ast.ExprId> = .None
         let name: Option<str> = .None
         if star && (p.at("COLON") || p.at("NEWLINE")) {
@@ -279,11 +280,22 @@ fn try_statement(mut p: Parser, nesting: Nesting, start: Mark)
             fail .Unsupported
         }
         if !p.at("COLON") && !p.at("NEWLINE") {
-            exception = .Some(eval_expression(mut p, 0)?)
+            let item = eval_expression(mut p, 0)?
+            if p.at("COMMA") {
+                p.failure = .Statement(.ExceptionList { item })
+                fail .Unsupported
+            }
+            exception = .Some(item)
             if p.at_word("as") {
                 p.advance()?
                 name = .Some(p.identifier()?)
             }
+        }
+        // The mixed-handler diagnostic needs a complete header. An
+        // invalid exception list or missing type has priority over it.
+        if mixed && p.at("COLON") {
+            p.failure = .Statement(.MixedHandlers { at: clause.offset, end: marker_end })
+            fail .Unsupported
         }
         let statements = suite(mut p, nesting)?
         let location = p.location(clause)
@@ -319,6 +331,7 @@ fn grouped_managers(mut p: Parser) -> bool fails { EvalError } {
     let depth: u64 = 1
     let first = true
     let empty = true
+    let alias = false
     let parameters: u64 = 0
     loop {
         if cursor.index+1 == p.stream.tokens.len() {
@@ -328,6 +341,10 @@ fn grouped_managers(mut p: Parser) -> bool fails { EvalError } {
         cursor.bump(p.stream)
         let token = p.stream.tokens[cursor.index]
         if depth == 0 {
+            // An internal 'as' excludes grouped expressions. On a
+            // missing colon let the same with_item parser validate
+            // the managers before suite_colon diagnoses the newline.
+            if alias && token.exact == "NEWLINE" { return true }
             if token.exact != "COLON" || empty { return false }
             // Only the ungrouped with production permits a type comment.
             // With (a,b) then parses a single tuple manager.
@@ -343,6 +360,7 @@ fn grouped_managers(mut p: Parser) -> bool fails { EvalError } {
             if token.exact == "NAME" {
                 let word = p.stream.source.normalized[token.start..token.end]
                 if word == "lambda" { parameters += 1 }
+                if word == "as" { alias = true }
                 if word == "for" || word == "yield" { return false }
             }
             if parameters > 0 && token.exact == "COLON" { parameters -= 1 }
@@ -368,6 +386,10 @@ fn with_statement(mut p: Parser, nesting: Nesting, start: Mark, asynchronous: bo
         let optional_vars: Option<coral.ast.ExprId> = .None
         if p.at_word("as") {
             p.advance()?
+            if p.at("RPAR") || p.at("COMMA") {
+                p.failure = .Statement(.BadCapture)
+                fail .Unsupported
+            }
             optional_vars = .Some(target_item(mut p, 0)?)
         }
         items.push(coral.ast.WithItem { context_expr, optional_vars })
