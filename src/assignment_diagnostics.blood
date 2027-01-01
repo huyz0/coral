@@ -43,6 +43,33 @@ fn chained_hint(p: Parser, previous: coral.ast.ExprId, value: coral.ast.ExprId, 
     expression_span(p, previous, right, file, mode, "invalid syntax. Maybe you meant '==' or ':=' instead of '='?")?
 }
 
+// The invalid named-expression retry consumes the RHS after a
+// bitwise_or target. Containers with an invalid child and ungrouped
+// lower-precedence expressions instead commit before reading that RHS.
+fn committed_store(p: Parser, value: coral.ast.ExprId) -> bool fails { SourceError } {
+    let id = value
+    if p.arena.expression(value) is .Some(root) && root.node is .Tuple { elts, .. } &&
+        !elts.is_empty() && expression_start(p, value)? is .Some(at) && bare_tuple_target(p, at) {
+        id = elts[elts.len()-1]
+        if p.end > 0 && p.stream.source.normalized.byte(p.end-1) == 44 { return true }
+    }
+    let .Some(item) = p.arena.expression(id) else { return false }
+    if item.node is .List { .. } || item.node is .Tuple { .. } || item.node is .Starred { .. } {
+        return invalid_store(p, id).is_some()
+    }
+    let span = item.span
+    let end = p.stream.source.at_utf8_column(span.end_lineno ?? span.lineno,
+        span.end_col_offset ?? span.col_offset)?.normalized
+    if end != p.end { return false }
+    let kind = target_description(p, id) ?? return false
+    excluded_hint(item.node, kind)
+}
+
+fn excluded_hint(node: coral.ast.Expr, kind: str) -> bool {
+    kind == "True" || kind == "False" || kind == "None" || kind == "comparison" ||
+        kind == "lambda" || node is .BoolOp { .. } || node is .IfExp { .. } || node is .UnaryOp { op: .Not, .. }
+}
+
 fn assignment_issue(p: Parser, value: coral.ast.ExprId, first: bool, previous: Option<coral.ast.ExprId>,
     file: str, mode: InputMode) -> Option<Diagnostic> fails { SourceError } {
     if previous is .Some(target) {
@@ -60,8 +87,7 @@ fn assignment_issue(p: Parser, value: coral.ast.ExprId, first: bool, previous: O
         let end = p.stream.source.at_utf8_column(span.end_lineno ?? span.lineno,
             span.end_col_offset ?? span.col_offset)?.normalized
         let grouped = p.end > end
-        let excluded = kind == "True" || kind == "False" || kind == "None" || kind == "comparison" ||
-            kind == "lambda" || item.node is .BoolOp { .. } || item.node is .IfExp { .. }
+        let excluded = excluded_hint(item.node, kind)
         let direct = id == value
         if !direct && p.arena.expression(value) is .Some(container) && container.node is .Tuple { .. } {
             let start = expression_start(p, value)? ?? return .None

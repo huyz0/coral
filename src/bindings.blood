@@ -169,6 +169,8 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
                 if more || p.at(end) {
                     let repeat = more && !signature.posonlyargs.is_empty()
                     p.failure = .RequiredParameter { at, end: stop, kind, repeat, both }
+                } else if kind == .Function && p.at("COLON") {
+                    p.failure = .BadSignature { kind, reason: .Invalid }
                 }
                 fail .Unsupported
             }

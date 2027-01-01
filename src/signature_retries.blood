@@ -73,6 +73,9 @@ fn signature_prefix(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnos
                     if p.stream.tokens[next.index].exact != "COMMA" { return .None }
                 }
                 .Invalid => if !p.at("COMMA") && !p.at("COLON") { return .None },
+                .AfterKeywords => {
+                    if !p.at("STAR") && !p.at("DOUBLESTAR") && !p.at("SLASH") { return .None }
+                }
                 .RepeatedSlash | .VariadicDefault | .KeywordDefault | .MissingDefault => {}
                 _ => return .None
             }
@@ -88,7 +91,7 @@ fn signature_prefix(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnos
             }
         }
         .Assignment { value, first, previous } => {
-            if p.arena.expression(value) is .Some(node) && node.node is .IfExp { .. } {
+            if p.at("EQUAL") && (!first || committed_store(p, value)?) {
                 return assignment_issue(p, value, first, previous, file, mode)?
             }
         }
