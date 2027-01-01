@@ -91,6 +91,10 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native and VM recovery tokens | public streams including missing commas | 48 / 48 | 0 | 0 | 0 | 0 |
 | Native and VM recovery requests | classifications and diagnostics per engine | 84 / 84 | 0 | 0 | 0 | 0 |
 | Native recovery operands | negative files and commands per lane | 6 / 6 | 0 | 0 | 0 | 0 |
+| Native and VM [expression retries](findings/m1-12-expression-retries.md) | repaired trees per engine | 16 / 16 | 0 | 0 | 0 | 0 |
+| Native and VM expression retry tokens | public token streams per engine | 60 / 60 | 0 | 0 | 0 | 0 |
+| Native and VM expression retry requests | classifications and diagnostics per engine | 105 / 105 | 0 | 0 | 0 | 0 |
+| Native expression retries | negative files and commands per lane | 11 / 11 | 0 | 0 | 0 | 0 |
 | Native and VM [Shift-JIS and Big5](findings/m1-12-multibyte.md) | pair lookup slots per engine, including holes | 65536 / 65536 | 0 | 0 | 0 | 0 |
 | Native and VM multibyte strict sources | single bytes and six coordinate maps per engine | 518 / 518 | 0 | 0 | 0 | 0 |
 | Native and VM multibyte frontend | valid trees and token streams per engine | 64 / 64 | 0 | 0 | 0 | 0 |
