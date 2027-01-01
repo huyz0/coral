@@ -25,8 +25,9 @@ fn comprehension_end(parts: Vec<coral.ast.Comprehension>) -> coral.ast.ExprId {
 
 fn unpack_assignment(mut p: Parser, at: u64, mapping: bool, file: str, mode: InputMode)
     -> Option<Diagnostic> fails { SourceError } {
-    p.advance() ?? return .None
-    let right = eval_expression(mut p, 0) ?? return .None
+    let fallback = syntax_token(p, p.stream.source, file, "invalid syntax", mode)?
+    p.advance() ?? return fallback
+    let right = eval_expression(mut p, 0) ?? return fallback
     let .Some(value) = p.arena.expression(right) else { return .None }
     let span = value.span
     let s = p.stream.source
@@ -91,6 +92,7 @@ fn display_issue(mut p: Parser, reason: DisplayError, file: str, mode: InputMode
         .DictionaryValue => {
             if p.at("STAR") {
                 p.advance() ?? return fallback
+                if p.at("RBRACE") { return syntax_token(p, p.stream.source, file, "invalid syntax", mode)? }
                 let _ = eval_binary(mut p, 0, 1) ?? return fallback
                 stop = lookahead_end(p)
                 "cannot use a starred expression in a dictionary value"

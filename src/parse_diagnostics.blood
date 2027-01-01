@@ -699,6 +699,20 @@ fn call_order_issue(mut p: Parser, mapping: bool, depth: u64, file: str, mode: I
     let suffix = try argument_items(mut p, depth, false, opening)
     let msg = if mapping { "positional argument follows keyword argument unpacking" }
         else { "positional argument follows keyword argument" }
+    // After a keyword, the retry may finish an argument before a
+    // colon or reach a more specific error in its expression.
+    if suffix is .Err(.Unsupported) {
+        if p.failure is .MissingElse { body, condition } {
+            return expression_span(p, body, condition, file, mode, "expected 'else' after 'if' expression")?
+        }
+        if p.at("COLON") && p.disjunction is .Some(left) && left.end == p.end {
+            return syntax_token(p, source, file, msg, mode)?
+        }
+        if p.at("NAME") && p.failure is .CallOrder { .. } {
+            let issue = adjacent_issue(mut p, file, mode)?
+            if issue.is_some() { return issue }
+        }
+    }
     if suffix is .Ok(_) {
         return .Some(syntax_span(source, file, p.end-1, p.end, msg, mode)?)
     }
