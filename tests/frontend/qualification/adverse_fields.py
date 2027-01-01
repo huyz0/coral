@@ -6,8 +6,9 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import deep_debug
 import engine
-from probe import ROOT, digest, observe, oracle, require
+from probe import NAME, ROOT, compare_issue, digest, invoke, observe, oracle, reference, require
 from test_parser import build_adapter
 
 
@@ -72,14 +73,46 @@ def check(stage, exe):
     return checks, totals
 
 
+def competing(stage, exe):
+    # Resuming after a missing conversion drops the bang from the token
+    # prefix. A later close must not create a spurious debug ValueError.
+    checks = []
+    for i, (suffix, tail) in enumerate(product(("!", "!r"), ("", r"\N{SNOWMAN}"))):
+        raw = ("(1, f'{x:{y:{k=" + suffix + "}}}" + tail + "'\n").encode()
+        path = stage/"debug.py"
+        path.write_bytes(raw)
+        entries, wires = [], []
+        for lane, mask in (("syntax", 1024), ("diagnostic", 0)):
+            try:
+                compile(raw, NAME, "exec", mask, dont_inherit=True)
+            except SyntaxError:
+                want = reference(raw, "exec", mask)[1]
+                require(suffix == "!" and want["msg"] == "f-string: missing conversion character", raw)
+            except ValueError:
+                require(suffix == "!r", raw)
+                want = deep_debug.expected(raw, "exec", mask)
+            else:
+                raise ValueError(raw)
+            status, wire = invoke(exe, path, lane, NAME, "exec")
+            require(status == "ok", (i, lane))
+            require(compare_issue(want, status, json.loads(wire, object_pairs_hook=oracle.unique)) == "match", raw)
+            entries.append((raw, "exec", 12, mask, False, False, 0))
+            wires.append(wire)
+        checks.append((entries, wires))
+    return checks
+
+
 def main():
     oracle.reference()
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as tmp:
         stage = Path(tmp)
-        checks, totals = check(stage, build_adapter(stage))
+        exe = build_adapter(stage)
+        checks, totals = check(stage, exe)
+        more = competing(stage, exe)
     vm = sum(engine.vm(batch, 8) for batch in (checks[:384], checks[384:]))
     require(vm == 1554, vm)
-    print(json.dumps(dict(vm=vm, **totals)))
+    require(engine.vm(more, 4) == 8, "missing conversion controls")
+    print(json.dumps(dict(vm=vm, competing=8, **totals)))
 
 
 if __name__ == "__main__":

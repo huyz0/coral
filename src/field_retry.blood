@@ -3,7 +3,7 @@ namespace coral
 // A completed replacement field can reject its own tokens before the
 // tokenizer reaches an unterminated suffix. The sentinel is only a
 // stopping point and may never supply a diagnostic range.
-fn completed_field(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode)
+fn completed_field(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode, pending: Option<PendingField>)
     -> Option<Diagnostic> fails { SourceError } {
     let end = source.normalized.len()
     emit(mut tokens, "ENDMARKER", end, end)
@@ -13,6 +13,9 @@ fn completed_field(source: Source, move tokens: Vec<Token>, file: str, mode: Inp
         scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
     let result = try grammar_root(mut p, mode, [])
     if !(result is .Err(.Unsupported)) || p.at("ENDMARKER") { return .None }
+    // A resumed diagnostic scan can omit invalid conversion tokens.
+    // A field closing after that cutoff cannot establish a debug value.
+    if pending is .Some(f) && p.cursor.index >= f.cutoff { return .None }
     let .Field(reason) = p.failure else { return .None }
     if reason is .Debug || reason is .Conversion || reason is .Format ||
         reason is .MissingDebugText || reason is .Operator(_) {

@@ -432,7 +432,7 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
         let literal = result is .Err(.Literal) && scanner.modes.lone_close.is_none()
         for token in tokens {
             if token.kind != "FSTRING_START" { continue }
-            let early = completed_field(source, tokens.clone(), file, mode) ?? .None
+            let early = completed_field(source, tokens.clone(), file, mode, field) ?? .None
             if early is .Some(d) {
                 if d.category == "ValueError" { return early }
                 if field is .Some(f) && (f.issue.lineno < d.lineno ||
