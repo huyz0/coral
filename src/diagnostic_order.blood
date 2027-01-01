@@ -670,8 +670,11 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
             }
             let adjacent = adjacent_field(source, tokens, file, mode, field, issue, scanner) ?? .None
             // A rejected eval root can precede the apparent adjacency.
-            // Let the completed-window retry locate it first.
-            if adjacent.is_some() && !(mode == .Eval && missing && earlier.is_none()) { return adjacent }
+            if mode == .Eval && earlier is .Some(root) && adjacent is .Some(next) &&
+                (root.lineno < next.lineno || (root.lineno == next.lineno && root.offset < next.offset)) {
+                return earlier
+            }
+            if adjacent.is_some() { return adjacent }
             if missing && issue is .Some(d) && d.msg.starts_with("f-string: unmatched") && field is .Some(f) {
                 if earlier.is_none() { return .Some(f.issue.clone()) }
             }
