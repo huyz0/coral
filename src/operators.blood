@@ -25,7 +25,7 @@ fn eval_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalEr
     p.advance()?
     let test_start = p.cursor.index
     let condition = boolean_chain(mut p, depth, .Or) catch { error => {
-        if error is .Unsupported && p.failure is .Other {
+        if error is .Unsupported && (p.failure is .Other || p.failure is .CallOrder { .. }) {
             p.failure = .PartialCondition { body, first: test_start }
         }
         fail error
@@ -159,6 +159,9 @@ fn eval_binary(mut p: Parser, depth: u64, minimum: u64) -> coral.ast.ExprId fail
     } else if sign {
         let op: coral.ast.Unary = if p.at("PLUS") { .UAdd } else if p.at("MINUS") { .USub } else { .Invert }
         p.advance()?
+        // A closing brace cannot supply a prefix operand, even
+        // when the next recursive step would exhaust the depth limit.
+        if p.at("RBRACE") { fail .Unsupported }
         let operand = eval_binary(mut p, depth+1, 7)?
         let span = p.location(start)
         p.arena.expr(.UnaryOp { op, operand }, span)

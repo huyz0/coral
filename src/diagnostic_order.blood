@@ -57,6 +57,7 @@ fn prefix_issue(s: Source, tokens: Vec<Token>, file: str, retry: bool)
     let line: u64 = 0
     let comment = text.len()
     let incomplete_header = false
+    let colon = false
     for t in tokens {
         if t.kind == "COMMENT" { comment = t.start; continue }
         if t.kind == "NL" || t.kind == "ENCODING" { continue }
@@ -84,7 +85,10 @@ fn prefix_issue(s: Source, tokens: Vec<Token>, file: str, retry: bool)
         }
         if t.kind == "DEDENT" || t.kind == "ENDMARKER" { continue }
         if t.kind == "NEWLINE" {
-            incomplete_header = !suite_name(first).is_empty() || first == "async"
+            // A one-line try suite still needs a real handler lookahead.
+            // Its next INDENT must not preempt invalid_try_stmt.
+            incomplete_header = first == "try" || ((!suite_name(first).is_empty() || first == "async") && !colon)
+            colon = false
             if last == "COLON" && !(first == "except*" && count == 3) && (count > 2 || first == "try" || first == "else" || first == "finally" || first == "except") {
                 header = suite_name(first)
             }
@@ -110,6 +114,7 @@ fn prefix_issue(s: Source, tokens: Vec<Token>, file: str, retry: bool)
             first = text[t.start..t.end].clone()
         }
         if count == 1 && first == "except" && t.exact == "STAR" { first = "except*" }
+        if t.exact == "COLON" { colon = true }
         count += 1
         last = t.exact.clone()
     }
@@ -389,7 +394,8 @@ fn failed_before_indent(source: Source, move tokens: Vec<Token>, mode: InputMode
         arena: coral.ast.new_arena() }
     let parsed = try grammar_root(mut p, mode, [])
     if !(parsed is .Err(.Unsupported)) { return false }
-    if p.failure is .CallOrder { .. } || p.at("LESS") || p.at("NEWLINE") { return true }
+    if p.failure is .CallOrder { .. } || p.failure is .Handler || p.failure is .Statement(.Target { .. }) ||
+        p.at("LESS") || p.at("NEWLINE") || p.at("COLON") || p.at("NAME") { return true }
     if !(p.failure is .Other) { return false }
     let .Some(left) = p.disjunction else { return false }
     if p.at("NAME") && (p.name_followed("EQUAL") ?? false) && left.end == p.end { return true }
