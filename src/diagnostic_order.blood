@@ -478,6 +478,15 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
         if first.is_some() { return first }
     }
     if !streaming && result is .Err(_) && source.repairs.is_empty() {
+        // A failed join also permits the tokenizer to report an
+        // earlier unclosed group. Compare it with a completed field
+        // using the same ordering as an EOF delimiter failure.
+        if result is .Err(.Layout) && retry && scanner.modes.frames.is_empty() &&
+            scanner.layout.error_at < source.normalized.len() && field is .Some(f) &&
+            unmatched_open(tokens) is .Some(start) &&
+            (source.at_normalized(start) ?? return .None).line < f.issue.lineno {
+            issue = delimiter_issue(source, tokens, scanner, source.normalized.len(), file, mode) ?? .None
+        }
         let open = result is .Err(.Layout) && scanner.layout.error_at == source.normalized.len()
         let literal = result is .Err(.Literal) && scanner.modes.lone_close.is_none()
         for token in tokens {
