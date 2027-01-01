@@ -174,6 +174,7 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         return .None
     }
     if !(p.failure is .Other) { return .None }
+    if rejected_element_tail(p) { return syntax_token(p, source, file, "invalid syntax", mode)? }
     if p.delete_item is .Some(first) && p.at("COMMA") { return deletion_issue(p, first, file, mode)? }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
     if p.failed_key is .Some(first) {
@@ -383,4 +384,24 @@ fn after_conditional(p: Parser) -> bool {
 fn continued_condition(p: Parser) -> bool {
     let i = p.cursor.index
     p.at("NAME") && i > 0 && p.stream.tokens[i-1].kind == "NL"
+}
+
+// A second display item can rule out a comprehension or a key-value
+// pair before a missing closer is scanned. The parser must have stopped
+// at the actual offending token. A valid slice consumes its colon and
+// a generator in a call has its own dedicated argument diagnostic.
+fn rejected_element_tail(p: Parser) -> bool {
+    let i = p.cursor.index
+    if i == 0 { return false }
+    let tokens = p.stream.tokens
+    if p.at_word("if") {
+        // A starred display operand stops at bitwise_or. In a call a
+        // starred_expression admits the full conditional expression.
+        return i >= 3 && tokens[i-1].kind == "NAME" && tokens[i-1].end == p.end &&
+            tokens[i-2].exact == "STAR" && tokens[i-3].exact == "COMMA" && inside_sequence(p, i-3)
+    }
+    if !p.at("COLON") && !p.at_word("for") { return false }
+    let .Some(left) = p.disjunction else { return false }
+    left.end == p.end && left.first > 0 && tokens[left.first-1].exact == "COMMA" &&
+        inside_sequence(p, left.first)
 }
