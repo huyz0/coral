@@ -6,19 +6,11 @@ fn nul_input_issue() -> Diagnostic {
         msg: "source code string cannot contain null bytes" }
 }
 
-// With a stream codec the decoder may already have rejected later bytes
-// in the same 8192-byte buffer. A trailing lead can still be pending.
-// Never hand this buffer or the prefix of a NUL line to the evaluator.
-fn nul_tail_issue(raw: [u8], body: u64, at: u64, encoding: SourceEncoding,
-    cookie: str, file: str, text: str, line: u64) -> Option<Diagnostic> {
-    let last = at
-    while last < raw.len() && raw[last] != 10 && raw[last] != 13 { last += 1 }
-    // fp_setreadl seeks back one byte and consumes the declaration's
-    // terminator through the new decoder. Later reads share its alignment.
-    let origin = body-1
-    let end = origin + ((last-origin)/8192+1)*8192
-    if end > raw.len() { end = raw.len() }
-    let rest = raw[at+1..end]
+struct DecoderFault { index: u64, width: u64, pending: bool }
+
+// Check one incremental read. A lead byte at the end of the read can
+// still be the first byte of a valid scalar in the next decoder input.
+fn nul_chunk_fault(rest: [u8], encoding: SourceEncoding) -> Option<DecoderFault> {
     let result = try decode_body(rest, 0, encoding)
     let .Err(error) = result else { return .None }
     let i: u64 = 0
@@ -44,13 +36,17 @@ fn nul_tail_issue(raw: [u8], body: u64, at: u64, encoding: SourceEncoding,
         }
         if i == rest.len() { return .None }
     }
-    // A flush happens only if the reader still needs a complete line.
-    if pending && last < raw.len() { return .None }
-    let position = at+1+i-origin
-    if !pending && position < 8192 { return .Some(decode_failure(file, "encoding problem: $cookie")) }
-    position = if pending { 0 } else { position % 8192 }
-    let byte = std.text.fmt_hex_u64(rest[i].to_u64(), 2)
-    let reason = if encoding is .Utf8 { unicode_reason(rest[i], width, position, pending) }
+    .Some(DecoderFault { index: i, width, pending })
+}
+
+fn nul_chunk_issue(raw: [u8], file: str, encoding: SourceEncoding, fault: DecoderFault,
+    start: u64, delivered: u64) -> Option<Diagnostic> {
+    let i = start+fault.index
+    let width = fault.width
+    let pending = fault.pending
+    let position = if pending { 0 } else { fault.index }
+    let byte = std.text.fmt_hex_u64(raw[i].to_u64(), 2)
+    let reason = if encoding is .Utf8 { unicode_reason(raw[i], width, position, pending) }
         else if multibyte(encoding) {
             let label = if encoding is .ShiftJis { "shift_jis" } else { "big5" }
             let kind = if pending { "incomplete" } else { "illegal" }
@@ -60,11 +56,72 @@ fn nul_tail_issue(raw: [u8], body: u64, at: u64, encoding: SourceEncoding,
         } else {
             "'charmap' codec can't decode byte 0x$byte in position $position: character maps to <undefined>"
         }
-    if line == 0 { return .None }
-    let prev = line-1
-    while prev > 0 && text.byte(prev-1) != 10 { prev -= 1 }
-    .Some(Diagnostic { stage: "decode", filename: file.clone(), lineno: text.count("\n"),
-        offset: -1, text: .Some(text[prev..line].clone()), msg: "(unicode error) $reason" })
+    // A failed read delivers none of its lines. A trailing CR in the
+    // preceding read was also held back for possible newline pairing.
+    let end = delivered
+    if !pending && end > 0 && raw[end-1] == 13 { end -= 1 }
+    while end > 0 && raw[end-1] != 10 && raw[end-1] != 13 { end -= 1 }
+    let prior = source_bytes(raw[0..end]) ?? return .None
+    let line = prior.lines.len()-1
+    let text = prior.physical_line(line) ?? return .None
+    .Some(Diagnostic { stage: "decode", filename: file.clone(), lineno: line,
+        offset: -1, text: .Some(text.replace("\r\n", "\n").replace("\r", "\n")),
+        msg: "(unicode error) $reason" })
+}
+
+// fp_setreadl steps back one byte and consumes the declaration's
+// terminator through the decoder. A failed first read is an encoding
+// problem. Later reads can fail before delivering the NUL line, even
+// when the offending byte follows its newline in the same read.
+fn nul_stream_issue(raw: [u8], body: u64, at: u64, encoding: SourceEncoding,
+    cookie: str, file: str) -> Option<Diagnostic> {
+    let last = at
+    while last < raw.len() && raw[last] != 10 && raw[last] != 13 { last += 1 }
+    if last < raw.len() && raw[last] == 13 { last += 1 }
+    let start = body-1
+    let cursor = start
+    while cursor < raw.len() && start <= last {
+        let end = cursor+8192
+        if end > raw.len() { end = raw.len() }
+        let next = end
+        if nul_chunk_fault(raw[start..end], encoding) is .Some(fault) {
+            if !fault.pending {
+                if cursor == body-1 { return .Some(decode_failure(file, "encoding problem: $cookie")) }
+                return nul_chunk_issue(raw, file, encoding, fault, start, start)
+            }
+            // Retain incomplete bytes for the next read. Flush at EOF
+            // only if the decoder still owes us a complete physical line.
+            next = start+fault.index
+            if end == raw.len() && next <= last {
+                return nul_chunk_issue(raw, file, encoding, fault, start, at)
+            }
+        }
+        cursor = end
+        start = next
+    }
+    .None
+}
+
+// A quote inside an open replacement can begin an ordinary nested
+// string. A failed single-line literal with the original quote instead
+// diagnoses a missing brace before the reader requests another line.
+fn nul_field_issue(before: Source, file: str) -> Option<Diagnostic> {
+    let scanner = Scanner { layout: new_layout() }
+    let tokens: Vec<Token> = []
+    let field: Option<PendingField> = .None
+    let result = try scanner.diagnostic_tokens(before, file, .Exec, mut tokens, mut field)
+    if !(result is .Err(.Literal)) || scanner.modes.frames.is_empty() { return .None }
+    let frame = scanner.modes.frames[scanner.modes.frames.len()-1]
+    if !(frame.mode is .Expression || frame.mode is .Debug || frame.mode is .Conversion) { return .None }
+    let at = scanner.offset
+    let text = before.normalized
+    if at >= text.len() || !lit_quote(text.byte(at)) { return .None }
+    let lit = literal_extent(text, at)
+    if !lit.message.starts_with("unterminated string literal") { return .None }
+    let msg = if frame.width == 1 && frame.quote == text.byte(at) {
+        "f-string: expecting '}'"
+    } else { lit.message.clone() }
+    .Some(scan_point(before, file, at, msg, false) ?? return .None)
 }
 
 fn nul_file_issue(raw: [u8], file: str) -> Option<Diagnostic> {
@@ -96,6 +153,10 @@ fn nul_file_issue(raw: [u8], file: str) -> Option<Diagnostic> {
     let key = std.text.ascii_lower_str(cookie).replace("-", "_")
     let stream = !cookie.is_empty() && key != "utf_8" && !key.starts_with("utf_8_") &&
         body > start && (raw[body-1] == 10 || raw[body-1] == 13)
+    if stream {
+        let fault = nul_stream_issue(raw, body, at, encoding, cookie, file)
+        if fault.is_some() { return fault }
+    }
     let decoded = decode_body(prefix, start, encoding) catch {
         _ => {
             if stream { return .Some(decode_failure(file, "encoding problem: $cookie")) }
@@ -111,14 +172,14 @@ fn nul_file_issue(raw: [u8], file: str) -> Option<Diagnostic> {
     let text = decoded.replace("\r\n", "\n").replace("\r", "\n")
     let line = text.len()
     while line > 0 && text.byte(line-1) != 10 { line -= 1 }
-    if stream {
-        let tail = nul_tail_issue(raw, body, at, encoding, cookie, file, text, line)
-        if tail.is_some() { return tail }
-    }
     if line > 0 {
         let before = source_text(text[0..line]) ?? return .None
         if grammar_window(before, file, .Exec, .Objects, true) is .Some(d) && !d.requires_eof &&
             (d.stage == "scan" || d.msg == "unexpected indent") { return .Some(d.clone()) }
+        if before.normalized.contains("{") {
+            let field = nul_field_issue(before, file)
+            if field.is_some() { return field }
+        }
     }
     .Some(Diagnostic { stage: "decode", filename: file.clone(), lineno: text.count("\n")+1,
         offset: -1, text: .Some(text[line..text.len()].clone()), msg: "source code cannot contain null bytes" })
