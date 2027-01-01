@@ -1,4 +1,4 @@
-"""Probe committed parameter and assignment failures before and after EOF."""
+"""Probe parameter and assignment failures before and after EOF. Build release first."""
 from collections import Counter
 from itertools import product
 import json
@@ -50,8 +50,14 @@ def run(stage, exe):
         pair = check(exe, stage/"case.py", mode, raw, 0)
         tests.append(pair)
         totals["retained" if i < len(rows) else "extra"] += 1
-        if pair[0][0][4] and not pair[0][1][5]:
-            totals["compileOnly"] += 1
+        if not pair[0][1][5]:
+            if pair[0][0][4]:
+                totals["compileOnly"] += 1
+            row = dict(group="boundary", mode=mode, key=f"params-{i}", compiled=False)
+            engine.cli(row, stage, raw)
+            require(row["file"] == row["command"] == "match", row)
+            totals["launches"] += 2
+    require(totals["compileOnly"] == 11 and totals["launches"] == 566, totals)
     groups = [engine.vm_test(tests[i:i+6], i) for i in range(0, len(tests), 6)]
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as folder:
         engine.run_vm(Path(folder), "namespace coral\n" + "\n".join(groups), len(groups))
