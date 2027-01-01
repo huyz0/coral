@@ -1,0 +1,122 @@
+namespace coral
+
+// One session consumes decoded physical lines. A zero-length read signals
+// EOF, distinct from an empty line. Each completed command owns its arena.
+// No execution or cross-command compilation of future directives occurs.
+pub struct PromptSession { priv pending: str = "", priv closed: bool = false }
+
+pub fn new_prompt() -> PromptSession { PromptSession {} }
+
+@derive(std.Json)
+pub enum PromptEvent { More, Tree { tree: ParsedModule }, Exit }
+
+pub fn PromptSession.read(mut s: PromptSession, line: str) -> PromptEvent
+    fails { SourceError, EvalError } {
+    if s.closed {
+        if line == "" { return .Exit }
+        fail .Unsupported
+    }
+    let eof = line == ""
+    let lf: u64 = if line.ends_with("\n") { 1 } else { 0 }
+    let cr: u64 = if line.ends_with("\r") || line.ends_with("\r\n") { 1 } else { 0 }
+    if line.count("\n") > lf || line.count("\r") > cr { fail .Unsupported }
+    s.closed = eof
+    let first = s.pending.is_empty()
+    s.pending.push(line)
+    // A read without a line terminator needs an EOF decision.
+    if !eof && !line.ends_with("\n") && !line.ends_with("\r") { return .More }
+    let terminate = eof || prompt_boundary(line)
+    let command = move s.pending
+    s.pending = ""
+    let event = prompt_command(command, first, terminate, eof)?
+    if event is .More { s.pending = move command }
+    move event
+}
+
+// A continuation line with a nonzero margin is trivia. Form feed
+// resets the indentation column even when preceded by tabs or spaces.
+fn prompt_boundary(line: str) -> bool {
+    let zero = true
+    for i in 0..line.len() {
+        let c = line.byte(i)
+        if c == 10 || c == 13 { return zero }
+        if !horizontal(c) { return false }
+        zero = c == 12
+    }
+    false
+}
+
+// An open bracket, explicit join or lexical string continuation needs
+// another physical line. A mismatched closer is a complete failure.
+fn prompt_continuation(p: Parser, error: ScanError) -> bool {
+    let text = p.stream.source.normalized
+    if error is .Layout {
+        let at = p.scanner.layout.error_at
+        return (at == text.len() && !p.scanner.layout.closers.is_empty()) ||
+            (at < text.len() && text[at..] == "\\\n")
+    }
+    if error is .Literal {
+        let frames = p.scanner.modes.frames
+        if !frames.is_empty() && p.scanner.modes.lone_close.is_none() {
+            return frames[frames.len()-1].width == 3
+        }
+        let item = literal_extent(text, p.scanner.offset)
+        return item.message.starts_with("unterminated triple-quoted string") ||
+            (item.message.starts_with("unterminated string") && text.ends_with("\\\n"))
+    }
+    false
+}
+
+fn prompt_command(text: str, first: bool, terminate: bool, eof: bool) -> PromptEvent
+    fails { SourceError, EvalError } {
+    let p = input_parser(source_text(text)?, ParseOptions {})?
+    let scan = try p.scanner.fill(p.stream.source.normalized, mut p.stream.tokens, std.u64.MAX)
+    if scan is .Err(reason) {
+        if !eof && prompt_continuation(p, reason) { return .More }
+        fail .Unsupported
+    }
+    p.cursor = p.stream.cursor()
+    // The public scanner labels a comment-only or blank physical line NL.
+    // At a fresh prompt its NEWLINE reaches the grammar, with a span that
+    // begins at the comment marker or the newline and includes the LF.
+    if p.at("ENDMARKER") {
+        if eof {
+            if p.scanner.layout.unfinished_margin { fail .Unsupported }
+            return .Exit
+        }
+        if !first && !terminate { return .More }
+        let index = p.cursor.index
+        if index == 0 || p.stream.tokens[index-1].kind != "NL" { fail .Unsupported }
+        let start = if index >= 2 && p.stream.tokens[index-2].kind == "COMMENT" {
+            p.stream.tokens[index-2].start
+        } else { p.stream.tokens[index-1].start }
+        let end = p.stream.tokens[index-1].end
+        p.stream.tokens[index-1] = Token { kind: "NEWLINE", exact: "NEWLINE", start, end }
+        p.cursor.index -= 1
+    }
+    let root = try statement_newline(mut p)
+    if root is .Err(reason) {
+        if !terminate && p.at("ENDMARKER") && reason is .Unsupported { return .More }
+        fail reason
+    }
+    let .Ok(tree) = move root else { fail .Unsupported }
+    if !terminate && tree is .Interactive(body) && !body.is_empty() {
+        let .Some(stmt) = p.arena.statement(body[0]) else { fail .Unsupported }
+        if stmt.node is .Compound(_) { return .More }
+    }
+    .Tree(ParsedModule { flags: p.flags, arena: move p.arena, root: move tree })
+}
+
+// Only the prompt consumes a standalone NEWLINE as Pass. Ordinary
+// statements use the same parser as string-mode single input.
+fn statement_newline(mut p: Parser) -> coral.ast.Root fails { EvalError } {
+    if !p.at("NEWLINE") { return grammar_root(mut p, .Single, [])? }
+    let start = p.start()
+    let width = p.stream.tokens[p.cursor.index].end - start.offset
+    let span = coral.ast.Span { lineno: start.line, col_offset: start.column,
+        end_lineno: .Some(start.line), end_col_offset: .Some(start.column+width) }
+    p.advance()?
+    if !p.at("ENDMARKER") { fail .Unsupported }
+    let node = p.arena.simple_node(.Pass)
+    .Interactive([p.arena.stmt(node, span)])
+}

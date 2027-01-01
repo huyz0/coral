@@ -1,0 +1,47 @@
+namespace coral
+
+fn prompt_event(mut session: PromptSession, line: str) -> str fails { EvalError, SourceError } {
+    let event = session.read(line) catch { EvalError.Unsupported => return "\"Refused\"", _ => ? }
+    std.json.encode(event)
+}
+
+pub fn prompt_transcript(raw: [u8], single: bool) -> str fails { EvalError, SourceError } {
+    let input = std.text.from_utf8_slice(raw) catch { _ => fail .InvalidUtf8 }
+    if single {
+        let tree = parse_input(source_text(input)?, .Single) catch { EvalError.Unsupported => return "\"Refused\"", _ => ? }
+        return std.json.encode(tree)
+    }
+    let session = new_prompt()
+    let out = "["
+    let start: u64 = 0
+    for i in 0..input.len() {
+        if input.byte(i) == 10 || i+1 == input.len() {
+            let event = prompt_event(mut session, input[start..i+1])?
+            out.push(event)
+            out.push(",")
+            start = i+1
+        }
+    }
+    let final = prompt_event(mut session, "")?
+    out.push(final)
+    if final != "\"Exit\"" {
+        out.push(",")
+        out.push(prompt_event(mut session, "")?)
+    }
+    out.push("]")
+    // EOF is sticky. Resuming requires a fresh session.
+    if prompt_event(mut session, "")? != "\"Exit\"" ||
+        prompt_event(mut session, "pass\n")? != "\"Refused\"" { fail .Unsupported }
+    move out
+}
+
+namespace coral.prompt_test
+
+pub fn main() fails { coral.EvalError, coral.SourceError, std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let raw = std.sys.Fs.read(args[0])?
+        let transcript = coral.prompt_transcript(raw, args.len() == 2)?
+        std.sys.Stdio.write_out(std.bytes.of_str(transcript))?
+    }
+}
