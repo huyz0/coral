@@ -27,7 +27,7 @@ fn inline_suite(s: TokenStream, at: u64) -> bool {
 // A diagnostic retry can finish before a later unterminated group.
 // Use only real tokens up to the scanner cutoff. Never treat the
 // synthetic sentinel as the location of a proven grammar error.
-fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode, literal: bool)
+fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode, literal: bool, missing: bool)
     -> Option<Diagnostic> fails { SourceError } {
     let end = source.normalized.len()
     emit(mut tokens, "ENDMARKER", end, end)
@@ -92,13 +92,19 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     if literal {
         // A bare statement-level reference already ruled out the
         // following f-string before the unfinished spec was scanned.
-        if p.failure is .Other && p.at("FSTRING_START") && i > 0 && p.stream.tokens[i-1].kind == "NAME" {
+        if p.failure is .Other && p.at("FSTRING_START") &&
+            (simple_reference(p.stream, i) || (missing && i > 0 && p.stream.tokens[i-1].kind == "NAME")) {
             return syntax_token(p, source, file, "invalid syntax", mode)?
         }
         return .None
     }
     if p.failure is .Display(.KeywordTarget { item }) {
         return display_issue(mut p, .KeywordTarget { item }, file, mode)?
+    }
+    if p.failure is .Display(.NamedOperand { first, item }) {
+        let issue = condition_issue(mut p, first, item, file, mode)?
+        if p.at("ENDMARKER") { return .None }
+        return issue
     }
     if p.failure is .Condition { first, value } { return condition_issue(mut p, first, value, file, mode)? }
     if p.failure is .CallOrder { mapping, .. } && (p.name_followed("STRING") ?? false) {
@@ -131,7 +137,8 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     if (p.at("COLON") && (before == "LPAR" || before == "LSQB" || (before == "COMMA" && p.failed_key.is_some()))) ||
         (p.at("LESS") && (before == "NEWLINE" || before == "" || before == "COLON")) ||
         (p.at("COMMA") && infix(before).is_some() && missing_item(mut p, i)) ||
-        (p.at("FSTRING_START") && before == "NAME" && i > 1 && p.stream.tokens[i-2].kind == "NAME") ||
+        (p.at("FSTRING_START") && before == "NAME" && i > 1 && p.stream.tokens[i-2].kind == "NAME" &&
+            source.normalized[p.stream.tokens[i-2].start..p.stream.tokens[i-2].end] != "return") ||
         (p.at("STRING") && before == "COMMA" && p.disjunction.is_none()) {
         return syntax_token(p, source, file, "invalid syntax", mode)?
     }

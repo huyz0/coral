@@ -553,15 +553,19 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
     if !streaming && source.repairs.is_empty() && (prior.is_none() ||
         (prior is .Some(d) && d.msg == "unexpected indent")) {
         if field.is_none() && issue is .Some(open) && open.msg.ends_with("was never closed") {
-            let earlier = open_prefix(source, tokens.clone(), file, mode, false) ?? .None
+            let earlier = open_prefix(source, tokens.clone(), file, mode, false, false) ?? .None
             if earlier is .Some(d) && d.lineno <= open.lineno { return earlier }
-        } else if prior.is_none() && (field.is_some() ||
-            (result is .Err(.Literal) && scanner.modes.lone_close.is_none() && issue.is_none())) {
+        } else if prior.is_none() && ((field.is_some() && retry) ||
+            (field is .Some(f) && f.issue.msg.starts_with("f-string: valid expression required") &&
+                !scanner.modes.frames.is_empty() && issue is .Some(d) && d.msg.starts_with("closing parenthesis")) ||
+            (result is .Err(.Literal) && scanner.modes.lone_close.is_none() &&
+                (issue.is_none() || (issue is .Some(d) && d.msg.starts_with("unterminated f-string"))))) {
             if field.is_none() && !scanner.modes.frames.is_empty() {
                 let handler = handler_lookahead(source, tokens, file, mode) ?? .None
                 if handler.is_some() { return handler }
             }
-            let earlier = open_prefix(source, tokens.clone(), file, mode, true) ?? .None
+            let missing = field is .Some(f) && f.issue.msg.starts_with("f-string: valid expression required")
+            let earlier = open_prefix(source, tokens.clone(), file, mode, true, missing) ?? .None
             if earlier.is_some() { return earlier }
             // Only diagnose the unfinished field after ruling out a
             // completed reference immediately preceding the f-string.

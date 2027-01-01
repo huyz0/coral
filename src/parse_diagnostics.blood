@@ -751,7 +751,7 @@ fn call_order_issue(mut p: Parser, mapping: bool, depth: u64, file: str, mode: I
     // After a keyword, the retry may finish an argument before a
     // colon or reach a more specific error in its expression.
     if suffix is .Err(.Unsupported) {
-        if p.failure is .MissingElse { body, condition } {
+        if (p.resolve_names || p.at("COMMA") || p.at("RPAR")) && p.failure is .MissingElse { body, condition } {
             return expression_span(p, body, condition, file, mode, "expected 'else' after 'if' expression")?
         }
         if p.at("COLON") && p.disjunction is .Some(left) && left.end == p.end {
