@@ -7,6 +7,13 @@ fn parameter(mut p: Parser, depth: u64, kind: SignatureKind, variadic: bool)
     -> coral.ast.Arg fails { EvalError } {
     let start = p.start()
     let arg = p.identifier()?
+    // A bare parameter cannot take a trailer. Commit the unexpected
+    // token before a later scan reports an unfinished call or display.
+    // Defaults and annotations still parse their own trailers below.
+    if kind == .Function && (p.at("LPAR") || p.at("LSQB") || p.at("LBRACE")) {
+        p.failure = .Statement(.InvalidTail)
+        fail .Unsupported
+    }
     let annotation: Option<coral.ast.ExprId> = .None
     if kind == .Function && p.at("COLON") {
         p.advance()?
