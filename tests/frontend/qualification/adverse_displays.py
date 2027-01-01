@@ -66,6 +66,11 @@ def check(stage, exe):
         if row["compiled"] or (mode == "func_type" and row["parsed"]):
             require(row["tokens"] == "match", row)
         checks.append((entries, wires))
+    for head, tail in product(("arr[index[k] = (v, call(k))", "[k = v", "(k = v"), (" w", "\n w")):
+        raw = (head + tail).encode()
+        row, entries, wires = observe(exe, path, "boundary", head, "exec", raw)
+        require(row["syntax"] == row["diagnostic"] == "match" and not row["parsed"], row)
+        checks.append((entries, wires))
     return checks
 
 
@@ -74,9 +79,10 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as tmp:
         stage = Path(tmp)
         checks = check(stage, build_adapter(stage))
-    vm = sum(engine.vm(batch, 8) for batch in (checks[:352], checks[352:]))
+    vm = sum(engine.vm(batch, 8) for batch in (checks[:352], checks[352:778]))
     require(vm == 1532, vm)
-    print(json.dumps(dict(displays=352, operands=426, vm=vm)))
+    require(engine.vm(checks[778:], 4) == 12, "open assignment controls")
+    print(json.dumps(dict(displays=352, operands=426, vm=vm, open_assignment=12)))
 
 
 if __name__ == "__main__":

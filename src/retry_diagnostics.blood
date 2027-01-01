@@ -24,6 +24,18 @@ fn inline_suite(s: TokenStream, at: u64) -> bool {
     depth == 0
 }
 
+// In an unclosed group the assignment hint needs real lookahead on
+// the same physical line. Reading into a later line leaves the scanner
+// error at the opening delimiter in force.
+fn open_assignment(mut p: Parser, first: u64, item: coral.ast.ExprId, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let issue = condition_issue(mut p, first, item, file, mode)?
+    if p.at("ENDMARKER") { return .None }
+    let at = p.stream.tokens[p.cursor.index].start
+    if issue is .Some(d) && p.stream.source.at_normalized(at)?.line > d.lineno { return .None }
+    issue
+}
+
 // A diagnostic retry can finish before a later unterminated group.
 // Use only real tokens up to the scanner cutoff. Never treat the
 // synthetic sentinel as the location of a proven grammar error.
@@ -102,9 +114,7 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         return display_issue(mut p, .KeywordTarget { item }, file, mode)?
     }
     if p.failure is .Display(.NamedOperand { first, item }) {
-        let issue = condition_issue(mut p, first, item, file, mode)?
-        if p.at("ENDMARKER") { return .None }
-        return issue
+        return open_assignment(mut p, first, item, file, mode)?
     }
     if p.failure is .Condition { first, value } { return condition_issue(mut p, first, value, file, mode)? }
     if p.failure is .CallOrder { mapping, .. } && (p.name_followed("STRING") ?? false) {
@@ -155,9 +165,7 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     if p.at("EQUAL") && left.first > 0 && (p.stream.tokens[left.first-1].exact == "LPAR" ||
         p.stream.tokens[left.first-1].exact == "LSQB") {
         let at = p.stream.tokens[left.first].start
-        let d = condition_issue(mut p, at, left.id, file, mode)?
-        if p.at("ENDMARKER") { return .None }
-        return d
+        return open_assignment(mut p, at, left.id, file, mode)?
     }
     if p.at("EQUAL") && p.arena.expression(left.id) is .Some(node) && node.node is .Compare { .. } {
         return syntax_token(p, source, file, "invalid syntax", mode)?
