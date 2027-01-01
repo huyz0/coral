@@ -1,5 +1,6 @@
 """Compare a fixed qualification run with its complete observation fingerprint."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import sys
@@ -217,35 +218,49 @@ def main():
         require(spans == json.loads((HERE/"m2.json").read_text()), "M2 span drift")
     require(result == expected, f"{group} changed, inspect observations: {result}")
     count = engine.vm(cases, 2 if args.stdlib else 16)
-    boundary = None if args.stdlib else dict(inputs=len(samples), vm=engine.vm(checks, 12))
-    braces = None if args.stdlib else dict(inputs=len(brace_rows), vm=engine.vm(brace_checks, 12))
-    prefixes = None if args.stdlib else dict(inputs=len(prefix_rows), vm=engine.vm(prefix_checks, 12))
-    debug = None if args.stdlib else dict(inputs=len(debug_rows), vm=engine.vm(debug_checks, 12))
-    names = None if args.stdlib else dict(inputs=len(name_rows), vm=engine.vm(name_checks, 12))
-    signatures = None if args.stdlib else dict(inputs=len(signature_rows), vm=engine.vm(signature_checks, 12))
-    keys = None if args.stdlib else dict(inputs=len(key_rows), vm=engine.vm(key_checks, 12))
-    recalled = None if args.stdlib else dict(inputs=len(recalled_rows), vm=engine.vm(recalled_checks, 12))
-    deletion = None if args.stdlib else dict(inputs=len(deletion_rows), vm=engine.vm(deletion_checks, 12))
-    items = None if args.stdlib else dict(inputs=len(item_rows), vm=engine.vm(item_checks, 12))
-    close = None if args.stdlib else dict(inputs=len(close_rows), vm=engine.vm(close_checks, 12))
-    expr = None if args.stdlib else dict(inputs=len(expr_rows), vm=engine.vm(expr_checks, 12))
-    adjacent = None if args.stdlib else dict(inputs=len(adjacent_rows), vm=engine.vm(adjacent_checks, 12))
-    conditions = None if args.stdlib else dict(inputs=len(condition_rows), vm=engine.vm(condition_checks, 12))
-    headers = None if args.stdlib else dict(inputs=len(header_rows), vm=engine.vm(header_checks, 12))
-    aliases = None if args.stdlib else dict(inputs=len(alias_rows), vm=engine.vm(alias_checks, 12))
-    commas = None if args.stdlib else dict(inputs=len(comma_rows), vm=engine.vm(comma_checks, 12))
-    roots = None if args.stdlib else dict(inputs=len(root_rows), vm=engine.vm(root_checks, 12))
-    delimiters = None if args.stdlib else dict(inputs=len(delimiter_rows), vm=engine.vm(delimiter_checks, 12))
-    indents = None if args.stdlib else dict(inputs=len(indent_rows), vm=engine.vm(indent_checks, 12))
-    brackets = None if args.stdlib else dict(inputs=len(bracket_rows), vm=engine.vm(bracket_checks, 12))
-    escapes = None if args.stdlib else dict(inputs=len(escape_rows), vm=engine.vm(escape_checks, 12))
-    encoded = None if args.stdlib else dict(inputs=len(encoded_rows), vm=engine.vm(encoded_checks, 12),
-                                            valid_files=valid_files)
-    print(json.dumps(dict(recovery=boundary, braces=braces, prefixes=prefixes, encoded=encoded,
-                          escapes=escapes, brackets=brackets, indents=indents,
-                          delimiters=delimiters, roots=roots, commas=commas, aliases=aliases, headers=headers,
-                          conditions=conditions, signatures=signatures, adjacent=adjacent, expr=expr,
-                          keys=keys, recalled=recalled, deletion=deletion, items=items, close=close, names=names, debug=debug,
+    # Each VM invocation builds its own disposable package. Schedule
+    # independent packages together, retaining case order within each
+    # package and checking every verdict before reporting.
+    batches = {} if args.stdlib else {
+        "recovery": (len(samples), checks),
+        "braces": (len(brace_rows), brace_checks),
+        "prefixes": (len(prefix_rows), prefix_checks),
+        "debug": (len(debug_rows), debug_checks),
+        "names": (len(name_rows), name_checks),
+        "signatures": (len(signature_rows), signature_checks),
+        "keys": (len(key_rows), key_checks),
+        "recalled": (len(recalled_rows), recalled_checks),
+        "deletion": (len(deletion_rows), deletion_checks),
+        "items": (len(item_rows), item_checks),
+        "close": (len(close_rows), close_checks),
+        "expr": (len(expr_rows), expr_checks),
+        "adjacent": (len(adjacent_rows), adjacent_checks),
+        "conditions": (len(condition_rows), condition_checks),
+        "headers": (len(header_rows), header_checks),
+        "aliases": (len(alias_rows), alias_checks),
+        "commas": (len(comma_rows), comma_checks),
+        "roots": (len(root_rows), root_checks),
+        "delimiters": (len(delimiter_rows), delimiter_checks),
+        "indents": (len(indent_rows), indent_checks),
+        "brackets": (len(bracket_rows), bracket_checks),
+        "escapes": (len(escape_rows), escape_checks),
+        "encoded": (len(encoded_rows), encoded_checks),
+    }
+    if args.stdlib:
+        reports = dict.fromkeys((
+            "recovery", "braces", "prefixes", "debug", "names", "signatures",
+            "keys", "recalled", "deletion", "items", "close", "expr",
+            "adjacent", "conditions", "headers", "aliases", "commas", "roots",
+            "delimiters", "indents", "brackets", "escapes", "encoded",
+        ))
+    else:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pending = {key: pool.submit(engine.vm, checks, 12)
+                       for key, (_, checks) in batches.items()}
+            reports = {key: dict(inputs=batches[key][0], vm=task.result())
+                       for key, task in pending.items()}
+        reports["encoded"]["valid_files"] = valid_files
+    print(json.dumps(dict(**reports,
                           corpus=group,
                           digest=result["digest"], rows=result["cases"],
                           vm=count, spans=len(spans), groups=result["groups"],
