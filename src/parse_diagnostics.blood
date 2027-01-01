@@ -486,8 +486,10 @@ fn adjacent_issue(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnosti
     if !p.resolve_names && p.at("ENDMARKER") { return .None }
     // Reading a subsequent physical line can expose the unclosed
     // delimiter before the adjacent expression has been confirmed.
-    if !p.resolve_names && p.stream.source.at_normalized(p.stream.tokens[p.cursor.index].start)?.line >
-        p.stream.source.at_normalized(left.end)?.line { return .None }
+    // A later opener cannot displace an already confirmed pair.
+    if !p.resolve_names && unmatched_open(p.stream.tokens) is .Some(open) &&
+        p.stream.source.at_normalized(p.stream.tokens[p.cursor.index].start)?.line >
+        p.stream.source.at_normalized(open)?.line { return .None }
     let d = comma_span(p, left.id, right, file, mode)?
     adjacency_line(p.stream, p.cursor, move d)?
 }

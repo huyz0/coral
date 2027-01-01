@@ -16,13 +16,16 @@ def cases():
                                          (" ", "\n", "\r\n # comment\n "),
                                          ("b,", "b\nc", "next.attr = 0", "value[i] = 1")):
         yield left+separator+tail
+    for left, tail in product(("f(a", "x[3", "f(k=1, π", "{a:δ"), ("[", "(")):
+        yield left+" b\n   c\n"+tail
+    yield "f(k=1, a=b\n c=d)\nx = ("
     for left, tail in product(("f(k=1, π", "{a:δ"), ("!", "\n  u\n", "")):
         yield left+' f"{x}"'+tail
 
 
 def run(stage, exe):
     rows = list(cases())
-    require(len(rows) == len(set(rows)) == 54, "adjacent cutoff controls")
+    require(len(rows) == len(set(rows)) == 63, "adjacent cutoff controls")
     for text in rows:
         check(exe, stage/"case.py", "exec", text.encode(), 0)
     print(json.dumps(dict(inputs=len(rows), requests=len(rows)*2)))
