@@ -114,7 +114,8 @@ pub struct Alias { name: str, asname: Option<str>, span: Span }
 pub enum SimpleStmt {
     Pass, Break, Continue,
     Import { names: Vec<Alias> },
-    ImportFrom { module: Option<str>, names: Vec<Alias>, level: u64 },
+    // Constructed trees may omit level. Parsed absolute imports carry zero.
+    ImportFrom { module: Option<str>, names: Vec<Alias>, level: Option<u64> },
     Return { value: Option<ExprId> },
     Raise { exc: Option<ExprId>, cause: Option<ExprId> },
     Assert { r#test: ExprId, msg: Option<ExprId> },
