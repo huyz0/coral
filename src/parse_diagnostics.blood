@@ -484,9 +484,10 @@ fn adjacent_issue(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnosti
     // On a scanner cutoff a bare right operand may still acquire
     // trailers. Only a real following token proves it complete.
     if !p.resolve_names && p.at("ENDMARKER") { return .None }
-    if !p.resolve_names && p.stream.tokens[right_start].kind == "FSTRING_START" &&
-        p.stream.source.at_normalized(p.stream.tokens[p.cursor.index].start)?.line >
-        p.stream.source.at_normalized(p.end)?.line { return .None }
+    // Reading a subsequent physical line can expose the unclosed
+    // delimiter before the adjacent expression has been confirmed.
+    if !p.resolve_names && p.stream.source.at_normalized(p.stream.tokens[p.cursor.index].start)?.line >
+        p.stream.source.at_normalized(left.end)?.line { return .None }
     let d = comma_span(p, left.id, right, file, mode)?
     adjacency_line(p.stream, p.cursor, move d)?
 }
