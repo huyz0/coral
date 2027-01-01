@@ -78,9 +78,10 @@ fn singleton_forms(p: Parser, end: u64) -> Vec<Enclosure> {
             c.bump(p.stream)
         } else { c.index = i; break }
     }
-    // Preserve ordinary parsing of short runs. Only a run crossing
-    // the remaining recursive budget needs this representation.
-    if stack.len() <= 64 { return [] }
+    // The innermost frame stays on the ordinary path. Compress
+    // whenever at least two others can share one descent. Counting
+    // openers alone cannot predict the depth of an inner expression.
+    if stack.len() < 3 { return [] }
     // Any extra content in a prefix frame makes that frame (and
     // everything inside it) part of the ordinary grammar. For example,
     // in (((x).attr)) the field access belongs to the middle frame.
@@ -106,6 +107,7 @@ fn singleton_forms(p: Parser, end: u64) -> Vec<Enclosure> {
         }
         if t == "LPAR" || t == "LSQB" || t == "LBRACE" { level += 1 }
     }
+    if inner < 3 { return [] }
     stack.truncate(inner-1)
     stack
 }
