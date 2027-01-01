@@ -451,8 +451,7 @@
         "match": 100
       },
       "file": {
-        "match": 92,
-        "unsupported": 8
+        "match": 100
       },
       "parsed": 8,
       "syntax": {
