@@ -6,13 +6,16 @@ namespace coral
 enum Failure {
     Other, Deferred, Colon, TokenColon, Parameters, ExceptionTypes, Handler, Multiple,
     Typed { reason: TypeFailure, index: u64 },
-    Field(FieldError), Statement(StatementError), Display(DisplayError), GuardBang, StarredGroup { item: coral.ast.ExprId },
+    Field(FieldError), Statement(StatementError), Display(DisplayError), GuardToken, GuardBang, StarredGroup { item: coral.ast.ExprId },
+    GroupOperand { at: u64 },
+    PartialCondition { body: coral.ast.ExprId, first: u64 },
     MissingElse { body: coral.ast.ExprId, condition: coral.ast.ExprId },
-    BadSignature { kind: SignatureKind, reason: SignatureError }, PackedBound { spec: bool },
+    BadSignature { kind: SignatureKind, reason: SignatureError }, PackedBound { spec: bool, opening: Option<u64> },
     DefaultOperand { first: u64 }, RequiredParameter { at: u64, end: u64, kind: SignatureKind, repeat: bool, both: bool },
     ParameterList { first: u64, subscription: bool }, DictKey { item: coral.ast.ExprId }, CallOrder { mapping: bool, depth: u64 },
     Condition { first: u64, value: coral.ast.ExprId },
-    Bare { at: u64, end: u64 }, Assignment { value: coral.ast.ExprId, first: bool }
+    Bare { at: u64, end: u64 }, Assignment { value: coral.ast.ExprId, first: bool,
+        previous: Option<coral.ast.ExprId> }, TargetExpression { first: u64, manager: bool }
 }
 
 fn syntax_span(s: Source, file: str, at: u64, end: u64, msg: str, mode: InputMode)
@@ -75,7 +78,11 @@ fn missing_item(mut p: Parser, at: u64) -> bool {
             i -= 1
             let token = p.stream.tokens[i]
             if token.kind == "COMMENT" || token.kind == "NL" { continue }
-            if token.exact == "COLONEQUAL" && token.end == p.end { return true }
+            let word = p.stream.source.normalized[token.start..token.end]
+            if token.end == p.end && (token.exact == "COLONEQUAL" ||
+                (token.kind == "NAME" && (word == "else" || word == "and" || word == "or"))) {
+                return true
+            }
             break
         }
         // A closing brace can follow a dangling binary operator in a
@@ -178,6 +185,13 @@ fn condition_issue(mut p: Parser, first: u64, value: coral.ast.ExprId, file: str
         .Attribute { .. } => "attribute",
         .Subscript { .. } => "subscript",
         .Call { .. } => "function call",
+        .BoolOp { .. } => {
+            if p.stream.source.at_utf8_column(item.span.lineno, item.span.col_offset)?.normalized == first {
+                return syntax_token(p, p.stream.source, file, "invalid syntax", mode)?
+            }
+            "expression"
+        }
+        .Compare { .. } => return syntax_token(p, p.stream.source, file, "invalid syntax", mode)?,
         _ => return .None
     }
     let span = item.span
@@ -212,7 +226,8 @@ fn condition_issue(mut p: Parser, first: u64, value: coral.ast.ExprId, file: str
         let .Some(rhs) = p.arena.expression(id) else { return .None }
         let stop = s.at_utf8_column(rhs.span.end_lineno ?? rhs.span.lineno, rhs.span.end_col_offset ?? rhs.span.col_offset)?
         let msg = "invalid syntax. Maybe you meant '==' or ':=' instead of '='?"
-        return .Some(syntax_span(s, file, first, stop.normalized, msg, mode)?)
+        let d = syntax_span(s, file, first, stop.normalized, msg, mode)?
+        return adjacency_line(p.stream, p.cursor, .Some(move d))?
     }
     let msg = "cannot assign to $kind here. Maybe you meant '==' instead of '='?"
     .Some(syntax_span(s, file, start.normalized, end.normalized, msg, mode)?)
@@ -221,7 +236,7 @@ fn condition_issue(mut p: Parser, first: u64, value: coral.ast.ExprId, file: str
 @derive(Copy)
 enum SignatureError {
     FirstSlash, RepeatedSlash, LateSlash, SlashComma, KeywordDefault, VariadicDefault,
-    AfterKeywords, MissingDefault, Grouped, SecondStar
+    AfterKeywords, MissingDefault, Grouped, SecondStar, Invalid
 }
 
 // The second star in invalid_star_etc must itself introduce a
@@ -253,6 +268,10 @@ fn repeated_slash(mut p: Parser, kind: SignatureKind) -> bool {
         let arg = parameter(mut p, 0, kind, false) ?? return false
         if p.at("EQUAL") {
             p.advance() ?? return false
+            if p.at("COMMA") || p.at("RPAR") {
+                p.failure = .BadSignature { kind, reason: .MissingDefault }
+                return false
+            }
             let _ = eval_expression(mut p, 0) ?? return false
         }
         if !(parameter_end(mut p, mut arg, kind) ?? false) { return false }
@@ -266,11 +285,13 @@ fn signature_issue(mut p: Parser, kind: SignatureKind, reason: SignatureError, f
     let first = p.stream.tokens[p.cursor.index].start
     let stop = p.stream.tokens[p.cursor.index].end
     let message = match reason {
+        .Invalid => return fallback,
         .FirstSlash => {
             let next = p.cursor
             next.bump(p.stream)
             if p.stream.tokens[next.index].exact != "COMMA" { return fallback }
-            "at least one argument must precede /"
+            let d = syntax_span(p.stream.source, file, first, stop, "at least one argument must precede /", mode)?
+            return adjacency_line(p.stream, next, .Some(move d))?
         }
         .RepeatedSlash => "/ may appear only once",
         .LateSlash => "/ must be ahead of *",
@@ -309,50 +330,32 @@ fn signature_issue(mut p: Parser, kind: SignatureKind, reason: SignatureError, f
 
 // The two inline type_param errors distinguish a tuple expression from
 // a single bound. The range includes grouping and starts at the colon.
-fn packed_bound(mut p: Parser, spec: bool, file: str, mode: InputMode)
+fn packed_bound(mut p: Parser, spec: bool, opening: Option<u64>, file: str, mode: InputMode, partial: bool)
     -> Option<Diagnostic> fails { SourceError } {
-    let fallback = syntax_token(p, p.stream.source, file, "invalid syntax", mode)?
     let first = p.stream.tokens[p.cursor.index].start
-    p.advance() ?? return fallback
-    let id = eval_expression(mut p, 0) ?? return fallback
-    if !p.at("RSQB") && !p.at("COMMA") { return fallback }
+    p.advance() ?? return .None
+    let operand = p.cursor.index
+    let fallback: Option<Diagnostic> = .None
+    if !partial {
+        if opening is .Some(i) {
+            let bracket = p.stream.tokens[i]
+            fallback = .Some(syntax_span(p.stream.source, file, bracket.start, bracket.end, "expected '('", mode)?)
+        } else { fallback = syntax_token(p, p.stream.source, file, "invalid syntax", mode)? }
+    }
+    let result = try eval_expression(mut p, 0)
+    if partial && (p.at("ENDMARKER") || result.is_err()) { return .None }
+    let stop = lookahead_end(p)
+    let id = if result is .Ok(item) { item } else {
+        if !(result is .Err(.Unsupported)) { return .None }
+        packed_prefix(mut p, operand) ?? return fallback
+    }
     let .Some(value) = p.arena.expression(id) else { return fallback }
     let form = if value.node is .Tuple { .. } { "constraints" } else { "bound" }
     let kind = if spec { "ParamSpec" } else { "TypeVarTuple" }
     let msg = "cannot use $form with $kind"
     // RAISE_SYNTAX_ERROR_STARTING_FROM ends at the next token,
     // including any intervening spaces, comment or non-significant LF.
-    let stop = p.stream.tokens[p.cursor.index].start
     .Some(syntax_span(p.stream.source, file, first, stop, msg, mode)?)
-}
-
-fn assignment_issue(p: Parser, value: coral.ast.ExprId, first: bool, file: str, mode: InputMode)
-    -> Option<Diagnostic> fails { SourceError } {
-    let .Some(item) = p.arena.expression(value) else { return .None }
-    let kind = match item.node {
-        .BinOp { .. } | .UnaryOp { .. } | .BoolOp { .. } => "expression",
-        .Compare { .. } => "comparison",
-        .Call { .. } => "function call",
-        .Constant { value: v, .. } => {
-            if v is .Null { "None" }
-            else if v is .Bool { value: flag } { if flag { "True" } else { "False" } }
-            else if v is .Ellipsis { "ellipsis" }
-            else { "literal" }
-        }
-        _ => return .None
-    }
-    let cursor = p.cursor
-    cursor.bump(p.stream)
-    let next = p.stream.tokens[cursor.index].kind
-    let msg = "cannot assign to $kind"
-    if first && kind != "True" && kind != "False" && kind != "None" && next != "NEWLINE" && kind != "comparison" && !(item.node is .BoolOp { .. }) {
-        msg.push(" here. Maybe you meant '==' instead of '='?")
-    }
-    let span = item.span
-    let s = p.stream.source
-    let start = s.at_utf8_column(span.lineno, span.col_offset)?
-    let end = s.at_utf8_column(span.end_lineno ?? span.lineno, span.end_col_offset ?? span.col_offset)?
-    .Some(syntax_span(s, file, start.normalized, end.normalized, msg, mode)?)
 }
 
 // A failed soft-keyword alias can be read as a subscription. After a
@@ -412,11 +415,18 @@ fn adjacent_issue(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnosti
         let next = TokenCursor { index: left.first }
         next.bump(p.stream)
         if next.index != p.cursor.index && p.stream.tokens[next.index].exact != "LSQB" { return .None }
+        let fallback = syntax_token(p, p.stream.source, file, "invalid syntax", mode)?
         p.cursor = next
         p.line = 1
         p.line_start = 0
-        let id = boolean_chain(mut p, 0, .Or) ?? return .None
-        if !p.at("NAME") && !p.at("NUMBER") && !p.at("STRING") && !p.at("ELLIPSIS") { return .None }
+        let id = boolean_chain(mut p, 0, .Or) catch { _ => {
+            if p.at("RSQB") { return adjacency_line(p.stream, p.cursor, move fallback)? }
+            return .None
+        } }
+        if !p.at("NAME") && !p.at("NUMBER") && !p.at("STRING") && !p.at("ELLIPSIS") {
+            if p.at("RSQB") { return adjacency_line(p.stream, p.cursor, move fallback)? }
+            return .None
+        }
         left = CompletedDisjunction { first: next.index, end: p.end, id }
     }
     let t = p.stream.tokens[left.first]
@@ -437,7 +447,23 @@ fn adjacent_issue(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnosti
             return adjacency_line(p.stream, next, move d)?
         }
     }
-    let right = eval_expression(mut p, 0) ?? return .None
+    let right_start = p.cursor.index
+    let right = eval_expression(mut p, 0) catch { error => {
+        if error is .Unsupported && dangling_boolean(p, right_start) {
+            let .Some(item) = p.arena.expression(left.id) else { return .None }
+            let at = p.stream.source.at_utf8_column(item.span.lineno, item.span.col_offset)?.normalized
+            let end = p.stream.tokens[right_start].end
+            let d = syntax_span(p.stream.source, file, at, end, "invalid syntax. Perhaps you forgot a comma?", mode)?
+            return adjacency_line(p.stream, p.cursor, .Some(move d))?
+        }
+        // A partial conditional still supplies the first disjunction
+        // of the adjacent operand in invalid_expression.
+        if error is .Unsupported && p.failure is .MissingElse { body, .. } {
+            let d = comma_span(p, left.id, body, file, mode)?
+            return adjacency_line(p.stream, p.cursor, move d)?
+        }
+        return .None
+    } }
     let d = comma_span(p, left.id, right, file, mode)?
     adjacency_line(p.stream, p.cursor, move d)?
 }
@@ -506,6 +532,13 @@ fn expression_span(p: Parser, left: coral.ast.ExprId, right: coral.ast.ExprId,
 fn handler_issue(p: Parser, s: Source, file: str, mode: InputMode)
     -> Option<Diagnostic> fails { SourceError } {
     let msg = "expected 'except' or 'finally' block"
+    if p.at("INDENT") {
+        let d = scan_point(s, file, p.stream.tokens[p.cursor.index].end, msg, mode == .Exec)?
+        d.stage = "parse"
+        d.offset -= 1
+        d.end_offset = .Some(-1)
+        return .Some(move d)
+    }
     if !p.at("ENDMARKER") && !p.at("DEDENT") { return syntax_token(p, s, file, msg, mode)? }
     let at = p.stream.tokens[p.cursor.index].start
     let eof = at == s.normalized.len()
@@ -579,6 +612,21 @@ fn legacy_expression(mut p: Parser, first: u64, file: str, mode: InputMode)
     let start = p.line_start
     let failure = p.failure
     let rhs = try star_expressions(mut p, 0)
+    if rhs is .Err(.Unsupported) {
+        if p.failure is .MissingElse { body, condition } {
+            let d = expression_span(p, body, condition, file, mode, "expected 'else' after 'if' expression")?
+            return adjacency_line(p.stream, p.cursor, move d)?
+        }
+        if dangling_boolean(p, cursor.index) {
+            let end = p.stream.tokens[cursor.index].end
+            let d = syntax_span(p.stream.source, file, p.stream.tokens[first].start, end, msg, mode)?
+            return adjacency_line(p.stream, p.cursor, .Some(move d))?
+        }
+        if p.at("RSQB") && p.cursor.index > cursor.index && p.stream.tokens[p.cursor.index-1].exact == "COMMA" {
+            let d = syntax_span(p.stream.source, file, p.stream.tokens[first].start, p.end, msg, mode)?
+            return adjacency_line(p.stream, p.cursor, .Some(move d))?
+        }
+    }
     if rhs is .Ok(right) && (p.value_end() || p.at("RSQB")) {
         let d = expression_span(p, left.id, right, file, mode, msg)?
         return adjacency_line(p.stream, p.cursor, move d)?
@@ -654,10 +702,11 @@ fn key_issue(p: Parser, item: coral.ast.ExprId, file: str, mode: InputMode)
 // prefix qualify. A separator inside a nested call cannot end the key.
 fn unfinished_key(p: Parser, first: u64, file: str, mode: InputMode)
     -> Option<Diagnostic> fails { SourceError } {
-    if !p.at("COMMA") && !p.at("RBRACE") { return .None }
+    if !p.at("COMMA") && !p.at("RBRACE") && !p.at("COLON") { return .None }
     let stop = p.cursor.index
     while stop > first && (p.stream.tokens[stop-1].kind == "COMMENT" ||
         p.stream.tokens[stop-1].kind == "NL") { stop -= 1 }
+    if p.at("COLON") && stop > first && p.stream.tokens[stop-1].exact == "LPAR" { stop -= 1 }
     if stop <= first+1 || infix(p.stream.tokens[stop-1].exact).is_none() { return .None }
     // If the incomplete operator is inside a call, a completed
     // primary before that call can itself be the invalid key.
@@ -699,11 +748,37 @@ fn call_order_issue(mut p: Parser, mapping: bool, depth: u64, file: str, mode: I
     let suffix = try argument_items(mut p, depth, false, opening)
     let msg = if mapping { "positional argument follows keyword argument unpacking" }
         else { "positional argument follows keyword argument" }
+    // After a keyword, the retry may finish an argument before a
+    // colon or reach a more specific error in its expression.
+    if suffix is .Err(.Unsupported) {
+        if (p.resolve_names || p.at("COMMA") || p.at("RPAR")) && p.failure is .MissingElse { body, condition } {
+            return expression_span(p, body, condition, file, mode, "expected 'else' after 'if' expression")?
+        }
+        if p.at("COLON") && p.disjunction is .Some(left) && left.end == p.end {
+            return syntax_token(p, source, file, msg, mode)?
+        }
+    }
     if suffix is .Ok(_) {
         return .Some(syntax_span(source, file, p.end-1, p.end, msg, mode)?)
     }
     if p.failure is .Display(reason) {
         return display_issue(mut p, reason, file, mode)?
+    }
+    if p.resolve_names && (p.at("NAME") || p.at("FSTRING_START")) {
+        let issue = adjacent_issue(mut p, file, mode)?
+        if issue.is_some() { return issue }
+    }
+    if saved.index < p.cursor.index && p.stream.tokens[saved.index].kind == "NAME" &&
+        (p.at("COLON") || p.at("COMMA") || p.at("RPAR")) {
+        let i = p.cursor.index
+        while i > saved.index && (p.stream.tokens[i-1].kind == "NL" || p.stream.tokens[i-1].kind == "COMMENT") {
+            i -= 1
+        }
+        if i == saved.index { return .None }
+        let before = p.stream.tokens[i-1].exact
+        if (p.at("COLON") && before == "LPAR") || infix(before).is_some() {
+            return syntax_token(p, source, file, msg, mode)?
+        }
     }
     // A trailing comma can complete the second args sequence.
     // A following '=' cannot start another item and owns the range.
@@ -758,7 +833,9 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     // A misplaced clause can itself look like a suite header. Its
     // missing body must not displace the error on the clause token.
     let pos = source.at_normalized(t.start)?
-    if prior is .Some(d) && (d.lineno < pos.line || (d.lineno == pos.line &&
+    let inline_error = p.failure is .CallOrder { .. } || (p.failure is .Other && p.at("NAME"))
+    if prior is .Some(d) && !(inline_error && d.msg.starts_with("expected an indented block") &&
+        d.lineno == pos.line && d.offset > pos.column.to_i64()+1) && (d.lineno < pos.line || (d.lineno == pos.line &&
         (!misplaced || d.offset <= pos.column.to_i64()+1) &&
         !(p.failure is .Handler) && !(p.failure is .Parameters))) {
         if mode == .Exec { return prior }
@@ -812,6 +889,9 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
                 if repeat && repeated_slash(mut p, kind) {
                     return syntax_token(p, source, file, "/ may appear only once", mode)?
                 }
+                if p.failure is .BadSignature { reason: .MissingDefault, .. } {
+                    return signature_issue(mut p, kind, .MissingDefault, file, mode)?
+                }
                 let msg = if both { "invalid syntax" }
                     else { "parameter without a default follows parameter with a default" }
                 let d = syntax_span(source, file, at, end, msg, mode)?
@@ -821,15 +901,20 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         .BadSignature { kind, reason } => {
             if complete { return signature_issue(mut p, kind, reason, file, mode)? }
         }
-        .PackedBound { spec } => {
-            if complete { return packed_bound(mut p, spec, file, mode)? }
+        .PackedBound { spec, opening } => {
+            if complete { return packed_bound(mut p, spec, opening, file, mode, false)? }
         }
         .Condition { first, value } => {
             if !complete { return .None }
-            let d = condition_issue(mut p, first, value, file, mode)?
+            let d = header_target_issue(mut p, first, value, file, mode)?
             return adjacency_line(p.stream, p.cursor, move d)?
         }
-        .Assignment { value, first } => return assignment_issue(p, value, first, file, mode)?,
+        .Assignment { value, first, previous } => {
+            return assignment_issue(p, value, first, previous, file, mode)?
+        }
+        .TargetExpression { first, manager } => {
+            if complete { return target_expression_issue(mut p, first, manager, file, mode)? }
+        }
         .DictKey { item } => {
             if complete { return key_issue(p, item, file, mode)? }
         }
@@ -854,13 +939,37 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
                 if issue.is_some() { return issue }
             }
         }
-        .GuardBang => {
+        .GuardToken | .GuardBang => {
             if complete { return syntax_token(p, source, file, "invalid syntax", mode)? }
+        }
+        .GroupOperand { at } => {
+            if complete {
+                let j = i
+                while j > 0 && p.stream.tokens[j].start > at { j -= 1 }
+                if p.stream.tokens[j].start != at { return .None }
+                p.cursor.index = j
+                p.line = 1
+                p.line_start = 0
+                p.advance() ?? return .None
+                if !p.at("STAR") { return .None }
+                let item = starred(mut p, 0, false) ?? return .None
+                if p.at("RPAR") {
+                    let d = expression_span(p, item, item, file, mode, "cannot use starred expression here")?
+                    return adjacency_line(p.stream, p.cursor, move d)?
+                }
+            }
         }
         .StarredGroup { item } => {
             if complete {
                 let d = expression_span(p, item, item, file, mode, "cannot use starred expression here")?
                 return adjacency_line(p.stream, p.cursor, move d)?
+            }
+        }
+        .PartialCondition { body, first } => {
+            p.failure = .Other
+            if complete && !p.in_replacement {
+                let d = condition_prefix(p, body, first, file, mode)?
+                if d.is_some() { return d }
             }
         }
         .MissingElse { body, condition } => {
@@ -871,6 +980,33 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         }
         .Deferred => return .None,
         .Other | .ParameterList { .. } => {}
+    }
+    if complete && p.failure is .Other && p.at_word("if") && i >= 2 &&
+        source.normalized[p.stream.tokens[i-2].start..p.stream.tokens[i-2].end] == "type" &&
+        p.stream.tokens[i-1].kind == "NAME" {
+        p.cursor.index = i-1
+        let d = adjacent_conditional(p, true, file, mode)?
+        if d.is_some() { return d }
+        p.cursor.index = i
+    }
+    if complete && p.failure is .Other && p.at("ENDMARKER") && mode == .Single &&
+        p.end == 0 && source.normalized.ends_with("\n") {
+        let d = scan_point(source, file, source.normalized.len()-1, "invalid syntax", true)?
+        d.stage = "parse"
+        d.offset = 0
+        d.end_offset = .Some(0)
+        d.requires_eof = true
+        return .Some(move d)
+    }
+    if complete && p.failure is .Other && p.at("NAME") && p.disjunction is .Some(left) &&
+        left.end == p.end && left.first < i {
+        let word = p.stream.tokens[left.first]
+        let name = source.normalized[word.start..word.end]
+        let soft = name == "match" || name == "case" || name == "_" || name == "type"
+        if soft || left.first == 0 || (left.first > 0 && p.stream.tokens[left.first-1].exact == "RARROW") {
+            let d = adjacent_conditional(p, soft, file, mode)?
+            if d.is_some() { return d }
+        }
     }
     // Only retry a soft keyword after the ordinary expression failed.
     // A call, subscript or assignment to match keeps its normal meaning.
@@ -887,6 +1023,18 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
     if complete && p.failure is .Other {
+        if bad_parameter(p) { return syntax_token(p, source, file, "invalid syntax", mode)? }
+        if p.at("EQUAL") && p.disjunction is .Some(left) && left.end == p.end && left.first > 0 {
+            let origin = p.stream.tokens[left.first-1].exact
+            if origin == "LPAR" || origin == "LSQB" ||
+                (origin == "COMMA" && inside_sequence(p, left.first)) {
+                let at = p.stream.tokens[left.first].start
+                return condition_issue(mut p, at, left.id, file, mode)?
+            }
+        }
+        if p.at("COLONEQUAL") && !p.in_replacement {
+            return syntax_token(p, source, file, "invalid syntax", mode)?
+        }
         if p.failed_key is .Some(first) {
             let issue = unfinished_key(p, first, file, mode)?
             if issue.is_some() { return issue }
@@ -934,9 +1082,14 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     }
     let current = p.stream.tokens[i]
     let adjacent = current.kind == "NUMBER" || current.kind == "NAME" || current.kind == "STRING"
-    let generic = misplaced || mode == .Eval || mode == .FuncType || missing_operand(p) || current.kind == "NEWLINE" ||
+    let generic = current.exact == "DOUBLESTAR" || misplaced || mode == .Eval || mode == .FuncType || missing_operand(p) || current.kind == "NEWLINE" ||
         current.exact == "STAR" || current.exact == "COLON" || (adjacent && p.end > 0 && before != "COMMA")
-    if complete && (current.exact == "ELLIPSIS" || p.at("FSTRING_START")) && !generic { return adjacent_issue(mut p, file, mode)? }
+    if complete && (current.exact == "ELLIPSIS" || p.at("FSTRING_START")) && !generic {
+        let fallback = syntax_token(p, source, file, "invalid syntax", mode)?
+        let d = adjacent_issue(mut p, file, mode)?
+        if d.is_none() && p.stream.tokens[i].kind == "FSTRING_START" && before == "NAME" { return fallback }
+        return d
+    }
     if !generic && complete && p.failure is .Other && missing_item(mut p, i) {
         return syntax_token(p, source, file, "invalid syntax", mode)?
     }

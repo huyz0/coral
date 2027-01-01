@@ -29,6 +29,17 @@ fn Parser.word(p: Parser) -> str {
     p.stream.source.normalized[t.start..t.end].clone()
 }
 
+fn hard_keyword(raw: str) -> bool {
+    for reserved in ["False", "None", "True", "and", "as", "assert", "async",
+        "await", "break", "class", "continue", "def", "del", "elif",
+        "else", "except", "finally", "for", "from", "global", "if",
+        "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass",
+        "raise", "return", "try", "while", "with", "yield"] {
+        if raw == reserved { return true }
+    }
+    false
+}
+
 fn Parser.identifier(mut p: Parser) -> str fails { EvalError } {
     if !p.at("NAME") { fail .Unsupported }
     // Hard keywords are recognized before NFKC. Soft keywords are names here.
@@ -39,13 +50,7 @@ fn Parser.identifier(mut p: Parser) -> str fails { EvalError } {
         p.advance()?
         return raw
     }
-    for reserved in ["False", "None", "True", "and", "as", "assert", "async",
-        "await", "break", "class", "continue", "def", "del", "elif",
-        "else", "except", "finally", "for", "from", "global", "if",
-        "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass",
-        "raise", "return", "try", "while", "with", "yield"] {
-        if raw == reserved { fail .Unsupported }
-    }
+    if hard_keyword(raw) { fail .Unsupported }
     let name = identifier_nfkc(raw) catch { _ => { p.failure = .Deferred; fail .Unsupported } }
     p.advance()?
     name
@@ -131,8 +136,14 @@ fn sequence_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
             p.failure = .Display(.Items { first: elts[0], last: elts[elts.len()-1] })
             fail .Unsupported
         }
+        if p.at("DOUBLESTAR") {
+            p.failure = .Display(.InvalidOperand)
+            fail .Unsupported
+        }
+        let first = p.stream.tokens[p.cursor.index].start
         let star = p.at("STAR")
         let item = if star { starred(mut p, depth, true)? } else { named_expression(mut p, depth)? }
+        if p.at("EQUAL") { display_equal(mut p, first, item)? }
         if !star && p.at("COLONEQUAL") {
             p.failure = .Statement(.Walrus { item })
             fail .Unsupported
@@ -150,6 +161,11 @@ fn sequence_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
         if parens && elts.is_empty() && !p.at("COMMA") {
             if star {
                 if p.at("RPAR") { p.failure = .StarredGroup { item } }
+                if p.at_word("or") || p.at_word("and") {
+                    // invalid_group retries starred_expression with a
+                    // full operand, unlike a legal display's bitwise_or.
+                    p.failure = .GroupOperand { at: start.offset }
+                }
                 fail .Unsupported
             }
             p.expect(close)?
@@ -165,6 +181,20 @@ fn sequence_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
     p.arena.expr(.List { elts: move elts, ctx: .Load }, span)
 }
 
+// Invalid named expressions in a display use the same bitwise-or
+// lookahead as conditions, but constants fail at the equal sign.
+fn display_equal(mut p: Parser, first: u64, item: coral.ast.ExprId) fails { EvalError } {
+    if p.arena.expression(item) is .Some(node) {
+        if node.node is .Name { .. } { p.failure = .Display(.NamedOperand { first, item }) }
+        else if node.node is .Constant { .. } || node.node is .Starred { .. } {
+            p.failure = .Display(.InvalidOperand)
+        }
+        // Keep other completed expressions available to the scanner
+        // cutoff retry, in particular a comparison before an open group.
+    }
+    fail .Unsupported
+}
+
 fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
     p.advance()?
     let keys: Vec<Option<coral.ast.ExprId>> = []
@@ -178,17 +208,39 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
         let unpack = p.at("DOUBLESTAR")
         let at = p.stream.tokens[p.cursor.index].start
         let star = p.at("STAR")
+        // A set cannot switch to mapping unpack, nor can a dictionary
+        // switch to iterable unpack. Keep the offending star token.
+        if (unpack && keys.len() != values.len()) || (star && !keys.is_empty()) {
+            p.failure = .Display(.InvalidOperand)
+            fail .Unsupported
+        }
         let named = p.name_followed("COLONEQUAL")?
         if unpack {
             p.advance()?
         } else if star {
-            key = .Some(starred(mut p, depth, true)?)
+            let next = TokenCursor { index: p.cursor.index }
+            next.bump(p.stream)
+            if next.index < p.stream.tokens.len() && (p.stream.tokens[next.index].exact == "COMMA" ||
+                p.stream.tokens[next.index].exact == "RBRACE") {
+                p.advance()?
+                p.failure = if values.is_empty() { .Display(.MissingStar) } else { .Display(.InvalidOperand) }
+                fail .Unsupported
+            }
+            let item = starred(mut p, depth, true)?
+            if p.at("EQUAL") && values.is_empty() {
+                p.failure = .Display(.UnpackAssignment { at, mapping: false })
+                fail .Unsupported
+            }
+            key = .Some(item)
         } else if named {
             key = .Some(assignment_expression(mut p, depth)?)
         } else {
             let first = p.cursor.index
             let result = try eval_expression(mut p, depth)
             if result is .Err(reason) {
+                if !keys.is_empty() && p.failure is .MissingElse { body, .. } {
+                    p.failure = .DictKey { item: body }
+                }
                 if !keys.is_empty() && p.failed_key.is_none() { p.failed_key = .Some(first) }
                 fail reason
             }
@@ -204,8 +256,26 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
                     fail .Unsupported
                 }
             }
+            if !unpack {
+                // Neither a binary-only operator nor a walrus can start
+                // the expression after a key. Unary signs need an operand.
+                let sign = p.at("PLUS") || p.at("MINUS") || p.at("TILDE")
+                if sign {
+                    let next = TokenCursor { index: p.cursor.index }
+                    next.bump(p.stream)
+                    if next.index < p.stream.tokens.len() && p.stream.tokens[next.index].exact == "RBRACE" {
+                        p.advance()?
+                        p.failure = .Display(.InvalidOperand)
+                        fail .Unsupported
+                    }
+                } else if p.at("COLONEQUAL") || infix(p.stream.tokens[p.cursor.index].exact).is_some() {
+                    p.failure = .Display(.InvalidOperand)
+                    fail .Unsupported
+                }
+            }
             keys.push(key)
             let value = if unpack { eval_binary(mut p, depth, 1)? } else { eval_expression(mut p, depth)? }
+            if unpack && p.at("EQUAL") { p.failure = .Display(.InvalidOperand); fail .Unsupported }
             if unpack && values.is_empty() && p.for_clause() {
                 p.failure = .Display(.DictUnpack { at })
                 fail .Unsupported
@@ -213,6 +283,7 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
             if !unpack && values.is_empty() && p.for_clause() {
                 let .Some(k) = key else { fail .Unsupported }
                 let generators = clauses(mut p, depth)?
+                if p.at("COMMA") { p.failure = .Display(.InvalidOperand); fail .Unsupported }
                 p.expect("RBRACE")?
                 let span = p.location(start)
                 return p.arena.expr(.DictComp { key: k, value, generators: move generators }, span)
@@ -222,8 +293,12 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
             let .Some(item) = key else { fail .Unsupported }
             if !keys.is_empty() {
                 if !star && !named { p.failure = .DictKey { item } }
+                if named && p.arena.expression(item) is .Some(node) && node.node is .NamedExpr { target, .. } {
+                    p.failure = .DictKey { item: target }
+                }
                 fail .Unsupported
             }
+            if p.at("EQUAL") { display_equal(mut p, at, item)? }
             if p.for_clause() {
                 if star || !values.is_empty() {
                     let first = if values.is_empty() { item } else { values[0] }
@@ -231,6 +306,7 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
                     fail .Unsupported
                 }
                 let generators = clauses(mut p, depth)?
+                if p.at("COMMA") { p.failure = .Display(.InvalidOperand); fail .Unsupported }
                 p.expect("RBRACE")?
                 let span = p.location(start)
                 return p.arena.expr(.SetComp { elt: item, generators: move generators }, span)
@@ -239,6 +315,16 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
         }
         if !p.at("COMMA") { break }
         p.advance()?
+    }
+    // An unconsumed walrus has no right operand before the close.
+    // Keep a complete invalid assignment target on its own retry path.
+    if p.at("COLONEQUAL") {
+        let next = TokenCursor { index: p.cursor.index }
+        next.bump(p.stream)
+        if next.index < p.stream.tokens.len() && p.stream.tokens[next.index].exact == "RBRACE" {
+            p.failure = .Display(.InvalidOperand)
+            fail .Unsupported
+        }
     }
     p.expect("RBRACE")?
     let span = p.location(start)
@@ -300,6 +386,10 @@ fn argument_items(mut p: Parser, depth: u64, allow_generator: bool, opening: Mar
                 p.failure = .Display(.UnpackAssignment { at: arg_start.offset, mapping: true })
                 fail .Unsupported
             }
+            if arg.is_some() && p.at("EQUAL") {
+                p.failure = .Display(.InvalidOperand)
+                fail .Unsupported
+            }
             if arg.is_some() && p.for_clause() {
                 p.failure = .Display(.KeywordGenerator { at: arg_start.offset, end })
                 fail .Unsupported
@@ -314,6 +404,10 @@ fn argument_items(mut p: Parser, depth: u64, allow_generator: bool, opening: Mar
             let item = starred(mut p, depth, false)?
             if allow_generator && args.is_empty() && keywords.is_empty() && p.for_clause() {
                 p.failure = .Display(.Items { first: item, last: item })
+                fail .Unsupported
+            }
+            if allow_generator && !args.is_empty() && p.for_clause() {
+                p.failure = .Display(.Generator { item, sole: false, keyword_prefix: false })
                 fail .Unsupported
             }
             args.push(item)

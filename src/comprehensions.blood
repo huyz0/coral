@@ -6,17 +6,24 @@ fn Parser.for_clause(p: Parser) -> bool {
 
 // A target may itself have trailers. Parse the whole primary before
 // deciding which node receives Store. Never turn its receiver into Store.
-fn target_item(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
+fn target_item(mut p: Parser, depth: u64, manager: bool) -> coral.ast.ExprId fails { EvalError } {
     if depth > 128 { fail .Limit }
     let start = p.start()
     let item = if p.at("STAR") { starred(mut p, depth, true)? } else { primary(mut p, depth, start)? }
+    // The target grammar consumes a primary. Only retry a larger
+    // expression on a token that cannot continue a valid target.
+    if infix(p.stream.tokens[p.cursor.index].exact).is_some() ||
+        p.at_word("or") || p.at_word("and") || (manager && p.at_word("in")) {
+        p.failure = .TargetExpression { first: start.offset, manager }
+        fail .Unsupported
+    }
     if !p.arena.store_target(item) {
-        // Bound this retry to a completed for target or with item.
-        // Nested target displays still need their own invalid child.
-        if (p.at_word("in") || p.at("COLON") || p.at("RPAR") || p.at("COMMA")) &&
-            p.arena.expression(item) is .Some(node) &&
-            (node.node is .Call { .. } || node.node is .Constant { .. }) {
-            p.failure = .Assignment { value: item, first: false }
+        if p.at_word("in") || p.at("COLON") || p.at("RPAR") || p.at("COMMA") {
+            if manager && p.arena.expression(item) is .Some(node) && node.node is .Starred { .. } {
+                p.failure = .Statement(.BadCapture)
+            } else {
+                p.failure = .Assignment { value: item, first: false, previous: .None }
+            }
         }
         fail .Unsupported
     }
@@ -25,13 +32,13 @@ fn target_item(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError 
 
 fn comprehension_target(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
     let start = p.start()
-    let first = target_item(mut p, depth)?
+    let first = target_item(mut p, depth, false)?
     if !p.at("COMMA") { return first }
     let elts: Vec<coral.ast.ExprId> = [first]
     while p.at("COMMA") {
         p.advance()?
         if p.at_word("in") { break }
-        elts.push(target_item(mut p, depth)?)
+        elts.push(target_item(mut p, depth, false)?)
     }
     let span = p.location(start)
     p.arena.expr(.Tuple { elts: move elts, ctx: .Store }, span)
@@ -55,7 +62,13 @@ fn clauses(mut p: Parser, depth: u64) -> Vec<coral.ast.Comprehension> fails { Ev
         let ifs: Vec<coral.ast.ExprId> = []
         while p.at_word("if") {
             p.advance()?
-            ifs.push(boolean_chain(mut p, depth, .Or)?)
+            let guard = boolean_chain(mut p, depth, .Or) catch { error => {
+                if !p.in_replacement && p.failure is .Other && (p.at("RPAR") || p.at("RSQB") || p.at("RBRACE")) {
+                    p.failure = .GuardToken
+                }
+                fail error
+            } }
+            ifs.push(guard)
             if !p.in_replacement && p.at("EXCLAMATION") {
                 p.failure = .GuardBang
                 fail .Unsupported
@@ -75,6 +88,12 @@ fn sequence_comp(mut p: Parser, depth: u64, start: Mark, elt: coral.ast.ExprId, 
         let last = comprehension_end(generators)
         p.failure = .Display(.TrailingGenerator { elt, last })
         fail .Unsupported
+    }
+    // Only a call can continue to the dedicated trailing-generator
+    // diagnostic. A filter here is a disjunction, not a conditional.
+    if !p.in_replacement && !generators.is_empty() && (p.at("COMMA") ||
+        (!generators[generators.len()-1].ifs.is_empty() && (p.at("EQUAL") || p.at("COLONEQUAL") || p.at("SEMI")))) {
+        p.failure = .GuardToken
     }
     p.expect(if parens { "RPAR" } else { "RSQB" })?
     let span = p.location(start)

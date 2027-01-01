@@ -90,13 +90,19 @@ fn suite(mut p: Parser, nesting: Nesting) -> Vec<coral.ast.StmtId> fails { EvalE
 
 struct TypedSuite { comment: Option<str>, body: Vec<coral.ast.StmtId> }
 
-fn typed_suite(mut p: Parser, nesting: Nesting, function: bool) -> TypedSuite fails { EvalError } {
+fn typed_suite(mut p: Parser, nesting: Nesting, definition: Option<u64>) -> TypedSuite fails { EvalError } {
+    let function = definition.is_some()
     suite_colon(mut p, if function { .TokenColon } else { .Colon })?
     let comment = p.type_comment()?
     if !comment.is_none() && p.at("NEWLINE") { typed_block_failure(mut p, function) }
     if function && p.at("NEWLINE") {
         p.advance()?
-        if comment.is_none() { comment = p.type_comment()? }
+        if comment.is_none() {
+            comment = p.type_comment()?
+            if p.at("TYPE_COMMENT") && definition is .Some(line) {
+                p.failure = .Typed { reason: .MissingFunctionBlock(line), index: p.cursor.index }
+            }
+        }
         let body = indented_suite(mut p, nesting)?
         return TypedSuite { comment: move comment, body: move body }
     }
@@ -188,7 +194,7 @@ fn compound_statement(mut p: Parser, nesting: Nesting) -> coral.ast.StmtId fails
         if !p.at_word("in") { fail .Unsupported }
         p.advance()?
         let iter = star_expressions(mut p, 0)?
-        let typed = typed_suite(mut p, nesting, false)?
+        let typed = typed_suite(mut p, nesting, .None)?
         let orelse = else_suite(mut p, nesting)?
         let span = p.location(start)
         if asynchronous {
@@ -216,6 +222,14 @@ fn compound_statement(mut p: Parser, nesting: Nesting) -> coral.ast.StmtId fails
 fn header_condition(mut p: Parser) -> coral.ast.ExprId fails { EvalError } {
     let first = p.stream.tokens[p.cursor.index].start
     let value = named_expression(mut p, 0)?
+    if p.at("COLONEQUAL") {
+        p.failure = .Statement(.Walrus { item: value })
+        fail .Unsupported
+    }
+    if p.at("COMMA") {
+        p.failure = .Statement(.BadCondition)
+        fail .Unsupported
+    }
     if p.at("EXCLAMATION") {
         p.failure = .GuardBang
         fail .Unsupported
@@ -387,7 +401,7 @@ fn with_statement(mut p: Parser, nesting: Nesting, start: Mark, asynchronous: bo
                 p.failure = .Statement(.BadCapture)
                 fail .Unsupported
             }
-            optional_vars = .Some(target_item(mut p, 0)?)
+            optional_vars = .Some(target_item(mut p, 0, true)?)
         }
         items.push(coral.ast.WithItem { context_expr, optional_vars })
         if !p.at("COMMA") { break }
@@ -395,7 +409,7 @@ fn with_statement(mut p: Parser, nesting: Nesting, start: Mark, asynchronous: bo
         if grouped && p.at("RPAR") { break }
     }
     if grouped { p.expect("RPAR")? }
-    let typed = typed_suite(mut p, nesting, false)?
+    let typed = typed_suite(mut p, nesting, .None)?
     let span = p.location(start)
     if asynchronous {
         return p.arena.compound(.AsyncWith { items: move items, body: move typed.body, type_comment: move typed.comment }, span)

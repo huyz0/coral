@@ -14,7 +14,7 @@ fn type_input_issue(raw: [u8], file: str, mode: InputMode, compile: bool) -> Opt
 }
 
 @derive(Copy)
-enum TypeFailure { BareStar, MissingBlock, Duplicate }
+enum TypeFailure { BareStar, MissingBlock, Duplicate, MissingFunctionBlock(u64) }
 
 // A second comment competes with invalid_block. Only INDENT after
 // both comments proves invalid_double_type_comments. The public token
@@ -42,6 +42,12 @@ fn typed_diagnostic(p: Parser, index: u64, reason: TypeFailure, file: str, mode:
             if t.end <= t.start { return .None }
             let d = syntax_span(s, file, t.end-1, t.end, "Cannot have two type comments on def", mode)?
             d.end_offset = .Some(-1)
+            return .Some(move d)
+        }
+        .MissingFunctionBlock(line) => {
+            let msg = "expected an indented block after function definition on line $line"
+            let d = syntax_span(s, file, t.start, t.end, msg, mode)?
+            d.category = "IndentationError"
             return .Some(move d)
         }
         .MissingBlock => {

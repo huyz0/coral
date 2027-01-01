@@ -141,7 +141,7 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native named fields | execution with print prefix, file and command | 0 / 180 | 0 | 180 | 0 | 0 |
 | Native [debug fields](findings/m1-12-debug-spelling.md) | trees and token records | 100 / 100 | 0 | 0 | 0 | 0 |
 | VM debug fields | classification and diagnostics | 175 / 175 | 0 | 0 | 0 | 0 |
-| Native two-spec debug | refusal without ValueError | 0 / 4 | 4 | 0 | 0 | 0 |
+| Native two-spec debug | exact ValueError, frontend refusal | 4 / 4 | 0 | 0 | 0 | 0 |
 | File stream boundary | partial UTF-8 after literal | 9 / 9 | 0 | 0 | 0 | 0 |
 | Native [simple statements](findings/m1-10.md) | full AST and context, 104 generic refusals excluded | 292 / 396 | 0 | 0 | 104 | 0 |
 | VM [simple statements](findings/m1-10.md) | same inputs, parse and context classification only | 292 / 396 | 0 | 0 | 104 | 0 |
@@ -283,7 +283,10 @@ repeat runs, independent review and cross-suite overlaps are separate.
 The [frozen diagnostics replay](findings/m1-12-frozen-diagnostics.md)
 covers all 475 distinct invalid edits and all 96 distinct reduction results.
 The eight successful try/pass files remain unsupported at runtime.
-Independent probes outside these inventories still expose diagnostic differences.
+The [adverse diagnostic replay](findings/m1-12-adverse-diagnostics.md)
+tracks earlier studies outside the frozen corpus separately. Independent
+probes still expose diagnostic differences and three valid nested keys
+remain refused.
 
 The 115 cases are shared across two execution paths. Count them once per path. The original two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python with a statement AST, still unsupported by the evaluator. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
 

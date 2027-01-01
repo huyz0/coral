@@ -1,0 +1,71 @@
+namespace coral
+
+// A completed replacement field can reject its own tokens before the
+// tokenizer reaches an unterminated suffix. The sentinel is only a
+// stopping point and may never supply a diagnostic range.
+fn completed_field(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode, pending: Option<PendingField>)
+    -> Option<Diagnostic> fails { SourceError } {
+    let end = source.normalized.len()
+    emit(mut tokens, "ENDMARKER", end, end)
+    let stream = TokenStream { source: source_text(source.normalized)?, tokens: move tokens }
+    let cursor = stream.cursor()
+    let p = Parser { stream: move stream, cursor, resolve_names: false,
+        scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
+    let result = try grammar_root(mut p, mode, [])
+    if !(result is .Err(.Unsupported)) || p.at("ENDMARKER") { return .None }
+    // A resumed diagnostic scan can omit invalid conversion tokens.
+    // A field closing after that cutoff cannot establish a debug value.
+    if pending is .Some(f) && p.cursor.index >= f.cutoff { return .None }
+    let .Field(reason) = p.failure else { return .None }
+    if reason is .Debug || reason is .Conversion || reason is .Format ||
+        reason is .MissingDebugText || reason is .Operator(_) {
+        return field_diagnostic(mut p, source, reason, file, mode)?
+    }
+    .None
+}
+
+fn field_cutoff(s: Source, tokens: Vec<Token>, scanner: Scanner, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let text = s.normalized
+    if scanner.modes.frames.is_empty() || tokens.is_empty() { return .None }
+    let frame = scanner.modes.frames[scanner.modes.frames.len()-1]
+    let last = tokens[tokens.len()-1]
+    // Command input carries a final newline beyond the closing quote.
+    let end = text.len()
+    if end > 0 && text.byte(end-1) == 10 { end -= 1 }
+    let quote = end
+    if quote >= frame.width {
+        let first = quote-frame.width
+        while quote > first && text.byte(quote-1) == frame.quote { quote -= 1 }
+        if quote != first { quote = end }
+    }
+    if frame.mode is .Spec || frame.mode is .SpecTail {
+        if quote < end && quote >= last.end {
+            return .Some(syntax_span(s, file, quote, end, "f-string: expecting '}', or format specs", mode)?)
+        }
+        if mode == .Exec && frame.width == 1 {
+            return delimiter_issue(s, tokens, scanner, text.len(), file, mode)?
+        }
+        let i = tokens.len()
+        while i > 0 {
+            i -= 1
+            if tokens[i].kind != "FSTRING_START" { continue }
+            let start = tokens[i].start
+            let line = s.at_normalized(text.len())?.line
+            let prefix = if frame.width == 3 { "triple-quoted " } else { "" }
+            return .Some(scan_point(s, file, start,
+                "unterminated ${prefix}f-string literal (detected at line $line)", false)?)
+        }
+    }
+    if frame.mode is .Literal { return .None }
+    if quote < end && quote >= last.end {
+        // A conversion immediately followed by a quote can instead
+        // begin a prefixed literal in the expression tokenizer.
+        if quote >= 2 && text.byte(quote-2) == 33 && literal_extent(text, quote-1).kind == "ERROR" { quote -= 1 }
+        return .Some(scan_point(s, file, quote, "f-string: expecting '}'", false)?)
+    }
+    if last.end < text.len() && text.byte(last.end) == 33 {
+        return delimiter_issue(s, tokens, scanner, text.len(), file, mode)?
+    }
+    .None
+}

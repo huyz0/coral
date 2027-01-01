@@ -1,0 +1,52 @@
+namespace coral
+
+// After a failed conditional or dangling infix the PEG can still
+// return a shorter expression. Require one complete prefix, preserving
+// the original lookahead for the eventual error range.
+fn packed_prefix(mut p: Parser, first: u64) -> Option<coral.ast.ExprId> {
+    let i = first
+    let level: u64 = 0
+    let cut = first
+    while i < p.cursor.index {
+        let t = p.stream.tokens[i]
+        if t.kind == "NAME" && level == 0 && p.stream.source.normalized[t.start..t.end] == "if" {
+            cut = i
+            break
+        }
+        if level == 0 && infix(t.exact).is_some() { cut = i }
+        if t.exact == "LPAR" || t.exact == "LSQB" || t.exact == "LBRACE" { level += 1 }
+        if t.exact == "RPAR" || t.exact == "RSQB" || t.exact == "RBRACE" {
+            if level == 0 { return .None }
+            level -= 1
+        }
+        i += 1
+    }
+    if cut == first || level != 0 { return .None }
+    let stop = p.stream.tokens[cut].start
+    p.stream.tokens.truncate(cut)
+    emit(mut p.stream.tokens, "ENDMARKER", stop, stop)
+    p.cursor.index = first
+    p.line = 1
+    p.line_start = 0
+    let value = eval_expression(mut p, 0) ?? return .None
+    if !p.at("ENDMARKER") { return .None }
+    .Some(value)
+}
+
+// A type parameter can commit its invalid bound before an unmatched
+// outer bracket reaches EOF. Require the root parser to reach that
+// header and a real lookahead after the bound, never synthetic EOF.
+fn packed_header_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let end = source.normalized.len()
+    emit(mut tokens, "ENDMARKER", end, end)
+    let stream = TokenStream { source: source_text(source.normalized)?, tokens: move tokens }
+    let cursor = stream.cursor()
+    let p = Parser { stream: move stream, cursor, scanner: Scanner { layout: new_layout() },
+        arena: coral.ast.new_arena() }
+    let result = try grammar_root(mut p, mode, [])
+    if result is .Err(.Unsupported) && p.failure is .PackedBound { spec, opening } {
+        return packed_bound(mut p, spec, opening, file, mode, true)?
+    }
+    .None
+}

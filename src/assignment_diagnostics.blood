@@ -1,0 +1,110 @@
+namespace coral
+
+// Only target containers participate in this walk. In particular a
+// receiver, a subscript index and a call's arguments are not targets.
+fn invalid_store(p: Parser, value: coral.ast.ExprId) -> Option<coral.ast.ExprId> {
+    let pending: Vec<coral.ast.ExprId> = [value]
+    while !pending.is_empty() {
+        let id = pending.try_pop() ?? return .None
+        let .Some(item) = p.arena.expression(id) else { return .None }
+        match item.node {
+            .Name { .. } | .Subscript { .. } | .Attribute { .. } => {}
+            .List { elts, .. } | .Tuple { elts, .. } => {
+                let i = elts.len()
+                while i > 0 { i -= 1; pending.push(elts[i]) }
+            }
+            .Starred { value: child, .. } => pending.push(child),
+            _ => return .Some(id)
+        }
+    }
+    .None
+}
+
+// In a chained assignment the invalid expression retry may instead
+// recognize NAME '=' bitwise_or up to a comparison, boolean or comma.
+fn chained_hint(p: Parser, previous: coral.ast.ExprId, value: coral.ast.ExprId, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let .Some(name) = p.arena.expression(previous) else { return .None }
+    if !(name.node is .Name { .. }) { return .None }
+    let .Some(item) = p.arena.expression(value) else { return .None }
+    let start = expression_start(p, value)? ?? return .None
+    let end = p.stream.source.at_utf8_column(item.span.end_lineno ?? item.span.lineno,
+        item.span.end_col_offset ?? item.span.col_offset)?.normalized
+    if end != p.end { return .None }
+    let right = match item.node {
+        .Compare { left, .. } => left,
+        .BoolOp { values, .. } => values[0],
+        .Tuple { elts, .. } => {
+            if elts.is_empty() || !bare_tuple_target(p, start) { return .None }
+            elts[0]
+        }
+        _ => return .None
+    }
+    expression_span(p, previous, right, file, mode, "invalid syntax. Maybe you meant '==' or ':=' instead of '='?")?
+}
+
+fn assignment_issue(p: Parser, value: coral.ast.ExprId, first: bool, previous: Option<coral.ast.ExprId>,
+    file: str, mode: InputMode) -> Option<Diagnostic> fails { SourceError } {
+    if previous is .Some(target) {
+        let hint = chained_hint(p, target, value, file, mode)?
+        if hint.is_some() { return hint }
+    }
+    let id = invalid_store(p, value) ?? return .None
+    let .Some(item) = p.arena.expression(id) else { return .None }
+    let .Some(kind) = target_description(p, id) else { return .None }
+    let cursor = p.cursor
+    if first { cursor.bump(p.stream) }
+    let msg = "cannot assign to $kind"
+    if first && p.stream.tokens[cursor.index].kind != "NEWLINE" {
+        let span = item.span
+        let end = p.stream.source.at_utf8_column(span.end_lineno ?? span.lineno,
+            span.end_col_offset ?? span.col_offset)?.normalized
+        let grouped = p.end > end
+        let excluded = kind == "True" || kind == "False" || kind == "None" || kind == "comparison" ||
+            kind == "lambda" || item.node is .BoolOp { .. }
+        let direct = id == value
+        if !direct && p.arena.expression(value) is .Some(container) && container.node is .Tuple { .. } {
+            let start = expression_start(p, value)? ?? return .None
+            direct = bare_tuple_target(p, start) && end == p.end
+        }
+        if direct && (grouped || !excluded) { msg.push(" here. Maybe you meant '==' instead of '='?") }
+    }
+    expression_span(p, id, id, file, mode, msg)?
+}
+
+// A for-target may be followed by a comparison whose first operator
+// is 'in'. The left operand is the target. A with-item has no such
+// delimiter, so its comparison belongs to the rejected expression.
+fn target_expression_issue(mut p: Parser, first: u64, manager: bool, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let i = p.cursor.index
+    while i > 0 && p.stream.tokens[i].start > first { i -= 1 }
+    if p.stream.tokens[i].start != first { return .None }
+    p.cursor.index = i
+    p.line = 1
+    p.line_start = 0
+    let id = eval_expression(mut p, 0) ?? return .None
+    if !manager && p.arena.expression(id) is .Some(item) &&
+        item.node is .Compare { left, ops, .. } && !ops.is_empty() && ops[0] is .In {
+        id = left
+    }
+    assignment_issue(p, id, false, .None, file, mode)?
+}
+
+fn header_target_issue(mut p: Parser, first: u64, value: coral.ast.ExprId, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let .Some(item) = p.arena.expression(value) else { return .None }
+    if item.node is .Name { .. } || item.node is .Attribute { .. } ||
+        item.node is .Subscript { .. } || item.node is .Call { .. } {
+        return condition_issue(mut p, first, value, file, mode)?
+    }
+    let fallback = syntax_token(p, p.stream.source, file, "invalid syntax", mode)?
+    let at = expression_start(p, value)? ?? return fallback
+    if excluded_condition(p, first, value)? ||
+        (first == at && (item.node is .BoolOp { .. } || item.node is .Compare { .. })) { return fallback }
+    let kind = target_description(p, value) ?? return fallback
+    p.advance() ?? return fallback
+    eval_binary(mut p, 0, 1) ?? return fallback
+    if p.at("EQUAL") || p.at("COLONEQUAL") { return fallback }
+    expression_span(p, value, value, file, mode, "cannot assign to $kind here. Maybe you meant '==' instead of '='?")?
+}
