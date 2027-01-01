@@ -284,9 +284,12 @@ The [frozen diagnostics replay](findings/m1-12-frozen-diagnostics.md)
 covers all 475 distinct invalid edits and all 96 distinct reduction results.
 The eight successful try/pass files remain unsupported at runtime.
 The [adverse diagnostic replay](findings/m1-12-adverse-diagnostics.md)
-tracks earlier studies outside the frozen corpus separately. Independent
-probes still expose diagnostic differences and three valid nested keys
-remain refused.
+tracks earlier studies outside the frozen corpus separately. The
+[extended diagnostic comparison](findings/m1-12-zero-diagnostics.md)
+matched every available result in the recorded studies, including
+2,967 independent API observations and 120 independent NUL files.
+Oracle memory failures remain uncredited. Three valid nested keys
+remain refused. General diagnostic parity remains unproven.
 
 The 115 cases are shared across two execution paths. Count them once per path. The original two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python with a statement AST, still unsupported by the evaluator. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
 
