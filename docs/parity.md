@@ -101,6 +101,15 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native and VM diagnostic grammar streams | public token streams per engine | 128 / 128 | 0 | 0 | 0 | 0 |
 | Native and VM diagnostic grammar requests | classification and diagnostic wires per engine | 256 / 256 | 0 | 0 | 0 | 0 |
 | Native diagnostic grammar | negative files and commands per lane | 64 / 64 | 0 | 0 | 0 | 0 |
+| Native and VM [signature retries](findings/m1-12-grammar-inventory.md) | classifications and diagnostics per engine | 160 / 160 | 0 | 0 | 0 | 0 |
+| Native and VM display retries | classifications and diagnostics per engine | 160 / 160 | 0 | 0 | 0 | 0 |
+| Native and VM statement retries | classifications and diagnostics per engine | 144 / 144 | 0 | 0 | 0 | 0 |
+| Native and VM field retries | classifications and diagnostics per engine | 72 / 72 | 0 | 0 | 0 | 0 |
+| Native and VM field retry public streams | streams per engine including refusals | 24 / 36 | 0 | 12 | 0 | 0 |
+| Native and VM type comment retries | requests per flag setting per engine | 24 / 24 | 0 | 0 | 0 | 0 |
+| Native and VM prompt sessions | structural events per session, no exact error claim | 36 / 36 | 0 | 0 | 0 | 0 |
+| Native and VM prompt trees | complete trees including 45 synthetic passes | 72 / 72 | 0 | 0 | 0 | 0 |
+| Native and VM prompt single controls | three trees and 32 refusals, string mode | 35 / 35 | 0 | 0 | 0 | 0 |
 | Native and VM [Shift-JIS and Big5](findings/m1-12-multibyte.md) | pair lookup slots per engine, including holes | 65536 / 65536 | 0 | 0 | 0 | 0 |
 | Native and VM multibyte strict sources | single bytes and six coordinate maps per engine | 518 / 518 | 0 | 0 | 0 | 0 |
 | Native and VM multibyte frontend | valid trees and token streams per engine | 64 / 64 | 0 | 0 | 0 | 0 |
