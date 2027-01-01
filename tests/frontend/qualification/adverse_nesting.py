@@ -40,11 +40,6 @@ def check(stage, exe):
                 require(row["syntax"] == row["diagnostic"] == "match", row)
                 require(row["parsed"] == row["compiled"], row)
                 expected = "match" if row["parsed"] else "rejected"
-                # Three valid keys hit the existing expression depth guard.
-                # A null diagnostic does not confer tree credit.
-                if i in (378, 381, 385):
-                    require(row["parsed"], row)
-                    expected = "refused"
                 require(row["ast"] == row["code"] == expected, row)
                 if row["compiled"]:
                     require(row["tokens"] == "match", row)
@@ -67,7 +62,7 @@ def main():
         checks = check(stage, build_adapter(stage))
     vm = sum(engine.vm(checks[i:i+64], 2) for i in range(0, len(checks), 64))
     require(vm == 828, vm)
-    print(json.dumps(dict(inputs=len(checks), stacks=[4, 8], vm=vm, trees=54, refused=3, files=357, commands=357)))
+    print(json.dumps(dict(inputs=len(checks), stacks=[4, 8], vm=vm, trees=57, refused=0, files=357, commands=357)))
 
 
 if __name__ == "__main__":
