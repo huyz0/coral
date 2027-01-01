@@ -454,7 +454,11 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
             while stop > f.cutoff && (tokens[stop-1].kind == "COMMENT" || tokens[stop-1].kind == "NL") {
                 stop -= 1
             }
-            if stop <= f.cutoff+1 { field = .None }
+            // Non-name tokens and hard keywords fail immediately.
+            if stop == f.cutoff || (stop == f.cutoff+1 && tokens[f.cutoff].kind == "NAME" &&
+                !hard_keyword(source.normalized[tokens[f.cutoff].start..tokens[f.cutoff].end])) {
+                field = .None
+            }
         }
     }
     let prior = prefix_issue(source, tokens, file, retry) ?? .None

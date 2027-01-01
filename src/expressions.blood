@@ -29,6 +29,17 @@ fn Parser.word(p: Parser) -> str {
     p.stream.source.normalized[t.start..t.end].clone()
 }
 
+fn hard_keyword(raw: str) -> bool {
+    for reserved in ["False", "None", "True", "and", "as", "assert", "async",
+        "await", "break", "class", "continue", "def", "del", "elif",
+        "else", "except", "finally", "for", "from", "global", "if",
+        "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass",
+        "raise", "return", "try", "while", "with", "yield"] {
+        if raw == reserved { return true }
+    }
+    false
+}
+
 fn Parser.identifier(mut p: Parser) -> str fails { EvalError } {
     if !p.at("NAME") { fail .Unsupported }
     // Hard keywords are recognized before NFKC. Soft keywords are names here.
@@ -39,13 +50,7 @@ fn Parser.identifier(mut p: Parser) -> str fails { EvalError } {
         p.advance()?
         return raw
     }
-    for reserved in ["False", "None", "True", "and", "as", "assert", "async",
-        "await", "break", "class", "continue", "def", "del", "elif",
-        "else", "except", "finally", "for", "from", "global", "if",
-        "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass",
-        "raise", "return", "try", "while", "with", "yield"] {
-        if raw == reserved { fail .Unsupported }
-    }
+    if hard_keyword(raw) { fail .Unsupported }
     let name = identifier_nfkc(raw) catch { _ => { p.failure = .Deferred; fail .Unsupported } }
     p.advance()?
     name

@@ -106,6 +106,11 @@ def competing(stage, exe):
         row, entries, wires = observe(exe, stage/"input.py", "boundary", prefix, "exec", raw)
         require(row["syntax"] == row["diagnostic"] == "match" and not row["parsed"], row)
         checks.append((entries, wires))
+    for tail in ("123 ", "+", "var\n# end", "\n# end"):
+        raw = ('f"{value!' + tail).encode()
+        row, entries, wires = observe(exe, stage/"input.py", "boundary", tail, "exec", raw)
+        require(row["syntax"] == row["diagnostic"] == "match" and not row["parsed"], row)
+        checks.append((entries, wires))
     return checks
 
 
@@ -118,8 +123,8 @@ def main():
         more = competing(stage, exe)
     vm = sum(engine.vm(batch, 8) for batch in (checks[:384], checks[384:]))
     require(vm == 1554, vm)
-    require(engine.vm(more, 4) == 12, "missing conversion controls")
-    print(json.dumps(dict(vm=vm, competing=12, **totals)))
+    require(engine.vm(more, 4) == 20, "missing conversion controls")
+    print(json.dumps(dict(vm=vm, competing=20, **totals)))
 
 
 if __name__ == "__main__":
