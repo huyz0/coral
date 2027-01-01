@@ -41,11 +41,11 @@ def inventory():
         prior.add(key)
     remaining = sorted(k for k in table.keys() - prior if table[k][1] == "ordinary")
     require(remaining == ["statement_newline/3", "statement_newline/4"], remaining)
-    return seen
+    return table, reserved, prior, seen
 
 
 def check(stage, exe):
-    prior = inventory()
+    prior = inventory()[3]
     seen = set()
     checks, trees, records = [], defaultdict(list), []
     path = stage/"input.py"

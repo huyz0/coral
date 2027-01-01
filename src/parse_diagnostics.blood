@@ -453,10 +453,10 @@ fn simple_reference(s: TokenStream, stop: u64) -> bool {
     true
 }
 
-// The legacy NAME STRING production runs before the invalid_arguments
+// For NAME STRING or adjacent names, try the legacy form before a comma
 // retry. Its decision uses the normalized Name id, its range the original
 // nodes. An attribute, a group or a composite left side cannot qualify.
-fn legacy_string(mut p: Parser, first: u64, file: str, mode: InputMode)
+fn legacy_expression(mut p: Parser, first: u64, file: str, mode: InputMode)
     -> Option<Diagnostic> fails { SourceError } {
     let .Some(left) = p.disjunction else { return .None }
     let t = p.stream.tokens[first]
@@ -680,7 +680,7 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
                     return .Some(syntax_span(source, file, p.end-1, p.end, msg, mode)?)
                 }
                 if p.at("STRING") {
-                    let issue = legacy_string(mut p, saved.index, file, mode)?
+                    let issue = legacy_expression(mut p, saved.index, file, mode)?
                     if issue.is_some() { return issue }
                 }
                 if p.at("STRING") && string_after_argument(mut p, saved.index) {
@@ -744,8 +744,8 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
             let deletion = deletion_issue(p, first, file, mode)?
             if deletion.is_some() { return deletion }
         }
-        if p.at("STRING") && p.disjunction is .Some(left) {
-            let issue = legacy_string(mut p, left.first, file, mode)?
+        if (p.at("STRING") || p.at("NAME")) && p.disjunction is .Some(left) {
+            let issue = legacy_expression(mut p, left.first, file, mode)?
             if issue.is_some() { return issue }
         }
         // An empty subscript lacks a slice. A nested [] can instead
