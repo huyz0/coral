@@ -51,7 +51,7 @@ masks across the 96 distinct results on both engines.
 ## Boundaries
 
 Keep M1-12 active. Public token gaps, the 257-step refusal, runtime
-limitations, interactive actions and constructed AST states retain
+limitations, isolated grammar actions and constructed AST states retain
 their previous status. The separate two-spec debug ValueError controls
 in test_diagnostics.py still lack structured errors. A private review
 of 345 additional malformed files found no partial output or abnormal
@@ -129,5 +129,7 @@ Dedicated-host p95 and RSS qualification remains open, along with
 `fecd6c2` with the same release hash. The corrected nesting replay
 confirmed 20 parse and nine scan failures. The reduction supplement
 replayed 313 VM requests. The coverage summary retains 585/587 source
-grammar witnesses with two separate interactive actions and 655/807
+grammar witnesses (583 indexed plus two prompt cases). The isolated
+`invalid_arguments/3` and `invalid_replacement_field/11` actions earn no
+source credit. The schema retains 655/807
 source AST states with 152 separate constructed states.
