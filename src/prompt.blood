@@ -72,7 +72,17 @@ fn prompt_command(text: str, first: bool, terminate: bool, eof: bool) -> PromptE
     let p = input_parser(source_text(text)?, ParseOptions {})?
     let scan = try p.scanner.fill(p.stream.source.normalized, mut p.stream.tokens, std.u64.MAX)
     if scan is .Err(reason) {
-        if !eof && prompt_continuation(p, reason) { return .More }
+        if eof || !prompt_continuation(p, reason) { fail .Unsupported }
+        // A lexical continuation alone cannot justify reading the next
+        // command. Parse the completed token prefix up to a sentinel.
+        // An earlier syntax error, e.g. a keyword inside an open group,
+        // must release the prompt before another physical line is read.
+        let end = p.stream.source.normalized.len()
+        emit(mut p.stream.tokens, "ENDMARKER", end, end)
+        p.cursor = p.stream.cursor()
+        let prefix = try grammar_root(mut p, .Single, [])
+        if prefix is .Err(failure) && !(failure is .Unsupported) { fail failure }
+        if p.at("ENDMARKER") { return .More }
         fail .Unsupported
     }
     p.cursor = p.stream.cursor()
@@ -96,7 +106,10 @@ fn prompt_command(text: str, first: bool, terminate: bool, eof: bool) -> PromptE
     }
     let root = try statement_newline(mut p)
     if root is .Err(reason) {
-        if !terminate && p.at("ENDMARKER") && reason is .Unsupported { return .More }
+        // An unfinished nested suite sees provisional EOF dedents.
+        let implied = p.at("DEDENT") &&
+            p.stream.tokens[p.cursor.index].start == p.stream.source.normalized.len()
+        if !terminate && (p.at("ENDMARKER") || implied) && reason is .Unsupported { return .More }
         fail reason
     }
     let .Ok(tree) = move root else { fail .Unsupported }

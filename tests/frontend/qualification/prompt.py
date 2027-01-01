@@ -33,6 +33,13 @@ SESSIONS = [
     "x =\n\npass\n", "if x:\n\npass\n", "if x:\n pass\npass\n\n",
     "if x:\n pass\n", "if x:\n", "f(\n", "pass", "# no LF", " ",
     "\\\n\n", "# " + "ξ" * 1024 + "\n\n",
+    # A malformed open group must release the prompt. A valid incomplete
+    # group or header must keep it, including across blank lines.
+    "(pass\n\n", "(pass\n17\n", "(return\n\n", "[x,,\npass\n",
+    "(1+\n2)\n", "if (x\n and y):\n pass\n\n", "(\npass\n\n",
+    "[\n1,\n2,\n]\n", "x=(\n# hi\n1\n)\n", "def fn(\n x,\n y\n):\n pass\n\n",
+    "(a\n for a in xs)\n", "(\n(\n x\n )\n)\n", "if 1:\n pass\n\n",
+    "if a:\n if b:\n  (pass\n17\n",
 ]
 SINGLE = ["", *BLANKS, "pass\n", "x = 1\n", "if x: pass\n", "pass\npass\n"]
 
@@ -173,8 +180,8 @@ def main():
         stage = Path(folder)
         build(stage, cpython)
         counts, code = check(stage, cpython/"Lib")
-    require(len(SESSIONS) == 22 and len(SINGLE) == 35 and counts == dict(
-        continuations=26, exits=22, refusals=6, synthetic=42, trees=58,
+    require(len(SESSIONS) == 36 and len(SINGLE) == 35 and counts == dict(
+        continuations=51, exits=36, refusals=12, synthetic=45, trees=72,
         single_refusals=32, single_trees=3), counts)
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as folder:
         run_vm(Path(folder), code, len(SESSIONS)+len(SINGLE))
