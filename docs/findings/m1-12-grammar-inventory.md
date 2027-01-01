@@ -123,3 +123,40 @@ Only test adapters link the oracle. No CPython runtime is needed by Coral.
 The prompt report must come from the same revision. Its counts alone
 cannot authenticate the run. Without that report the summary withholds
 the two prompt witnesses.
+
+## Integration evidence
+
+On c363ab1 the pinned library replay and all 14 supplements above
+passed. The prompt JSON SHA-256 was
+`a1695dee1986ae594fe63915db05ca3cb8ff3ef2cc94a9c39c02e931c41c732a`.
+Two subsequent test corrections left the Blood sources and supplements
+unchanged. Earlier overlapping attempts reached the diagnostics, VM
+oracle or named-field timeouts. The final serial verify on d4ad79f
+passed all 32 steps with the original budgets.
+
+* The statement test now requires the exact CPython refusal when a
+  positional class pattern follows a keyword pattern. All 56 file and
+  command launches remain. An initial print must produce no output.
+* On both 4 and 8 MiB stacks, only nesting index 30 changed relative
+  to 2fab343. Inside 150 nested calls, a missing value after `k=`
+  now gives the exact message and offsets 301–303 on both masks.
+  The test checks both records before comparing the new fingerprint.
+  Indices 31 and 32 still lack both diagnostics. All 33 inputs and
+  40 dictionary-key controls remain. Independent review found eight
+  gains among 64 further controls, 53 unchanged and three oracle
+  MemoryErrors.
+
+After verify, the [same startup protocol and input hashes](m1-12-expression-retries.md)
+on d4ad79f gave the following milliseconds on shared Linux x86-64.
+Blood 0.0.25 used release mode with Clang 19.1.7. One warmup pair
+preceded ten alternating pairs with output checked. Ratios divide
+CPython's median by Coral's median.
+
+| Input | Coral median (range) | CPython 3.12.16 median (range) | Ratio |
+| --- | --- | --- | --- |
+| print(0) | 2.451 (1.444–5.273) | 27.237 (20.473–32.441) | 11.11 |
+| 100 prints | 2.713 (1.641–7.339) | 28.572 (19.762–314.474) | 10.53 |
+
+These include process startup and I/O. Neither exercises diagnostic
+retry or interactive buffering. The wide ranges preclude a performance
+conclusion. Dedicated latency and memory measurements remain open.
