@@ -68,3 +68,32 @@ ssl.py. Run `python3 -ISB tests/frontend/qualification/corpus.py` and
 compare its output byte for byte with the [manifest](../../tests/frontend/qualification/manifest.tsv).
 Restore the exact installation before rerunning `scripts/coral qualify`.
 The manifest and 1,372-input denominator remain unchanged.
+
+## Coordinator replay and measurement
+
+Both cd4a548 and 7d508d7 passed `scripts/coral verify`. On the candidate,
+single_byte.py, multibyte.py, named_fields.py, retry_arms.py and
+expression_retries.py passed their frozen checks. After the library
+mismatch stopped qualify, limits.py separately reproduced all 84 depth
+and eight output observations, preserving the existing gaps.
+
+After verification, `scripts/coral bench` ran serially on shared Linux
+x86-64 with Blood `build --release` and Clang 19.1.7. Each workload had
+one warmup pair and ten alternating pairs with checked output. Times
+include process startup and I/O. Entries give median milliseconds and
+observed range. Ratios divide CPython's median by Coral's median.
+
+| Revision | Workload | Coral | CPython 3.12.16 | Ratio |
+| --- | --- | --- | --- | --- |
+| cd4a548 | print(0) | 2.426 (1.569–4.037) | 23.899 (16.978–38.401) | 9.85 |
+| cd4a548 | 100 prints | 2.428 (1.384–10.771) | 26.509 (14.978–280.722) | 10.92 |
+| 7d508d7 | print(0) | 1.627 (1.280–2.058) | 14.448 (13.090–27.522) | 8.88 |
+| 7d508d7 | 100 prints | 4.349 (1.415–17.509) | 22.093 (13.867–266.539) | 5.08 |
+
+Source SHA-256 values for print(0) and 100 prints respectively are
+`83886bbc5808db2ba6af44f6b236f39a741752dd47909a1b906a59a6d1adb0e0`
+and `4f898bc194b6ceb9c147bfa7767a63a62fd86cdf532eb005578bfdab24f6098f`.
+The 100-print median rose, with large variation on both engines.
+Neither workload enters the diagnostic retry. A dedicated comparison
+on equivalent errors and a repeat of both workloads are outstanding.
+No speed conclusion follows from these samples.
