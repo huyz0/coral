@@ -97,3 +97,40 @@ The 100-print median rose, with large variation on both engines.
 Neither workload enters the diagnostic retry. A dedicated comparison
 on equivalent errors and a repeat of both workloads are outstanding.
 No speed conclusion follows from these samples.
+
+## Restoring the frozen oracle
+
+The original host had a certificate distrust patch in ssl.py. Its
+195 bytes explain the last mismatch above. The complete manifest
+including edit offsets and digests matches without changing any
+tracked oracle input. Use an isolated copy of the 20261208
+[standalone distribution](https://github.com/astral-sh/python-build-standalone/releases/tag/20261208)
+named `cpython-3.12.16+20261208-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz`.
+Verify archive SHA-256
+`540c6895268822c90e4e285ce22badfce6846c3b36cf8aef62be97cd081a6b0b`
+before extracting.
+
+In that copy only, immediately after the call to
+`_SSLContext.__new__(cls, protocol)` in Lib/ssl.py, carry over the
+four lines starting with the Codex distrust comment from the managed
+host's ssl.py. Copy the companion codex-rejected-cas.pem beside it.
+The resulting ssl.py must have 52,482 bytes and SHA-256
+`e8ded9beff0aaa6470cbc74ee71f2ef0eec6ce75930231307e73f5fde1c6f1c7`.
+Keep this installation local. Never modify a system Python or relax
+certificate checks. If the host patch is unavailable, use the original
+frozen installation.
+
+With that copy's bin directory first on PATH, run the following.
+
+    scripts/setup-blood.sh
+    scripts/coral doctor
+    python3 -ISB tests/frontend/qualification/corpus.py >build/replay.tsv
+    cmp tests/frontend/qualification/manifest.tsv build/replay.tsv
+    scripts/coral qualify --report build/reports/replay.json
+
+The replay manifest SHA-256 is
+`8c24c16e48234901eb333ccba82ffdd7813db3ea27d81857fad4e110ea0d8e81`.
+The replay on dcfc9c7 passed all 1,372 path observations, 96 VM
+requests and the stack and output checks against their frozen results.
+These include known differences. The library replay blocker above is
+resolved. No source or test denominators changed.
