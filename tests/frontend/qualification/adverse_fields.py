@@ -99,6 +99,13 @@ def competing(stage, exe):
             entries.append((raw, "exec", 12, mask, False, False, 0))
             wires.append(wire)
         checks.append((entries, wires))
+    # A closed field inside an open display has already validated
+    # the conversion, independently of the surrounding delimiter.
+    for prefix in ("({", "{a:"):
+        raw = (prefix + 'f"{q!z}"').encode()
+        row, entries, wires = observe(exe, stage/"input.py", "boundary", prefix, "exec", raw)
+        require(row["syntax"] == row["diagnostic"] == "match" and not row["parsed"], row)
+        checks.append((entries, wires))
     return checks
 
 
@@ -111,8 +118,8 @@ def main():
         more = competing(stage, exe)
     vm = sum(engine.vm(batch, 8) for batch in (checks[:384], checks[384:]))
     require(vm == 1554, vm)
-    require(engine.vm(more, 4) == 8, "missing conversion controls")
-    print(json.dumps(dict(vm=vm, competing=8, **totals)))
+    require(engine.vm(more, 4) == 12, "missing conversion controls")
+    print(json.dumps(dict(vm=vm, competing=12, **totals)))
 
 
 if __name__ == "__main__":

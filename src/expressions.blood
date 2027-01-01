@@ -175,7 +175,7 @@ fn sequence_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
 // lookahead as conditions, but constants fail at the equal sign.
 fn display_equal(mut p: Parser, first: u64, item: coral.ast.ExprId) fails { EvalError } {
     if p.arena.expression(item) is .Some(node) {
-        if node.node is .Name { .. } { p.failure = .Condition { first, value: item } }
+        if node.node is .Name { .. } { p.failure = .Display(.NamedOperand { first, item }) }
         else if node.node is .Constant { .. } || node.node is .Starred { .. } {
             p.failure = .Display(.InvalidOperand)
         }

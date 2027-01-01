@@ -443,7 +443,8 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
         }
         // Conversion validation needs a lookahead. An open field at
         // physical EOF can prevent it from seeing the next token.
-        if open && field is .Some(f) && f.issue.msg.starts_with("f-string: invalid conversion character") &&
+        if open && field is .Some(f) && !scanner.modes.frames.is_empty() &&
+            f.cutoff+1 == tokens.len() && f.issue.msg.starts_with("f-string: invalid conversion character") &&
             issue is .Some(d) && d.msg == "'{' was never closed" { field = .None }
     }
     let prior = prefix_issue(source, tokens, file, retry) ?? .None
