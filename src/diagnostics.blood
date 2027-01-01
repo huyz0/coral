@@ -4,6 +4,8 @@ namespace coral
 struct CodecFailure { hex: str, start: u64, end: u64, reason: str }
 
 struct Diagnostic {
+    // Some SyntaxErrors have a single argument and no location attributes.
+    unlocated: bool = false,
     // Byte column retained only when a deletion retry rereads a line.
     recalled_end: Option<u64> = .None,
     virtual_newline: bool = false,
@@ -225,6 +227,13 @@ fn Diagnostic.diagnostic_json(d: Diagnostic) -> str {
     out.push(std.json.encode(d.msg))
     if d.category == "RecursionError" {
         out.push(",\"status\":\"rejected\",\"args\":[")
+        out.push(std.json.encode(d.msg))
+        out.push("]}")
+        return out
+    }
+    if d.unlocated {
+        out.push(",\"filename\":null,\"lineno\":null,\"offset\":null,\"text\":null,")
+        out.push("\"end_lineno\":null,\"end_offset\":null,\"status\":\"rejected\",\"print_file_and_line\":null,\"args\":[")
         out.push(std.json.encode(d.msg))
         out.push("]}")
         return out
