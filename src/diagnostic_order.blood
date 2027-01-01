@@ -85,7 +85,9 @@ fn prefix_issue(s: Source, tokens: Vec<Token>, file: str, retry: bool)
         }
         if t.kind == "DEDENT" || t.kind == "ENDMARKER" { continue }
         if t.kind == "NEWLINE" {
-            incomplete_header = (!suite_name(first).is_empty() || first == "async") && !colon
+            // A one-line try suite still needs a real handler lookahead.
+            // Its next INDENT must not preempt invalid_try_stmt.
+            incomplete_header = first == "try" || ((!suite_name(first).is_empty() || first == "async") && !colon)
             colon = false
             if last == "COLON" && !(first == "except*" && count == 3) && (count > 2 || first == "try" || first == "else" || first == "finally" || first == "except") {
                 header = suite_name(first)
