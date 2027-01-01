@@ -111,6 +111,11 @@ fn unmatched_open(tokens: Vec<Token>) -> Option<u64> {
 fn delimiter_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, at: u64, file: str, mode: InputMode)
     -> Option<Diagnostic> fails { SourceError } {
     let text = s.normalized
+    // A layout delimiter failure at an opener occurs before it is
+    // pushed. Report that token, including after a window refill.
+    if at < text.len() && (text.byte(at) == 40 || text.byte(at) == 91 || text.byte(at) == 123) {
+        return .Some(scan_point(s, file, at, "too many nested parentheses", false)?)
+    }
     let opening = unmatched_open(tokens)
     if opening.is_none() && scanner.offset != 0 {
         let retry = Scanner { layout: new_layout() }

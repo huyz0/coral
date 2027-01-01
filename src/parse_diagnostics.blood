@@ -75,11 +75,14 @@ fn missing_item(mut p: Parser, at: u64) -> bool {
             i -= 1
             let token = p.stream.tokens[i]
             if token.kind == "COMMENT" || token.kind == "NL" { continue }
-            return token.exact == "COLONEQUAL" && token.end == p.end
+            if token.exact == "COLONEQUAL" && token.end == p.end { return true }
+            break
         }
-        return false
-    }
-    if !(p.at("LPAR") || p.at("COMMA")) { return false }
+        // A closing brace can follow a dangling binary operator in a
+        // dictionary value. Require the same left operand proof as for
+        // commas, keeping starred displays and field retries separate.
+        if !p.at("RBRACE") { return false }
+    } else if !(p.at("LPAR") || p.at("COMMA")) { return false }
     // A replacement field can require a dedicated f-string diagnostic.
     let fields: u64 = 0
     for j in 0..at {
@@ -99,7 +102,7 @@ fn missing_item(mut p: Parser, at: u64) -> bool {
             let word = p.stream.source.normalized[t.start..t.end]
             return word == "class" || word == "def"
         }
-        if t.exact == "COMMA" { return true }
+        if t.exact == "COMMA" { return p.at("COMMA") }
         let .Some(_) = infix(t.exact) else { return false }
         while i > 0 {
             i -= 1
