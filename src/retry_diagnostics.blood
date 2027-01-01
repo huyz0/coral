@@ -38,6 +38,37 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     let result = try grammar_root(mut p, mode, [])
     if !(result is .Err(.Unsupported)) || p.at("ENDMARKER") { return .None }
     let i = p.cursor.index
+    // An eval root cannot begin a compound statement, assignment
+    // or annotation. The real delimiter disproves it before the scan
+    // cutoff. A lambda colon belongs to its own grammar instead.
+    if mode == .Eval && p.failure is .Other &&
+        ((i == cursor.index && (p.at_word("def") || p.at_word("if"))) ||
+        ((p.at("EQUAL") || p.at("COLON")) && p.disjunction is .Some(left) &&
+            left.first == cursor.index && left.end == p.end)) {
+        return syntax_token(p, source, file, "invalid syntax", mode)?
+    }
+    if p.failure is .Statement(.Target { item, augmented }) && !augmented && p.at("COLON") {
+        let next = p.cursor
+        next.bump(p.stream)
+        // A starred target fails before the annotation. Otherwise a
+        // partial operand (such as an unclosed call) may still advance
+        // the tokenizer. Require a real line end, a disqualifying
+        // delimiter, or a field after an already complete NAME.
+        if p.arena.expression(item) is .Some(node) && node.node is .Starred { .. } {
+            return syntax_token(p, source, file, "invalid syntax", mode)?
+        }
+        let kind = p.stream.tokens[next.index].exact
+        let complete = false
+        for j in next.index..p.stream.tokens.len() {
+            if p.stream.tokens[j].kind == "NEWLINE" { complete = true; break }
+        }
+        next.bump(p.stream)
+        let second = p.stream.tokens[next.index].exact
+        if complete || ((kind == "LPAR" || kind == "LSQB") && second == "COLON") ||
+            (literal && kind == "NAME" && second == "FSTRING_START") {
+            return target_issue(mut p, item, false, file, mode)?
+        }
+    }
     if p.failure is .DictKey { item } && (p.at("NAME") || p.at("STRING") || p.at("EQUAL") || p.at("FSTRING_START")) {
         return key_issue(p, item, file, mode)?
     }
@@ -79,10 +110,6 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         }
         return .None
     }
-    if p.failure is .Statement(.Target { item, augmented }) && !augmented && p.at("COLON") &&
-        p.arena.expression(item) is .Some(node) && node.node is .Starred { .. } {
-        return syntax_token(p, source, file, "invalid syntax", mode)?
-    }
     if !(p.failure is .Other) { return .None }
     if p.delete_item is .Some(first) && p.at("COMMA") { return deletion_issue(p, first, file, mode)? }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
@@ -110,6 +137,14 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     }
     let .Some(left) = p.disjunction else { return .None }
     if p.end != left.end { return .None }
+    // Parsing the adjacent call can advance the lookahead across a
+    // physical newline. Only a completed right operand can do so.
+    if !p.in_replacement && simple_reference(p.stream, i) && (p.name_followed("LPAR") ?? false) {
+        let issue = syntax_token(p, source, file, "invalid syntax", mode)?
+        let _ = eval_expression(mut p, 0) ?? return .None
+        if p.line_end() { return adjacency_line(p.stream, p.cursor, move issue)? }
+        return .None
+    }
     if p.at("EQUAL") && left.first > 0 && (p.stream.tokens[left.first-1].exact == "LPAR" ||
         p.stream.tokens[left.first-1].exact == "LSQB") {
         let at = p.stream.tokens[left.first].start
@@ -167,6 +202,21 @@ fn condition_prefix(p: Parser, body: coral.ast.ExprId, first: u64, file: str, mo
 // primary, string or operator. Preserve defaults and parameter separators.
 fn bad_parameter(p: Parser) -> bool {
     let i = p.cursor.index
+    if p.at("STRING") && i > 0 && p.stream.tokens[i-1].exact == "COMMA" {
+        // A stale disjunction from a previous statement cannot make a
+        // string following a parameter separator a valid parameter.
+        let j = i
+        while j > 0 {
+            j -= 1
+            let token = p.stream.tokens[j]
+            if token.kind == "NEWLINE" || token.exact == "COLON" { break }
+            if token.exact == "LPAR" {
+                if j < 2 || p.stream.tokens[j-1].kind != "NAME" { break }
+                let keyword = p.stream.tokens[j-2]
+                return p.stream.source.normalized[keyword.start..keyword.end] == "def"
+            }
+        }
+    }
     if i < 4 || p.stream.tokens[i-1].kind != "NAME" || p.stream.tokens[i-2].exact != "LPAR" ||
         p.stream.tokens[i-3].kind != "NAME" || p.stream.tokens[i-4].kind != "NAME" { return false }
     let token = p.stream.tokens[i-4]
