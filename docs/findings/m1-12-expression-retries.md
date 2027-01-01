@@ -88,7 +88,7 @@ observed range. Ratios divide CPython's median by Coral's median.
 | cd4a548 | print(0) | 2.426 (1.569–4.037) | 23.899 (16.978–38.401) | 9.85 |
 | cd4a548 | 100 prints | 2.428 (1.384–10.771) | 26.509 (14.978–280.722) | 10.92 |
 | 7d508d7 | print(0) | 1.627 (1.280–2.058) | 14.448 (13.090–27.522) | 8.88 |
-| 7d508d7 | 100 prints | 4.349 (1.415–17.509) | 22.093 (13.867–266.539) | 5.08 |
+| 7d508d7 | 100 prints | 4.349 (1.415–17.509) | 22.092 (13.867–266.539) | 5.08 |
 
 Source SHA-256 values for print(0) and 100 prints respectively are
 `83886bbc5808db2ba6af44f6b236f39a741752dd47909a1b906a59a6d1adb0e0`
