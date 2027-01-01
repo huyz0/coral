@@ -274,7 +274,7 @@ def qualification(full):
     group, rows, vm, spans, fingerprint = (
         ("stdlib", 1372, 96, 0, "2b14acd237f062eeeb3913b35e7fbd9d3526620550434f5ba2c2368b520a5f2c")
         if full else
-        ("authored", 371, 802, 5, "b9f8319db45d3fd41965e1605562c59772c237519fc43dbed768a7f05e7afdba"))
+        ("authored", 371, 802, 5, "c043c622875aad68d5655cdc66d67270ade63b1ad97df927b0d4ba6217ccb015"))
     args = ["--stdlib"] if full else []
     report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"run.py",
                                *args, timeout=600))

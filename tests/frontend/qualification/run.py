@@ -48,6 +48,8 @@ def collect(stage, exe, full, save=None, *, witnesses=()):
                 require(row["diagnostic"] == "match", "new mutation discrepancy")
         if not full:
             engine.cli(row, stage, raw)
+            if group == "direct" and row["compiled"]:
+                require(row["file"] == "match", (key, "file", row))
             if row["compiled"] is False:
                 for lane in ("file", "command"):
                     if lane in row:

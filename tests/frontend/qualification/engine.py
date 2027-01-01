@@ -20,8 +20,13 @@ def cli(row, stage, raw):
         return
     (stage / "diag.py").write_bytes(raw)
     if row["compiled"]:
-        # The eight complete try/pass controls are the only positive files.
+        # Never authorize successful execution by corpus ID alone. Verify
+        # that the trusted try/pass control has no other statements or calls.
         require(row["key"].split("-")[1] in {"7", "20"}, row["key"])
+        tree = compile(raw, diag.FILE, "exec", ast.PyCF_ONLY_AST, dont_inherit=True)
+        require(len(tree.body) == 1 and isinstance(tree.body[0], (ast.Try, ast.TryStar)), row["key"])
+        allowed = (ast.Module, ast.Try, ast.TryStar, ast.Pass, ast.ExceptHandler, ast.Name, ast.Load)
+        require(all(isinstance(node, allowed) for node in ast.walk(tree)), row["key"])
         ref = subprocess.run([sys.executable, *diag.REF["OPTIONS"], diag.FILE], cwd=stage,
                              stdin=subprocess.DEVNULL, env=ENV, capture_output=True, timeout=10)
         require((ref.returncode, ref.stdout, ref.stderr) == (0, b"", b""), row["key"])

@@ -19,8 +19,7 @@
           "match": 295
         },
         "file": {
-          "match": 251,
-          "unsupported": 8
+          "match": 259
         },
         "inputs": 370,
         "modes": {
@@ -57,8 +56,7 @@
           "match": 296
         },
         "file": {
-          "match": 252,
-          "unsupported": 8
+          "match": 260
         },
         "inputs": 371,
         "modes": {
@@ -102,7 +100,7 @@
     "vm_distinct_requests": 736
   },
   "cases": 371,
-  "digest": "b9f8319db45d3fd41965e1605562c59772c237519fc43dbed768a7f05e7afdba",
+  "digest": "c043c622875aad68d5655cdc66d67270ade63b1ad97df927b0d4ba6217ccb015",
   "grammar": {
     "diagnostic": 126,
     "inline-error": 3,
@@ -205,8 +203,7 @@
         "match": 100
       },
       "file": {
-        "match": 92,
-        "unsupported": 8
+        "match": 100
       },
       "parsed": 8,
       "syntax": {

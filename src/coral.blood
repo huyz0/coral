@@ -93,7 +93,7 @@ fn evaluate(module: ParsedModule) -> str fails { EvalError } {
     let .Module { body, type_ignores } = module.root else { fail .Unsupported }
     if !type_ignores.is_empty() { fail .Unsupported }
     let ev = Evaluator {}
-    if module.arena.only_pass(body) { return "" }
+    if module.arena.inert_module(body) { return "" }
     let result = ""
     for stmt in body {
         let n = ev.print_value(module.arena, stmt)?
