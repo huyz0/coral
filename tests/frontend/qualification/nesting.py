@@ -63,6 +63,19 @@ def check(exe, path):
                     require(row["tokens"] == "match", row)
                 if row["parsed"] and row["compiled"] is not False:
                     require(row["syntax"] == row.get("diagnostic", "match") == "match", row)
+                if i == 30:
+                    # The innermost missing keyword value must survive
+                    # the compressed call chain at both stack budgets.
+                    require(mode == "exec" and text == "f("*150+"k="+")"*150, row)
+                    require(not row["parsed"] and not row["compiled"]
+                            and row["syntax"] == row["diagnostic"] == "match"
+                            and len(wires) == 2, row)
+                    for wire in wires:
+                        error = json.loads(wire, object_pairs_hook=oracle.unique)
+                        require(error["stage"] == "parse" and error["category"] == "SyntaxError"
+                                and error["msg"] == "expected argument value expression"
+                                and (error["lineno"], error["offset"], error["end_lineno"],
+                                     error["end_offset"]) == (1, 301, 1, 303), error)
                 rows.append(row)
                 if budget == 8:
                     checks.append((requests, wires))

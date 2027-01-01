@@ -320,7 +320,7 @@ def nested_qualification():
     if report != dict(inputs=33, stacks=[4, 8], trees=27, requests=65,
                       keys=dict(inputs=40, trees=30, requests=80,
                                 digest="8e5012c619507f565d7211855ec7f09a4852ab58070968057c96c2205a750b21"),
-                      fingerprint="377e22ea7e7cfeb44dc74deb845f5a13b542e4e74ac2ef705d19537af4eea07a"):
+                      fingerprint="e587e8e63e9d95d001f68af5eed3775590709a8c93813b6cbe316288a66bd983"):
         raise ValueError(f"review nested input inventory: {report}")
     return report
 
