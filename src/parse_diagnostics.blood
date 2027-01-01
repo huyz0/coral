@@ -5,9 +5,11 @@ namespace coral
 @derive(Copy)
 enum Failure {
     Other, Deferred, Colon, TokenColon, Parameters, ExceptionTypes, Handler, Multiple,
-    GuardBang, StarredGroup { item: coral.ast.ExprId },
+    Typed { reason: TypeFailure, index: u64 },
+    Field(FieldError), Statement(StatementError), Display(DisplayError), GuardBang, StarredGroup { item: coral.ast.ExprId },
     MissingElse { body: coral.ast.ExprId, condition: coral.ast.ExprId },
-    SecondStar, DefaultOperand { first: u64 }, RequiredParameter { at: u64, end: u64 },
+    BadSignature { kind: SignatureKind, reason: SignatureError }, PackedBound { spec: bool },
+    DefaultOperand { first: u64 }, RequiredParameter { at: u64, end: u64, kind: SignatureKind, repeat: bool, both: bool },
     ParameterList { first: u64, subscription: bool }, DictKey { item: coral.ast.ExprId }, CallOrder { mapping: bool, depth: u64 },
     Condition { first: u64, value: coral.ast.ExprId },
     Bare { at: u64, end: u64 }, Assignment { value: coral.ast.ExprId, first: bool }
@@ -213,14 +215,112 @@ fn condition_issue(mut p: Parser, first: u64, value: coral.ast.ExprId, file: str
     .Some(syntax_span(s, file, start.normalized, end.normalized, msg, mode)?)
 }
 
+@derive(Copy)
+enum SignatureError {
+    FirstSlash, RepeatedSlash, LateSlash, SlashComma, KeywordDefault, VariadicDefault,
+    AfterKeywords, MissingDefault, Grouped, SecondStar
+}
+
 // The second star in invalid_star_etc must itself introduce a
 // comma or an entire param_no_default. Called only on a closed stream.
-fn second_star(mut p: Parser) -> bool {
+fn second_star(mut p: Parser, kind: SignatureKind) -> bool {
     p.advance() ?? return false
     if p.at("COMMA") { return true }
-    let arg = parameter(mut p, 0, .Function, false) ?? return false
-    let more = parameter_end(mut p, mut arg, .Function) ?? return false
-    more || p.at("RPAR")
+    let arg = parameter(mut p, 0, kind, false) ?? return false
+    let more = parameter_end(mut p, mut arg, kind) ?? return false
+    more || p.at(if kind == .Function { "RPAR" } else { "COLON" })
+}
+
+// Retry a completed list of plain parameters, excluding defaults,
+// unpacking and empty parentheses. Only a def can have annotations.
+fn grouped_parameters(mut p: Parser, kind: SignatureKind) -> bool {
+    p.advance() ?? return false
+    loop {
+        let arg = parameter(mut p, 0, kind, false) ?? return false
+        let more = parameter_end(mut p, mut arg, kind) ?? return false
+        if p.at("RPAR") { return true }
+        if !more { return false }
+    }
+}
+
+// A repeated slash preempts a required parameter only when every
+// intervening item satisfies param_maybe_default. Stop at '*' or '**'.
+fn repeated_slash(mut p: Parser, kind: SignatureKind) -> bool {
+    while p.at("NAME") {
+        let arg = parameter(mut p, 0, kind, false) ?? return false
+        if p.at("EQUAL") {
+            p.advance() ?? return false
+            let _ = eval_expression(mut p, 0) ?? return false
+        }
+        if !(parameter_end(mut p, mut arg, kind) ?? false) { return false }
+    }
+    p.at("SLASH")
+}
+
+fn signature_issue(mut p: Parser, kind: SignatureKind, reason: SignatureError, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let fallback = syntax_token(p, p.stream.source, file, "invalid syntax", mode)?
+    let first = p.stream.tokens[p.cursor.index].start
+    let stop = p.stream.tokens[p.cursor.index].end
+    let message = match reason {
+        .FirstSlash => {
+            let next = p.cursor
+            next.bump(p.stream)
+            if p.stream.tokens[next.index].exact != "COMMA" { return fallback }
+            "at least one argument must precede /"
+        }
+        .RepeatedSlash => "/ may appear only once",
+        .LateSlash => "/ must be ahead of *",
+        .SlashComma => "expected comma between / and *",
+        .KeywordDefault => "var-keyword argument cannot have default value",
+        .VariadicDefault => "var-positional argument cannot have default value",
+        .MissingDefault => {
+            // The parser consumed '=' and proved the following ',' or ')'.
+            first = p.end-1
+            stop = p.end
+            "expected default value expression"
+        }
+        .AfterKeywords => {
+            if p.at("NAME") {
+                let _ = parameter(mut p, 0, kind, false) ?? return fallback
+                stop = p.end
+            } else if !p.at("STAR") && !p.at("DOUBLESTAR") && !p.at("SLASH") {
+                return fallback
+            }
+            "arguments cannot follow var-keyword argument"
+        }
+        .Grouped => {
+            if !grouped_parameters(mut p, kind) { return fallback }
+            stop = p.stream.tokens[p.cursor.index].end
+            if kind == .Function { "Function parameters cannot be parenthesized" }
+            else { "Lambda expression parameters cannot be parenthesized" }
+        }
+        .SecondStar => {
+            if !second_star(mut p, kind) { return fallback }
+            "* argument may appear only once"
+        }
+    }
+    let d = syntax_span(p.stream.source, file, first, stop, message, mode)?
+    adjacency_line(p.stream, p.cursor, .Some(move d))?
+}
+
+// The two inline type_param errors distinguish a tuple expression from
+// a single bound. The range includes grouping and starts at the colon.
+fn packed_bound(mut p: Parser, spec: bool, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let fallback = syntax_token(p, p.stream.source, file, "invalid syntax", mode)?
+    let first = p.stream.tokens[p.cursor.index].start
+    p.advance() ?? return fallback
+    let id = eval_expression(mut p, 0) ?? return fallback
+    if !p.at("RSQB") && !p.at("COMMA") { return fallback }
+    let .Some(value) = p.arena.expression(id) else { return fallback }
+    let form = if value.node is .Tuple { .. } { "constraints" } else { "bound" }
+    let kind = if spec { "ParamSpec" } else { "TypeVarTuple" }
+    let msg = "cannot use $form with $kind"
+    // RAISE_SYNTAX_ERROR_STARTING_FROM ends at the next token,
+    // including any intervening spaces, comment or non-significant LF.
+    let stop = p.stream.tokens[p.cursor.index].start
+    .Some(syntax_span(p.stream.source, file, first, stop, msg, mode)?)
 }
 
 fn assignment_issue(p: Parser, value: coral.ast.ExprId, first: bool, file: str, mode: InputMode)
@@ -231,8 +331,10 @@ fn assignment_issue(p: Parser, value: coral.ast.ExprId, first: bool, file: str, 
         .Compare { .. } => "comparison",
         .Call { .. } => "function call",
         .Constant { value: v, .. } => {
-            if v is .Null || v is .Bool { .. } || v is .Ellipsis { return .None }
-            "literal"
+            if v is .Null { "None" }
+            else if v is .Bool { value: flag } { if flag { "True" } else { "False" } }
+            else if v is .Ellipsis { "ellipsis" }
+            else { "literal" }
         }
         _ => return .None
     }
@@ -240,7 +342,7 @@ fn assignment_issue(p: Parser, value: coral.ast.ExprId, first: bool, file: str, 
     cursor.bump(p.stream)
     let next = p.stream.tokens[cursor.index].kind
     let msg = "cannot assign to $kind"
-    if first && next != "NEWLINE" && kind != "comparison" && !(item.node is .BoolOp { .. }) {
+    if first && kind != "True" && kind != "False" && kind != "None" && next != "NEWLINE" && kind != "comparison" && !(item.node is .BoolOp { .. }) {
         msg.push(" here. Maybe you meant '==' instead of '='?")
     }
     let span = item.span
@@ -637,22 +739,23 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
                 return syntax_token(p, source, file, "invalid syntax", mode)?
             }
         }
-        .RequiredParameter { at, end } => {
+        .RequiredParameter { at, end, kind, repeat, both } => {
             if complete {
-                let msg = "parameter without a default follows parameter with a default"
+                let cursor = p.cursor
+                if repeat && repeated_slash(mut p, kind) {
+                    return syntax_token(p, source, file, "/ may appear only once", mode)?
+                }
+                let msg = if both { "invalid syntax" }
+                    else { "parameter without a default follows parameter with a default" }
                 let d = syntax_span(source, file, at, end, msg, mode)?
-                return adjacency_line(p.stream, p.cursor, .Some(move d))?
+                return adjacency_line(p.stream, cursor, .Some(move d))?
             }
         }
-        .SecondStar => {
-            if complete {
-                let fallback = syntax_token(p, source, file, "invalid syntax", mode)?
-                let at = t.start
-                let stop = t.end
-                if !second_star(mut p) { return fallback }
-                let d = syntax_span(source, file, at, stop, "* argument may appear only once", mode)?
-                return adjacency_line(p.stream, p.cursor, .Some(move d))?
-            }
+        .BadSignature { kind, reason } => {
+            if complete { return signature_issue(mut p, kind, reason, file, mode)? }
+        }
+        .PackedBound { spec } => {
+            if complete { return packed_bound(mut p, spec, file, mode)? }
         }
         .Condition { first, value } => {
             if !complete { return .None }
@@ -662,6 +765,18 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         .Assignment { value, first } => return assignment_issue(p, value, first, file, mode)?,
         .DictKey { item } => {
             if complete { return key_issue(p, item, file, mode)? }
+        }
+        .Typed { reason, index } => {
+            if complete { return typed_diagnostic(p, index, reason, file, mode)? }
+        }
+        .Field(reason) => {
+            if complete { return field_diagnostic(mut p, source, reason, file, mode)? }
+        }
+        .Statement(reason) => {
+            if complete { return statement_issue(mut p, reason, file, mode)? }
+        }
+        .Display(reason) => {
+            if complete { return display_issue(mut p, reason, file, mode)? }
         }
         .CallOrder { mapping, depth } => {
             // Never look past a failed scan or a streaming decoder boundary.
@@ -678,6 +793,9 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
                     else { "positional argument follows keyword argument" }
                 if suffix is .Ok(_) {
                     return .Some(syntax_span(source, file, p.end-1, p.end, msg, mode)?)
+                }
+                if p.failure is .Display(reason) {
+                    return display_issue(mut p, reason, file, mode)?
                 }
                 if p.at("STRING") {
                     let issue = legacy_expression(mut p, saved.index, file, mode)?

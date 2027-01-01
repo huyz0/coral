@@ -14,6 +14,9 @@ struct FFrame {
 
 struct FStack {
     frames: Vec<FFrame>, strings: u64,
+    // On a diagnostic retry only, preserve unexpected suffix tokens so
+    // the parser can prove the preceding expression and field boundaries.
+    diagnostic: bool = false,
     // Only the literal-region scanner can distinguish a lone close
     // from a doubled brace or the end of a replacement field.
     lone_close: Option<u64> = .None
@@ -138,14 +141,20 @@ fn FStack.field(mut f: FStack, text: str, start: u64, depth: u64,
         f.frames.truncate(top)
         return start+1
     }
-    if frame.mode is .SpecEnd { fail .Literal }
+    if frame.mode is .SpecEnd {
+        if f.diagnostic { return start }
+        fail .Literal
+    }
     if c == 58 {
         if !frame.seen { fail .Literal }
         f_operator(mut tokens, "COLON", start)
         f.frames[top].mode = .Spec
         return start+1
     }
-    if frame.mode is .Conversion { fail .Literal }
+    if frame.mode is .Conversion {
+        if f.diagnostic { return start }
+        fail .Literal
+    }
     if c == 33 && next != 61 {
         if !frame.seen { fail .Literal }
         let end = start+1
@@ -160,7 +169,10 @@ fn FStack.field(mut f: FStack, text: str, start: u64, depth: u64,
         f.frames[top].mode = .Conversion
         return end
     }
-    if frame.mode is .Debug { fail .Literal }
+    if frame.mode is .Debug {
+        if f.diagnostic { return start }
+        fail .Literal
+    }
     if c == 61 && next != 61 {
         if !frame.seen { fail .Literal }
         f_operator(mut tokens, "EQUAL", start)

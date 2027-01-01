@@ -141,6 +141,7 @@ struct PendingField { issue: Diagnostic, cutoff: u64 }
 fn Scanner.diagnostic_tokens(mut scanner: Scanner, source: Source, file: str, mode: InputMode,
     mut tokens: Vec<Token>, mut field: Option<PendingField>) fails { ScanError } {
     let text = source.normalized
+    scanner.modes.diagnostic = true
     loop {
         let result = try scanner.fill(text, mut tokens, std.u64.MAX)
         let .Err(error) = result else { return }

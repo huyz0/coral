@@ -10,7 +10,16 @@ fn target_item(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError 
     if depth > 128 { fail .Limit }
     let start = p.start()
     let item = if p.at("STAR") { starred(mut p, depth, true)? } else { primary(mut p, depth, start)? }
-    if !p.arena.store_target(item) { fail .Unsupported }
+    if !p.arena.store_target(item) {
+        // Bound this retry to a completed for target or with item.
+        // Nested target displays still need their own invalid child.
+        if (p.at_word("in") || p.at("COLON") || p.at("RPAR") || p.at("COMMA")) &&
+            p.arena.expression(item) is .Some(node) &&
+            (node.node is .Call { .. } || node.node is .Constant { .. }) {
+            p.failure = .Assignment { value: item, first: false }
+        }
+        fail .Unsupported
+    }
     item
 }
 
@@ -59,9 +68,14 @@ fn clauses(mut p: Parser, depth: u64) -> Vec<coral.ast.Comprehension> fails { Ev
 
 // An unparenthesized generator must be the sole argument. Its own
 // location includes the call parentheses, even across physical lines.
-fn sequence_comp(mut p: Parser, depth: u64, start: Mark, elt: coral.ast.ExprId, parens: bool)
+fn sequence_comp(mut p: Parser, depth: u64, start: Mark, elt: coral.ast.ExprId, parens: bool, call: bool)
     -> coral.ast.ExprId fails { EvalError } {
     let generators = clauses(mut p, depth)?
+    if call && p.at("COMMA") && !generators.is_empty() {
+        let last = comprehension_end(generators)
+        p.failure = .Display(.TrailingGenerator { elt, last })
+        fail .Unsupported
+    }
     p.expect(if parens { "RPAR" } else { "RSQB" })?
     let span = p.location(start)
     if parens { return p.arena.expr(.GeneratorExp { elt, generators: move generators }, span) }

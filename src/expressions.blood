@@ -97,9 +97,17 @@ fn atom_literal(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalErro
 fn starred(mut p: Parser, depth: u64, display: bool) -> coral.ast.ExprId fails { EvalError } {
     let start = p.start()
     p.expect("STAR")?
+    if !display && (p.at("COMMA") || p.at("RPAR") || p.at("RSQB")) {
+        p.failure = .Display(.MissingStar)
+        fail .Unsupported
+    }
     // Displays use star_expression (bitwise_or). Calls and subscripts
     // use starred_expression, which admits a full expression.
     let value = if display { eval_binary(mut p, depth, 1)? } else { eval_expression(mut p, depth)? }
+    if !display && p.at("EQUAL") {
+        p.failure = .Display(.UnpackAssignment { at: start.offset, mapping: false })
+        fail .Unsupported
+    }
     let span = p.location(start)
     p.arena.expr(.Starred { value, ctx: .Load }, span)
 }
@@ -114,11 +122,30 @@ fn sequence_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
         return value
     }
     let elts: Vec<coral.ast.ExprId> = []
+    if parens && p.at("DOUBLESTAR") {
+        p.failure = .Display(.DoubleGroup)
+        fail .Unsupported
+    }
     while !p.at(close) {
+        if !parens && !elts.is_empty() && p.for_clause() {
+            p.failure = .Display(.Items { first: elts[0], last: elts[elts.len()-1] })
+            fail .Unsupported
+        }
         let star = p.at("STAR")
         let item = if star { starred(mut p, depth, true)? } else { named_expression(mut p, depth)? }
-        if !star && elts.is_empty() && p.for_clause() {
-            return sequence_comp(mut p, depth, start, item, parens)?
+        if !star && p.at("COLONEQUAL") {
+            p.failure = .Statement(.Walrus { item })
+            fail .Unsupported
+        }
+        if p.for_clause() {
+            if !star && elts.is_empty() {
+                return sequence_comp(mut p, depth, start, item, parens, false)?
+            }
+            if !parens || elts.is_empty() {
+                let first = if elts.is_empty() { item } else { elts[0] }
+                p.failure = .Display(.Items { first, last: item })
+                fail .Unsupported
+            }
         }
         if parens && elts.is_empty() && !p.at("COMMA") {
             if star {
@@ -143,8 +170,13 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
     let keys: Vec<Option<coral.ast.ExprId>> = []
     let values: Vec<coral.ast.ExprId> = []
     while !p.at("RBRACE") {
+        if keys.is_empty() && !values.is_empty() && p.for_clause() {
+            p.failure = .Display(.Items { first: values[0], last: values[values.len()-1] })
+            fail .Unsupported
+        }
         let key: Option<coral.ast.ExprId> = .None
         let unpack = p.at("DOUBLESTAR")
+        let at = p.stream.tokens[p.cursor.index].start
         let star = p.at("STAR")
         let named = p.name_followed("COLONEQUAL")?
         if unpack {
@@ -165,9 +197,19 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
         }
         if unpack || (!star && !named && p.at("COLON")) {
             if keys.len() != values.len() { fail .Unsupported }
-            if !unpack { p.advance()? }
+            if !unpack {
+                p.advance()?
+                if p.at("STAR") || p.at("RBRACE") || p.at("COMMA") {
+                    p.failure = .Display(.DictionaryValue)
+                    fail .Unsupported
+                }
+            }
             keys.push(key)
             let value = if unpack { eval_binary(mut p, depth, 1)? } else { eval_expression(mut p, depth)? }
+            if unpack && values.is_empty() && p.for_clause() {
+                p.failure = .Display(.DictUnpack { at })
+                fail .Unsupported
+            }
             if !unpack && values.is_empty() && p.for_clause() {
                 let .Some(k) = key else { fail .Unsupported }
                 let generators = clauses(mut p, depth)?
@@ -182,7 +224,12 @@ fn brace_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails 
                 if !star && !named { p.failure = .DictKey { item } }
                 fail .Unsupported
             }
-            if !star && values.is_empty() && p.for_clause() {
+            if p.for_clause() {
+                if star || !values.is_empty() {
+                    let first = if values.is_empty() { item } else { values[0] }
+                    p.failure = .Display(.Items { first, last: item })
+                    fail .Unsupported
+                }
                 let generators = clauses(mut p, depth)?
                 p.expect("RBRACE")?
                 let span = p.location(start)
@@ -234,24 +281,61 @@ fn argument_items(mut p: Parser, depth: u64, allow_generator: bool, opening: Mar
                 mapping = true
                 p.advance()?
             } else {
-                arg = .Some(p.identifier()?)
+                let name = p.identifier() catch { error => {
+                    if p.at_word("True") || p.at_word("False") || p.at_word("None") {
+                        p.failure = .Display(.ConstantKeyword)
+                    }
+                    fail error
+                } }
+                arg = .Some(move name)
                 p.expect("EQUAL")?
+                if p.at("COMMA") || p.at("RPAR") {
+                    p.failure = .Display(.NoArgument { at: arg_start.offset })
+                    fail .Unsupported
+                }
             }
+            let end = p.end
             let value = eval_expression(mut p, depth)?
+            if arg.is_none() && p.at("EQUAL") {
+                p.failure = .Display(.UnpackAssignment { at: arg_start.offset, mapping: true })
+                fail .Unsupported
+            }
+            if arg.is_some() && p.for_clause() {
+                p.failure = .Display(.KeywordGenerator { at: arg_start.offset, end })
+                fail .Unsupported
+            }
             let span = p.location(arg_start)
             keywords.push(coral.ast.Keyword { arg: move arg, value, span })
         } else if p.at("STAR") {
-            if mapping { fail .Unsupported }
-            args.push(starred(mut p, depth, false)?)
+            if mapping {
+                p.failure = .Display(.UnpackOrder)
+                fail .Unsupported
+            }
+            let item = starred(mut p, depth, false)?
+            if allow_generator && args.is_empty() && keywords.is_empty() && p.for_clause() {
+                p.failure = .Display(.Items { first: item, last: item })
+                fail .Unsupported
+            }
+            args.push(item)
         } else {
             if !keywords.is_empty() {
                 p.failure = .CallOrder { mapping, depth }
                 fail .Unsupported
             }
             let item = named_expression(mut p, depth)?
-            if allow_generator && args.is_empty() && p.for_clause() {
-                args.push(sequence_comp(mut p, depth, opening, item, true)?)
-                return CallArguments { args: move args }
+            if p.at("EQUAL") {
+                p.failure = .Display(.KeywordTarget { item })
+                fail .Unsupported
+            }
+            if p.for_clause() {
+                if allow_generator && args.is_empty() {
+                    args.push(sequence_comp(mut p, depth, opening, item, true, true)?)
+                    return CallArguments { args: move args }
+                }
+                let keyword_prefix = p.failure is .CallOrder { .. }
+                let sole = args.is_empty() && !keyword_prefix
+                p.failure = .Display(.Generator { item, sole, keyword_prefix })
+                fail .Unsupported
             }
             args.push(item)
         }
