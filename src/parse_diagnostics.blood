@@ -5,6 +5,7 @@ namespace coral
 @derive(Copy)
 enum Failure {
     Other, Deferred, Colon, TokenColon, Parameters, ExceptionTypes, Handler, Multiple,
+    Typed { reason: TypeFailure, index: u64 },
     Field(FieldError), Statement(StatementError), Display(DisplayError), GuardBang, StarredGroup { item: coral.ast.ExprId },
     MissingElse { body: coral.ast.ExprId, condition: coral.ast.ExprId },
     BadSignature { kind: SignatureKind, reason: SignatureError }, PackedBound { spec: bool },
@@ -764,6 +765,9 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         .Assignment { value, first } => return assignment_issue(p, value, first, file, mode)?,
         .DictKey { item } => {
             if complete { return key_issue(p, item, file, mode)? }
+        }
+        .Typed { reason, index } => {
+            if complete { return typed_diagnostic(p, index, reason, file, mode)? }
         }
         .Field(reason) => {
             if complete { return field_diagnostic(mut p, source, reason, file, mode)? }

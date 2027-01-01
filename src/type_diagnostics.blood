@@ -1,0 +1,54 @@
+namespace coral
+
+// Complete, decoded inputs only. The default and streaming scanners do
+// not promote COMMENTs, so these failures cannot affect the CLI.
+fn type_input_issue(raw: [u8], file: str, mode: InputMode, compile: bool) -> Option<Diagnostic> {
+    let source = source_bytes(raw) catch { _ => return .None }
+    let stream = scan(source.clone()) catch { _ => return .None }
+    type_tokens(mut stream) catch { _ => return .None }
+    let walk: coral.ast.Traversal = if compile { .Compiler } else { .Objects }
+    parse_issue(source, move stream.tokens, file, mode, .None, walk, true, false) ?? .None
+}
+
+@derive(Copy)
+enum TypeFailure { BareStar, MissingBlock, Duplicate }
+
+// A second comment competes with invalid_block. Only INDENT after
+// both comments proves invalid_double_type_comments. The public token
+// stream retains the comment-only line's newline as NL trivia.
+fn typed_block_failure(mut p: Parser, function: bool) {
+    let cursor = p.cursor
+    cursor.bump(p.stream)
+    let duplicate = function && p.stream.tokens[cursor.index].exact == "TYPE_COMMENT"
+    if duplicate { cursor.bump(p.stream) }
+    let token = p.stream.tokens[cursor.index]
+    if token.exact == "INDENT" {
+        if duplicate { p.failure = .Typed { reason: .Duplicate, index: cursor.index } }
+    } else {
+        p.failure = .Typed { reason: .MissingBlock, index: cursor.index }
+    }
+}
+
+fn typed_diagnostic(p: Parser, index: u64, reason: TypeFailure, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let t = p.stream.tokens[index]
+    let s = p.stream.source
+    match reason {
+        .BareStar => return .Some(syntax_span(s, file, t.start, t.end, "bare * has associated type comment", mode)?),
+        .Duplicate => {
+            if t.end <= t.start { return .None }
+            let d = syntax_span(s, file, t.end-1, t.end, "Cannot have two type comments on def", mode)?
+            d.end_offset = .Some(-1)
+            return .Some(move d)
+        }
+        .MissingBlock => {
+            let eof = t.exact == "ENDMARKER"
+            let at = t.start
+            if eof && at > 0 && s.normalized.byte(at-1) == 10 { at -= 1 }
+            let d = syntax_span(s, file, at, if eof { at } else { t.end }, "expected an indented block", mode)?
+            d.category = "IndentationError"
+            if eof { d.end_offset = .Some(-1) }
+            return .Some(move d)
+        }
+    }
+}

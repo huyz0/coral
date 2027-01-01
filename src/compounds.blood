@@ -93,6 +93,7 @@ struct TypedSuite { comment: Option<str>, body: Vec<coral.ast.StmtId> }
 fn typed_suite(mut p: Parser, nesting: Nesting, function: bool) -> TypedSuite fails { EvalError } {
     suite_colon(mut p, if function { .TokenColon } else { .Colon })?
     let comment = p.type_comment()?
+    if !comment.is_none() && p.at("NEWLINE") { typed_block_failure(mut p, function) }
     if function && p.at("NEWLINE") {
         p.advance()?
         if comment.is_none() { comment = p.type_comment()? }
