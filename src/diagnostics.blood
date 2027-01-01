@@ -4,6 +4,8 @@ namespace coral
 struct CodecFailure { hex: str, start: u64, end: u64, reason: str }
 
 struct Diagnostic {
+    // Some SyntaxErrors have a single argument and no location attributes.
+    unlocated: bool = false,
     // Byte column retained only when a deletion retry rereads a line.
     recalled_end: Option<u64> = .None,
     virtual_newline: bool = false,
@@ -109,6 +111,11 @@ fn unmatched_open(tokens: Vec<Token>) -> Option<u64> {
 fn delimiter_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, at: u64, file: str, mode: InputMode)
     -> Option<Diagnostic> fails { SourceError } {
     let text = s.normalized
+    // A layout delimiter failure at an opener occurs before it is
+    // pushed. Report that token, including after a window refill.
+    if at < text.len() && (text.byte(at) == 40 || text.byte(at) == 91 || text.byte(at) == 123) {
+        return .Some(scan_point(s, file, at, "too many nested parentheses", false)?)
+    }
     let opening = unmatched_open(tokens)
     if opening.is_none() && scanner.offset != 0 {
         let retry = Scanner { layout: new_layout() }
@@ -225,6 +232,13 @@ fn Diagnostic.diagnostic_json(d: Diagnostic) -> str {
     out.push(std.json.encode(d.msg))
     if d.category == "RecursionError" {
         out.push(",\"status\":\"rejected\",\"args\":[")
+        out.push(std.json.encode(d.msg))
+        out.push("]}")
+        return out
+    }
+    if d.unlocated {
+        out.push(",\"filename\":null,\"lineno\":null,\"offset\":null,\"text\":null,")
+        out.push("\"end_lineno\":null,\"end_offset\":null,\"status\":\"rejected\",\"print_file_and_line\":null,\"args\":[")
         out.push(std.json.encode(d.msg))
         out.push("]}")
         return out

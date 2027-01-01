@@ -172,8 +172,49 @@ fn completed_issue(source: Source, move tokens: Vec<Token>, file: str, mode: Inp
     completed_window(source, move tokens, file, mode, move field, move prior, false)
 }
 
+// An unclosed delimiter can lie after the real token
+// that disproves a handler clause. Preserve the suite's actual DEDENTs
+// and one following token. Never invent a dedent or consume an open line
+// as a complete statement. The ordinary parser must reach invalid_try_stmt.
+fn handler_lookahead(source: Source, tokens: Vec<Token>, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let start: u64 = 0
+    let possible = false
+    for i in 0..tokens.len() {
+        let t = tokens[i]
+        if t.kind == "NEWLINE" { start = i+1 }
+        if t.kind == "NAME" && source.normalized[t.start..t.end] == "try" { possible = true }
+    }
+    if !possible || start == 0 { return .None }
+    let i = start
+    while i < tokens.len() {
+        let t = tokens[i]
+        if t.kind != "NL" && t.kind != "COMMENT" && t.kind != "DEDENT" { break }
+        i += 1
+    }
+    if i == tokens.len() || tokens[i].kind == "INDENT" { return .None }
+    let prefix = tokens.clone()
+    prefix.truncate(i+1)
+    let end = tokens[i].end
+    emit(mut prefix, "ENDMARKER", end, end)
+    let stream = TokenStream { source: source_text(source.normalized)?, tokens: move prefix }
+    let cursor = stream.cursor()
+    let p = Parser { stream: move stream, cursor, scanner: Scanner { layout: new_layout() },
+        arena: coral.ast.new_arena() }
+    let parsed = try grammar_root(mut p, mode, [])
+    if parsed is .Err(.Unsupported) && p.failure is .Handler &&
+        p.cursor.index >= start && p.cursor.index <= i {
+        return handler_issue(p, source, file, mode)?
+    }
+    .None
+}
+
 fn completed_window(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode,
     move field: Option<PendingField>, move prior: Option<Diagnostic>, unclosed: bool) -> Option<Diagnostic> {
+    if unclosed && field.is_none() && prior.is_none() {
+        let handler = handler_lookahead(source, tokens, file, mode) ?? .None
+        if handler.is_some() { return handler }
+    }
     if field is .Some(f) { tokens.truncate(f.cutoff) }
     // invalid_try_stmt tests !('except' | 'finally') immediately
     // after the suite. Keep that lookahead across a scanner cutoff.
@@ -205,9 +246,9 @@ fn grammar_issue(source: Source, file: str, mode: InputMode, compile: bool) -> O
 }
 
 // Eval and function-type roots require an expression, not a named
-// expression. Prove the complete root to the left of a top-level :=
-// before considering any unclosed delimiter to its right.
-fn root_assignment(tokens: Vec<Token>) -> Option<u64> {
+// expression. Prove the complete root before a top-level assignment
+// delimiter to the left of an unclosed group or failed explicit join.
+fn root_assignment(tokens: Vec<Token>, mode: InputMode) -> Option<u64> {
     // Preserve the completed-line retry, including earlier errors in a
     // malformed prefix. This check only owns an unfinished first line.
     for token in tokens {
@@ -216,7 +257,7 @@ fn root_assignment(tokens: Vec<Token>) -> Option<u64> {
     let level: u64 = 0
     for i in 0..tokens.len() {
         let k = tokens[i].exact
-        if k == "COLONEQUAL" && level == 0 { return .Some(i) }
+        if level == 0 && (k == "COLONEQUAL" || (mode == .Eval && k == "EQUAL")) { return .Some(i) }
         if k == "LPAR" || k == "LSQB" || k == "LBRACE" { level += 1 }
         if k == "RPAR" || k == "RSQB" || k == "RBRACE" {
             if level == 0 { return .None }
@@ -293,7 +334,8 @@ fn header_colon(source: Source, move tokens: Vec<Token>, file: str, mode: InputM
     .None
 }
 
-// If the parser already failed on NAME STRING, it never consumed
+// If the parser already failed on NAME STRING or a misplaced
+// except after a completed assignment value, it never consumed
 // the unexpected indent. Its tokenizer retry can reach an unmatched
 // closer. Prove the failure on the original prefix before dropping
 // the indentation diagnosis. A valid line such as return "x" must
@@ -314,8 +356,10 @@ fn failed_before_indent(source: Source, move tokens: Vec<Token>, mode: InputMode
     let p = Parser { stream: move stream, cursor, scanner: Scanner { layout: new_layout() },
         arena: coral.ast.new_arena() }
     let parsed = try grammar_root(mut p, mode, [])
-    if !(parsed is .Err(.Unsupported)) || !(p.failure is .Other) || !p.at("STRING") { return false }
+    if !(parsed is .Err(.Unsupported)) || !(p.failure is .Other) { return false }
     let .Some(left) = p.disjunction else { return false }
+    if !p.at("STRING") && !(p.at_word("except") && left.first > 0 &&
+        p.stream.tokens[left.first-1].exact == "EQUAL") { return false }
     let word = p.stream.tokens[left.first]
     let .Some(node) = p.arena.expression(left.id) else { return false }
     word.kind == "NAME" && word.end == left.end && left.end == p.end && node.node is .Name { .. }
@@ -386,7 +430,7 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
     let prior = prefix_issue(source, tokens, file, retry) ?? .None
     if !streaming && source.repairs.is_empty() && field.is_none() {
         if prior is .Some(d) && d.msg == "unexpected indent" && issue is .Some(close) &&
-            close.msg.starts_with("unmatched '") && close.lineno == d.lineno &&
+            close.msg.starts_with("unmatched '") && close.lineno >= d.lineno &&
             (failed_before_indent(source, tokens.clone(), mode, d.lineno) ?? false) {
             prior = .None
         }
@@ -395,12 +439,20 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
         }
     }
     if (mode == .Eval || mode == .FuncType) && prior.is_none() && field.is_none() &&
-        issue is .Some(d) && d.msg.ends_with("was never closed") && root_assignment(tokens) is .Some(i) {
+        result is .Err(.Layout) && retry && issue.is_some() && root_assignment(tokens, mode) is .Some(i) {
         let start = tokens[i].start
         let stop = tokens[i].end
         if completed_root(source, move tokens, mode, i) {
             return .Some(syntax_span(source, file, start, stop, "invalid syntax", mode) ?? return issue)
         }
+        return issue
+    }
+    // A later indentation conflict cannot displace a rejected eval
+    // root on an earlier, complete logical line.
+    if mode == .Eval && prior.is_none() && field.is_none() &&
+        (result is .Err(.Tabs) || result is .Err(.Unindent)) && issue is .Some(scan) {
+        let first = completed_issue(source, move tokens, file, mode, .None, .None)
+        if first is .Some(d) && d.lineno < scan.lineno && d.msg == "invalid syntax" { return first }
         return issue
     }
     // The file decoder has delivered only a prefix. An unfinished last
@@ -413,6 +465,16 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
     }
     if result is .Ok(_) && field.is_none() {
         return parse_issue(source, move tokens, file, mode, move prior, walk, !streaming, false) ?? .None
+    }
+    if !streaming && prior.is_none() && source.repairs.is_empty() {
+        if field.is_none() && issue is .Some(open) && open.msg.ends_with("was never closed") {
+            let earlier = open_prefix(source, tokens.clone(), file, mode, false) ?? .None
+            if earlier is .Some(d) && d.lineno <= open.lineno { return earlier }
+        } else if (field.is_some() && retry) ||
+            (result is .Err(.Literal) && scanner.modes.lone_close.is_none()) {
+            let earlier = open_prefix(source, tokens.clone(), file, mode, true) ?? .None
+            if earlier.is_some() { return earlier }
+        }
     }
     if !streaming && (mode == .Exec || mode == .Single) && prior.is_none() &&
         field.is_none() && issue is .Some(d) && d.msg == "'(' was never closed" {

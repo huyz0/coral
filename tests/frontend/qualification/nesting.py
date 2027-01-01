@@ -61,8 +61,7 @@ def check(exe, path):
                     require(row.get(field, expected) == expected, row)
                 if row["compiled"] is not False:
                     require(row["tokens"] == "match", row)
-                if row["parsed"] and row["compiled"] is not False:
-                    require(row["syntax"] == row.get("diagnostic", "match") == "match", row)
+                require(row["syntax"] == row.get("diagnostic", "match") == "match", row)
                 if i == 30:
                     # The innermost missing keyword value must survive
                     # the compressed call chain at both stack budgets.
@@ -94,9 +93,7 @@ def key_cases():
     for outer, inner in ((65, 62), (65, 63), (126, 3), (127, 2), (127, 64)):
         for key in ("not", "await", "notable", "awaiting", "ｎｏｔ", "ａｗａｉｔ", "True", "0"):
             text = "("*outer + "{" + key + ":" + "("*inner + "x" + ")"*inner + "}" + ")"*outer
-            # At 127 groups, not recurses beyond the original guard
-            # before reaching the colon. Preserve the recorded gap.
-            yield text, key not in ("not", "await"), outer == 127 and key == "not"
+            yield text, key not in ("not", "await")
 
 
 def check_keys(exe, path):
@@ -105,12 +102,12 @@ def check_keys(exe, path):
     try:
         for budget in (4, 8):
             resource.setrlimit(resource.RLIMIT_STACK, (budget << 20, old[1]))
-            for i, (text, valid, gap) in enumerate(key_cases()):
+            for i, (text, valid) in enumerate(key_cases()):
                 raw = text.encode()
                 row, requests, wires = observe(exe, path, "boundary", f"key-{i}", "exec", raw)
                 require(row["parsed"] == row["compiled"] == valid, row)
                 require(row["ast"] == row["code"] == ("match" if valid else "rejected"), row)
-                require(row["syntax"] == row["diagnostic"] == ("missing" if gap else "match"), row)
+                require(row["syntax"] == row["diagnostic"] == "match", row)
                 if valid:
                     require(row["tokens"] == "match", row)
                     if budget == 8:
@@ -119,7 +116,7 @@ def check_keys(exe, path):
                         trees.append(ordinary.arms.tree_test([(raw, wire)], 100+i))
                 else:
                     engine.cli(row, path.parent, raw)
-                    require(row["file"] == row["command"] == ("different" if gap else "match"), row)
+                    require(row["file"] == row["command"] == "match", row)
                 if budget == 8:
                     checks.append((requests, wires))
                 rows.append(row)

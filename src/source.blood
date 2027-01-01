@@ -228,6 +228,16 @@ pub fn source_bytes(raw: [u8]) -> Source fails { SourceError } {
     let bom = raw.len() >= 3 && raw[0] == 239 && raw[1] == 187 && raw[2] == 191
     let start: u64 = if bom { 3 } else { 0 }
     let encoding = encoding_of(declaration(raw, start), bom)?
+    let decoded = decode_body(raw, start, encoding)?
+    let original: Vec<u8> = Vec.with_capacity(raw.len())
+    for c in raw { original.push(c) }
+    index_source(move original, move decoded, encoding, start)
+}
+
+// Decode a selected codec without constructing a source or exposing
+// a parser entry point. The file reader also uses this on a bounded
+// decoder buffer when a physical line contains a null byte.
+fn decode_body(raw: [u8], start: u64, encoding: SourceEncoding) -> str fails { SourceError } {
     let decoded = ""
     if multibyte(encoding) {
         decoded = decode_pairs(raw, encoding is .ShiftJis)?
@@ -245,9 +255,7 @@ pub fn source_bytes(raw: [u8]) -> Source fails { SourceError } {
         }
         decoded = std.text.from_utf8_slice(raw[start..raw.len()]) catch { _ => fail .InvalidUtf8 }
     }
-    let original: Vec<u8> = Vec.with_capacity(raw.len())
-    for c in raw { original.push(c) }
-    index_source(move original, move decoded, encoding, start)
+    decoded
 }
 
 // A CLI string already has a character identity. Never consume a BOM or

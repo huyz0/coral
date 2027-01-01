@@ -26,6 +26,8 @@ def check(stage, exe, generate=inputs, label="completed"):
     for i, (mode, raw, valid) in enumerate(generate()):
         row, requests, wires = observe(exe, stage/"input.py", "boundary", f"{label}-{i}", mode, raw)
         require(row["parsed"] is valid, row["key"])
+        if mode != "func_type":
+            require(row["compiled"] is valid, row["key"])
         engine.cli(row, stage, raw)
         for lane in ("ast", "code", "syntax", "diagnostic", "file", "command", "tokens"):
             if lane in row:
@@ -467,32 +469,6 @@ def adjacent_ranges():
             yield "exec", (pre + bad + "\n").encode(), False
 
 
-def check_adjacent(stage, exe):
-    # Keep both pre-existing discrepancies in the fingerprint and VM
-    # replay. Neither contributes a match to the exception totals.
-    rows, cases = [], []
-    for i, (mode, raw, valid) in enumerate(adjacent_ranges()):
-        row, requests, wires = observe(exe, stage/"input.py", "boundary", f"adjacent-{i}", mode, raw)
-        engine.cli(row, stage, raw)
-        require(row["parsed"] is valid and row["compiled"] is valid, row["key"])
-        expected = "match" if valid else "rejected"
-        require(row["ast"] == row["code"] == expected, row["key"])
-        if valid:
-            require(row["tokens"] == "match", row["key"])
-        issue = "match"
-        if raw == b'(obj.x f"{z}")\n':
-            issue = "error.args[0]" if mode == "eval" else "missing"
-        elif raw == b'f(x=1, q"v", k=(\n':
-            issue = "error.args[0]"
-        require(row["syntax"] == row["diagnostic"] == issue, row["key"])
-        if mode == "exec" and not valid:
-            require(row["file"] == row["command"] ==
-                    ("match" if issue == "match" else "different"), row["key"])
-        rows.append(row)
-        cases.append((requests, wires))
-    return rows, cases
-
-
 def completed_ranges():
     # invalid_group and invalid_expression use the operand spans, including
     # the star but excluding redundant parentheses around the condition.
@@ -607,28 +583,6 @@ def deletion_ranges():
         yield "exec", text.encode(), False
 
 
-def check_deletion(stage, exe):
-    rows, cases = [], []
-    for i, (mode, raw, valid) in enumerate(deletion_ranges()):
-        row, requests, wires = observe(exe, stage/"input.py", "boundary", f"deletion-{i}", mode, raw)
-        engine.cli(row, stage, raw)
-        require(row["parsed"] is valid and row["compiled"] is valid, row["key"])
-        require(row["ast"] == row["code"] == ("match" if valid else "rejected"), row["key"])
-        if valid:
-            require(row["tokens"] == "match", row["key"])
-        # A later scanner failure still bypasses the complete-stream
-        # diagnostic. Record the mismatch without granting parity.
-        incomplete = raw == b"del a+,q\n("
-        require(row["syntax"] == row["diagnostic"] ==
-                ("error.args[0]" if incomplete else "match"), row["key"])
-        if mode == "exec" and not valid:
-            require(row["file"] == row["command"] ==
-                    ("different" if incomplete else "match"), row["key"])
-        rows.append(row)
-        cases.append((requests, wires))
-    return rows, cases
-
-
 def recalled_ranges():
     # Current vs earlier physical line, and a join beyond the point
     # where star_expressions has already stopped. CLI receives decoded
@@ -674,23 +628,3 @@ def key_clause_ranges():
     for value in ("1 2; obj {a:1, x,}", "f'{}'\n{a:1,x+,}", "print(73)\n{**d, x+,}",
                   "1 2\ntry: pass\nexcept (", "try: pass\nexcept E: pass\nfinally: f("):
         yield "exec", value.encode(), False
-
-
-def check_keys(stage, exe):
-    rows, cases = [], []
-    for i, (mode, raw, valid) in enumerate(key_clause_ranges()):
-        row, requests, wires = observe(exe, stage/"input.py", "boundary", f"key-clause-{i}", mode, raw)
-        engine.cli(row, stage, raw)
-        require(row["parsed"] is valid, row["key"])
-        # Preserve the nested invalid-call mismatch in the report.
-        nested = raw.endswith(b"{a:1, f(x+,)}")
-        for lane in ("ast", "code", "syntax", "diagnostic", "file", "command", "tokens"):
-            if lane not in row:
-                continue
-            expected = "rejected" if not valid and lane in ("ast", "code") else "match"
-            if nested and lane in ("syntax", "diagnostic", "file", "command"):
-                expected = "error.args[0]" if lane in ("syntax", "diagnostic") else "different"
-            require(row[lane] == expected, (mode, raw, lane, row[lane]))
-        rows.append(row)
-        cases.append((requests, wires))
-    return rows, cases

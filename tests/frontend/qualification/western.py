@@ -91,9 +91,6 @@ def main():
         for lane in ("ast", "code", "syntax", "diagnostic", "tokens", "file", "command"):
             if lane in row:
                 expected = "rejected" if lane in ("ast", "code") and not row["parsed"] else "match"
-                # Embedded NUL is still a refusal without a structured error.
-                if b"\0" in raw and lane in ("syntax", "diagnostic", "file"):
-                    expected = "different" if lane == "file" else "missing"
                 require(row[lane] == expected, (row["key"], lane, row[lane]))
     print(json.dumps(dict(inputs=len(rows), files=cli, digest=fingerprint(rows), vm=ordinary.vm(checks, trees, records))))
 

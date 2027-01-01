@@ -25,7 +25,9 @@ fn eval_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalEr
     p.advance()?
     let condition = boolean_chain(mut p, depth, .Or)?
     if !p.at_word("else") {
-        if p.at("EQUAL") { p.failure = .MissingElse { body, condition } }
+        // invalid_expression excludes a colon, which may instead
+        // terminate a header. The two disjunctions are complete here.
+        if !p.at("COLON") { p.failure = .MissingElse { body, condition } }
         fail .Unsupported
     }
     p.advance()?
@@ -58,6 +60,9 @@ fn inversion(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } 
     if p.at_word("not") {
         if depth == 64 { return prefix_run(mut p, depth, true)? }
         p.advance()?
+        // A colon cannot start the operand. Preserve the failing token
+        // even when the next recursive descent would exhaust its budget.
+        if p.at("COLON") { fail .Unsupported }
         let operand = inversion(mut p, depth+1)?
         let span = p.location(start)
         return p.arena.expr(.UnaryOp { op: .Not, operand }, span)

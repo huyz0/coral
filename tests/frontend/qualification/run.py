@@ -37,6 +37,9 @@ def collect(stage, exe, full, save=None, *, witnesses=()):
     path = stage / "input.py"
     for group, key, mode, raw, use_vm in inventory(full):
         row, requests, wires = observe(exe, path, group, key, mode, raw)
+        # Check exceptions and the absence of a diagnostic on successful inputs.
+        require(row["syntax"] == "match" and
+                (mode == "func_type" or row["diagnostic"] == "match"), (group, key, mode, row))
         if full and group == "mutation":
             if key in reductions:
                 histories[key] = reduce.replay(exe, path, raw, mode, reductions.pop(key))
@@ -44,6 +47,10 @@ def collect(stage, exe, full, save=None, *, witnesses=()):
                 require(row["diagnostic"] == "match", "new mutation discrepancy")
         if not full:
             engine.cli(row, stage, raw)
+            if row["compiled"] is False:
+                for lane in ("file", "command"):
+                    if lane in row:
+                        require(row[lane] == "match", (key, lane, row))
             if group == "m2":
                 spans.append(engine.span_fixture(exe, path, key, raw))
         if use_vm:
@@ -53,7 +60,9 @@ def collect(stage, exe, full, save=None, *, witnesses=()):
         if save:
             print(json.dumps(row, sort_keys=True), file=save, flush=True)
     if full:
-        require(fingerprint(histories) == "93ed75b623121038521e9ddad600ca584d0ed867d122eddbb09ef62537587a21",
+        require(all(original and reduced for _, _, original, reduced in histories.values()),
+                "unmatched diagnostic in a reduction history")
+        require(fingerprint(histories) == "d58267a3e4500a27c01bf03a58019f30b5278f249b52d5f36dbe8db3d20cfa36",
                 "changed original or reduced diagnostic status")
     require(not reductions, "missing discrepancy reduction")
     require(len(rows) == (1372 if full else 371), "incomplete corpus")
@@ -174,9 +183,9 @@ def main():
             require(len(signature_rows) == 272 and fingerprint(signature_rows) ==
                     "4fcc61a0a2232270bdace3b81a0ac3c985091880778e556890e6828babaa94db",
                     "changed signature failures or neighbors")
-            adjacent_rows, adjacent_checks = recovery.check_adjacent(stage, adapter)
+            adjacent_rows, adjacent_checks = recovery.check(stage, adapter, recovery.adjacent_ranges, "adjacent")
             require(len(adjacent_rows) == 200 and fingerprint(adjacent_rows) ==
-                    "8a79bd1426a3d7ba36555d15688a3b1452ccd669777f2e7e16fdc154cedd92a7",
+                    "b36fd26519eecb6314bb03d4d4e0ec97a56bddecabbfe31f9829ae76521ba068",
                     "changed adjacent primary and argument observations")
             expr_rows, expr_checks = recovery.check(stage, adapter, recovery.completed_ranges, "expr")
             require(len(expr_rows) == 198 and fingerprint(expr_rows) ==
@@ -190,17 +199,17 @@ def main():
             require(len(item_rows) == 82 and fingerprint(item_rows) ==
                     "484944c860e044dc897ad2ac62ba07fd95bdf1bb275f456beccc75b750251d9e",
                     "changed missing-item diagnostics or neighbors")
-            deletion_rows, deletion_checks = recovery.check_deletion(stage, adapter)
+            deletion_rows, deletion_checks = recovery.check(stage, adapter, recovery.deletion_ranges, "deletion")
             require(len(deletion_rows) == 156 and fingerprint(deletion_rows) ==
-                    "947d8bdcc83c23f6661b297390dc1da9702989913bec42f40911700a28e69cad",
+                    "8e6dc63cb50057f2ec19f2218a220ff16af1d5a08381d711a36644d6f4ab577f",
                     "changed deletion or grouped condition controls")
             recalled_rows, recalled_checks = recovery.check(stage, adapter, recovery.recalled_ranges, "recalled")
             require(len(recalled_rows) == 210 and fingerprint(recalled_rows) ==
                     "eb1664378ec45f91a9fec832eefdeffb0895887d56dd3de2adfcd77a91a55bc7",
                     "changed continued deletion diagnostics or neighbors")
-            key_rows, key_checks = recovery.check_keys(stage, adapter)
+            key_rows, key_checks = recovery.check(stage, adapter, recovery.key_clause_ranges, "key-clause")
             require(len(key_rows) == 103 and fingerprint(key_rows) ==
-                    "63e0611763350dc43629d1e8c3850f219deb83c8717e14f31ea7ec7ba0082d49",
+                    "997c5b8bafe706c5fe8ca49f6436303bb310327234fb7421522e030df91d273b",
                     "changed dictionary or try-clause observations")
             valid_files = recovery.encoded_files(stage)
             require(valid_files == 12, "changed valid encoded file inventory")

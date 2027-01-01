@@ -16,10 +16,11 @@ fn file_header(mut raw: Vec<u8>) -> Option<u8> {
         if i == raw.len() { break }
         if raw[i] == 35 {
             let comment = i
-            while i < raw.len() && raw[i] != 10 && raw[i] != 13 {
+            while i < raw.len() && raw[i] != 10 && raw[i] != 13 && raw[i] != 0 {
                 if raw[i] >= 128 { non_ascii = true }
                 i += 1
             }
+            if i < raw.len() && raw[i] == 0 { break }
             let cookie = declaration(raw[comment..i], 0)
             if !cookie.is_empty() {
                 if !non_ascii { break }
@@ -311,7 +312,8 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: In
         if result.is_ok() { recovered = .Some(move s); return .None }
         if retry {
             let prefix = prefix_issue(s, tokens, file, true) ?? .None
-            let earlier = completed_issue(s, move tokens, file, .Exec, move field, move prefix)
+            let unclosed = lexical is .Some(d) && d.msg.ends_with("was never closed")
+            let earlier = completed_window(s, move tokens, file, .Exec, move field, move prefix, unclosed)
             if earlier.is_some() { return earlier }
         }
         if prior.is_some() { return prior }
@@ -451,6 +453,10 @@ fn decode_issue(raw: [u8], error: SourceError, file: str, cli: bool,
 
 fn decode_issue_mode(raw: [u8], error: SourceError, file: str, cli: bool, mode: InputMode,
     mut recovered: Option<Source>) -> Option<Diagnostic> {
+    if error is .NullByte {
+        if cli { return nul_file_issue(raw, file) }
+        return .Some(nul_input_issue())
+    }
     let bom = raw.len() >= 3 && raw[0] == 239 && raw[1] == 187 && raw[2] == 191
     let start: u64 = if bom { 3 } else { 0 }
     let cookie = declaration(raw, start)

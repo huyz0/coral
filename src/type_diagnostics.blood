@@ -3,7 +3,10 @@ namespace coral
 // Complete, decoded inputs only. The default and streaming scanners do
 // not promote COMMENTs, so these failures cannot affect the CLI.
 fn type_input_issue(raw: [u8], file: str, mode: InputMode, compile: bool) -> Option<Diagnostic> {
-    let source = source_bytes(raw) catch { _ => return .None }
+    let source = source_bytes(raw) catch {
+        SourceError.NullByte => return .Some(nul_input_issue())
+        _ => return .None
+    }
     let stream = scan(source.clone()) catch { _ => return .None }
     type_tokens(mut stream) catch { _ => return .None }
     let walk: coral.ast.Traversal = if compile { .Compiler } else { .Objects }

@@ -185,15 +185,17 @@ def check_cli(stage):
     for command, raw in launches():
         expected = launch(stage, [sys.executable, "-ISB"], raw, command)
         actual = launch(stage, [ROOT/"build/coral"], raw, command)
-        if b"\0" in raw or b"x=" in raw:
-            nul = b"\0" in raw
-            require(actual == [1, "", engine.FAILURE[2].hex()] and expected[0] == int(nul)
+        if b"\0" in raw:
+            require(not command and actual == expected and actual[:2] == [1, ""], (raw, expected, actual))
+            stats["nul_match"] += 1
+        elif b"x=" in raw:
+            require(actual == [1, "", engine.FAILURE[2].hex()] and expected[0] == 0
                     and actual != expected, (raw, expected, actual))
-            stats["nul_difference" if nul else "unsupported_runtime"] += 1
+            stats["unsupported_runtime"] += 1
         else:
             require(actual == expected and (not actual[0] or not actual[1]), (raw, expected, actual))
             stats["command" if command else "file"] += 1
-    require(stats == dict(command=12, file=120, nul_difference=12, unsupported_runtime=12), stats)
+    require(stats == dict(command=12, file=120, nul_match=12, unsupported_runtime=12), stats)
     return stats
 
 

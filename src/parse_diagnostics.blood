@@ -75,11 +75,14 @@ fn missing_item(mut p: Parser, at: u64) -> bool {
             i -= 1
             let token = p.stream.tokens[i]
             if token.kind == "COMMENT" || token.kind == "NL" { continue }
-            return token.exact == "COLONEQUAL" && token.end == p.end
+            if token.exact == "COLONEQUAL" && token.end == p.end { return true }
+            break
         }
-        return false
-    }
-    if !(p.at("LPAR") || p.at("COMMA")) { return false }
+        // A closing brace can follow a dangling binary operator in a
+        // dictionary value. Require the same left operand proof as for
+        // commas, keeping starred displays and field retries separate.
+        if !p.at("RBRACE") { return false }
+    } else if !(p.at("LPAR") || p.at("COMMA")) { return false }
     // A replacement field can require a dedicated f-string diagnostic.
     let fields: u64 = 0
     for j in 0..at {
@@ -99,7 +102,7 @@ fn missing_item(mut p: Parser, at: u64) -> bool {
             let word = p.stream.source.normalized[t.start..t.end]
             return word == "class" || word == "def"
         }
-        if t.exact == "COMMA" { return true }
+        if t.exact == "COMMA" { return p.at("COMMA") }
         let .Some(_) = infix(t.exact) else { return false }
         while i > 0 {
             i -= 1
@@ -550,6 +553,9 @@ fn simple_reference(s: TokenStream, stop: u64) -> bool {
         i -= 1
         let k = s.tokens[i].exact
         if k == "COMMENT" || k == "NL" { continue }
+        // A suite colon can introduce an inline statement. A slice
+        // or dictionary colon stays inside an open delimiter.
+        if k == "COLON" { return inline_suite(s, i) }
         return k == "ENCODING" || k == "INDENT" || k == "DEDENT" || k == "NEWLINE" || k == "SEMI"
     }
     true
@@ -653,9 +659,24 @@ fn unfinished_key(p: Parser, first: u64, file: str, mode: InputMode)
     while stop > first && (p.stream.tokens[stop-1].kind == "COMMENT" ||
         p.stream.tokens[stop-1].kind == "NL") { stop -= 1 }
     if stop <= first+1 || infix(p.stream.tokens[stop-1].exact).is_none() { return .None }
+    // If the incomplete operator is inside a call, a completed
+    // primary before that call can itself be the invalid key.
+    let limit = stop-1
+    let level: u64 = 0
+    let i = limit
+    while i > first {
+        i -= 1
+        let k = p.stream.tokens[i].exact
+        if k == "RPAR" || k == "RSQB" || k == "RBRACE" { level += 1 }
+        if k == "LPAR" || k == "LSQB" || k == "LBRACE" {
+            if level > 0 { level -= 1 }
+            else if k == "LPAR" && i > first { limit = i }
+            else { return .None }
+        }
+    }
     let tokens: Vec<Token> = []
-    for j in first..(stop-1) { tokens.push(p.stream.tokens[j].clone()) }
-    let at = p.stream.tokens[stop-1].start
+    for j in first..limit { tokens.push(p.stream.tokens[j].clone()) }
+    let at = p.stream.tokens[limit].start
     emit(mut tokens, "ENDMARKER", at, at)
     let stream = TokenStream { source: source_text(p.stream.source.normalized)?, tokens: move tokens }
     let cursor = stream.cursor()
@@ -665,6 +686,52 @@ fn unfinished_key(p: Parser, first: u64, file: str, mode: InputMode)
     if !retry.at("ENDMARKER") { return .None }
     let d = key_issue(retry, item, file, mode)?
     adjacency_line(p.stream, p.cursor, move d)?
+}
+
+fn call_order_issue(mut p: Parser, mapping: bool, depth: u64, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let source = p.stream.source
+    let saved = p.cursor
+    let line = p.line
+    let start = p.line_start
+    let end = p.end
+    let opening = p.start()
+    let suffix = try argument_items(mut p, depth, false, opening)
+    let msg = if mapping { "positional argument follows keyword argument unpacking" }
+        else { "positional argument follows keyword argument" }
+    if suffix is .Ok(_) {
+        return .Some(syntax_span(source, file, p.end-1, p.end, msg, mode)?)
+    }
+    if p.failure is .Display(reason) {
+        return display_issue(mut p, reason, file, mode)?
+    }
+    // A trailing comma can complete the second args sequence.
+    // A following '=' cannot start another item and owns the range.
+    if p.at("EQUAL") && p.failure is .CallOrder { .. } {
+        let i = p.cursor.index
+        while i > saved.index {
+            i -= 1
+            let token = p.stream.tokens[i]
+            if token.kind == "COMMENT" || token.kind == "NL" { continue }
+            if token.exact == "COMMA" && token.end == p.end {
+                return syntax_token(p, source, file, msg, mode)?
+            }
+            break
+        }
+    }
+    if p.at("STRING") {
+        let issue = legacy_expression(mut p, saved.index, file, mode)?
+        if issue.is_some() { return issue }
+    }
+    if p.at("STRING") && string_after_argument(mut p, saved.index) {
+        return syntax_token(p, source, file, msg, mode)?
+    }
+    p.cursor = saved
+    p.line = line
+    p.line_start = start
+    p.end = end
+    p.failure = .CallOrder { mapping, depth }
+    .None
 }
 
 fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMode,
@@ -783,32 +850,8 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
             // Require a complete suffix or the specific NAME STRING retry.
             // An unparenthesized generator is a different error.
             if complete {
-                let saved = p.cursor
-                let line = p.line
-                let start = p.line_start
-                let end = p.end
-                let opening = p.start()
-                let suffix = try argument_items(mut p, depth, false, opening)
-                let msg = if mapping { "positional argument follows keyword argument unpacking" }
-                    else { "positional argument follows keyword argument" }
-                if suffix is .Ok(_) {
-                    return .Some(syntax_span(source, file, p.end-1, p.end, msg, mode)?)
-                }
-                if p.failure is .Display(reason) {
-                    return display_issue(mut p, reason, file, mode)?
-                }
-                if p.at("STRING") {
-                    let issue = legacy_expression(mut p, saved.index, file, mode)?
-                    if issue.is_some() { return issue }
-                }
-                if p.at("STRING") && string_after_argument(mut p, saved.index) {
-                    return syntax_token(p, source, file, msg, mode)?
-                }
-                p.cursor = saved
-                p.line = line
-                p.line_start = start
-                p.end = end
-                p.failure = .CallOrder { mapping, depth }
+                let issue = call_order_issue(mut p, mapping, depth, file, mode)?
+                if issue.is_some() { return issue }
             }
         }
         .GuardBang => {
@@ -893,13 +936,13 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     let adjacent = current.kind == "NUMBER" || current.kind == "NAME" || current.kind == "STRING"
     let generic = misplaced || mode == .Eval || mode == .FuncType || missing_operand(p) || current.kind == "NEWLINE" ||
         current.exact == "STAR" || current.exact == "COLON" || (adjacent && p.end > 0 && before != "COMMA")
-    if complete && current.exact == "ELLIPSIS" && !generic { return adjacent_issue(mut p, file, mode)? }
+    if complete && (current.exact == "ELLIPSIS" || p.at("FSTRING_START")) && !generic { return adjacent_issue(mut p, file, mode)? }
     if !generic && complete && p.failure is .Other && missing_item(mut p, i) {
         return syntax_token(p, source, file, "invalid syntax", mode)?
     }
     if !generic || p.at("ENDMARKER") || p.at("DEDENT") || p.at("INDENT") { return .None }
     let fallback = syntax_token(p, source, file, "invalid syntax", mode)?
-    if complete && (adjacent || p.at("ELLIPSIS")) {
+    if complete && (adjacent || p.at("ELLIPSIS") || p.at("FSTRING_START")) {
         let comma = adjacent_issue(mut p, file, mode)?
         if comma.is_some() { return comma }
         return fallback
