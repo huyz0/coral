@@ -107,7 +107,37 @@ def debug_disclosed():
         yield mode, ("(T)->" if mode == "func_type" else "") + "f'{x:{y:{" + expr + marker + "}}}'"
 
 
+def conversion_cutoff():
+    yield from combine(
+        ("set_ = {", "a+b ", "out = ", "h(x, "), ('f"{ζ!',),
+        ("x", "4", "return", "case", "+", " ", "α", "q.q", "s!r"),
+        ("\r\n#doc\n", '}")', ' "', '}"]\n', '}"'))
+
+
+def field_cutoff():
+    yield from combine(
+        ("", "msg ", "if t: result = "), ('f"',),
+        ("{name:", "{s!r:", "{x==", "{=a}", "{v!aX}", "{q= !}", "{q:=3}", "{x:{missing!s}", "{x!q:"),
+        ('"\n]', "\n# w\n", '}"\n(', '}"', '" + 4'))
+
+
+def debug_cutoff():
+    for mode, value, suffix in product(
+            ("exec", "single", "eval", "func_type"), ("α=", "δ=!s", "t=!", "k!a", "k=!z", "n = :2", "u= ", "z==4"),
+            ("}", "", "{u=}", "{}", r"\x")):
+        yield mode, ("()->" if mode == "func_type" else "") + "f'{n:{w:{" + value + "}}}" + suffix + "'"
+
+
+def triple_cutoff():
+    yield from combine(("f'''", 'rf"""'), tuple("{" * n for n in (1, 3, 65, 125, 191, 201)),
+                       ("!s}", "=v}", "}", ":}", "x=!", "λ!p\n"), mode="eval")
+
+
 STUDIES = (
+    (conversion_cutoff, 180, "30338838706dd0513bec37e7005327b45dbdb6d1fada041b415bb41f1a5e000b"),
+    (field_cutoff, 135, "3054e5dcf7cff46a86b830d59931d680683fb63d24c0293553b9287e0941c1f4"),
+    (debug_cutoff, 160, "161cf4de9abd7333e0b5523cf209f793ff9cdab35e214104687917f2848f3890"),
+    (triple_cutoff, 72, "298ff7b95c4c90e3241792e00304db4f5933ffc34faf75687c326eb5896e5415"),
     (adjacent, 392, "0cf0a8ba4a0dffed3296054106bdb0086fd5f777fefb2f07e53464d32e7101ec"),
     (fields, 812, "714c39cd9cffa2104c0568d3cc7813b6061f3d25c4cfe2e0ebcca4a93f12317a"),
     (conversion, 360, "d3a414e670fbf8adeabd47e082c62bfc1a0689af3294506dc563c8630664e5c2"),

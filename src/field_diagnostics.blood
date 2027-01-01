@@ -1,7 +1,7 @@
 namespace coral
 
 @derive(Copy)
-enum FieldError { Lambda, Missing, Delimiter, Operand { index: u64 }, Operator { index: u64 }, Debug, MissingDebugText, Conversion, Format }
+enum FieldError { Escape, Lambda, Missing, Delimiter, Operand { index: u64 }, Operator { index: u64 }, Debug, MissingDebugText, Conversion, Format }
 
 fn field_operand(mut p: Parser, first: u64) {
     if p.cursor.index == first {
@@ -34,6 +34,23 @@ fn field_operand(mut p: Parser, first: u64) {
 fn field_diagnostic(mut p: Parser, source: Source, reason: FieldError, file: str, mode: InputMode)
     -> Option<Diagnostic> fails { SourceError } {
     let msg = match reason {
+        .Escape => {
+            // CPython decodes literal segments after parsing the group,
+            // so the closing quote owns the exception range.
+            let part = p.stream.tokens[p.cursor.index]
+            let extent = LiteralExtent { kind: "STRING", start: part.start, end: part.end,
+                form: "text", radix: 0, raw: false, body: part.start, limit: part.end, message: "", warning: "", at: 0 }
+            let data = literal_value(source.normalized, extent, p.resolve_names)
+            let nested: u64 = 0
+            for j in p.cursor.index+1..p.stream.tokens.len() {
+                let t = p.stream.tokens[j]
+                if t.kind == "FSTRING_START" { nested += 1 }
+                if t.kind != "FSTRING_END" { continue }
+                if nested == 0 { return .Some(syntax_span(source, file, t.start, t.end, data.message, mode)?) }
+                nested -= 1
+            }
+            return .None
+        }
         .Lambda => {
             // The lookahead is FSTRING_MIDDLE, not an arbitrary colon.
             let start = p.start()

@@ -218,6 +218,10 @@ fn lexical_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanErr
                     if nested > 0 { nested -= 1; continue }
                     let pos = s.at_normalized(t.start)?
                     let limit = if text.ends_with("\n") { text.len()-1 } else { text.len() }
+                    if frame.width == 1 {
+                        limit = tokens[tokens.len()-1].end
+                        while limit < text.len() && text.byte(limit) != 10 { limit += 1 }
+                    }
                     let line = s.at_normalized(limit)?.line
                     let prefix = if frame.width == 3 { "triple-quoted " } else { "" }
                     let d = scan_point(s, file, t.start,

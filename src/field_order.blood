@@ -17,14 +17,16 @@ fn adjacent_field(s: Source, tokens: Vec<Token>, file: str, mode: InputMode,
         (d.msg.starts_with("f-string: unmatched") && !(pending is .Some(f) &&
         f.issue.msg == "f-string: missing conversion character")) || (d.msg.ends_with("was never closed") &&
         (pending.is_none() || (!scanner.modes.frames.is_empty() &&
-            pending is .Some(f) && f.issue.msg == "f-string: invalid conversion character"))) ||
+            pending is .Some(f) && f.issue.msg == "f-string: invalid conversion character" &&
+            (f.cutoff == tokens.len() || tokens[f.cutoff].kind == "NL" || tokens[f.cutoff].kind == "COMMENT")))) ||
         d.msg.starts_with("unterminated string literal") || d.msg.starts_with("unterminated triple-quoted")) { return .None }
     if pending is .Some(f) && (f.issue.msg.starts_with("f-string: invalid conversion character '") ||
         f.issue.msg.starts_with("f-string: conversion type")) { return .None }
     if !scanner.modes.frames.is_empty() {
         let frame = scanner.modes.frames[scanner.modes.frames.len()-1]
         if frame.mode is .Expression || frame.mode is .Debug {
-            if scanner.offset < s.normalized.len() && lit_quote(s.normalized.byte(scanner.offset)) { return .None }
+            if scanner.offset < s.normalized.len() && lit_quote(s.normalized.byte(scanner.offset)) &&
+                !(pending is .Some(f) && f.cutoff < tokens.len()) { return .None }
         }
         if pending.is_none() {
             if frame.mode is .Spec || frame.mode is .SpecTail {
@@ -44,7 +46,8 @@ fn adjacent_field(s: Source, tokens: Vec<Token>, file: str, mode: InputMode,
         let t = tokens[j]
         if t.kind == "FSTRING_END" || t.kind == "NEWLINE" { break }
         if t.kind == "NL" {
-            if pending is .Some(f) && f.issue.msg == "f-string: invalid conversion character" { break }
+            if pending is .Some(f) && (f.issue.msg == "f-string: invalid conversion character" ||
+                (f.cutoff+1 < j && f.issue.msg == "f-string: expecting ':' or '}'")) { break }
             if j > 0 && pending.is_some() && (tokens[j-1].kind == "FSTRING_MIDDLE" ||
                 tokens[j-1].exact == "COLON") { break }
             d.text = .Some(error_line(s.normalized, s.at_normalized(at.start)?, false))
@@ -125,6 +128,20 @@ fn field_precedence(source: Source, tokens: Vec<Token>, scanner: Scanner, file: 
         // the enclosing format expression at the dictionary depth.
         if scanner.modes.frames.len() > 1 {
             let frame = scanner.modes.frames[scanner.modes.frames.len()-1]
+            // A second token after a conversion name has already
+            // disproved the replacement before an EOF or quote cutoff.
+            if frame.mode is .Conversion && index > 0 &&
+                (failure is .Some(.Literal) || scanner.layout.error_at == source.normalized.len()) {
+                for j in index+1..tokens.len() {
+                    if tokens[j].exact != "EXCLAMATION" || j+2 >= tokens.len() ||
+                        tokens[j+1].kind != "NAME" || tokens[j+2].exact != "EXCLAMATION" { continue }
+                    let left = tokens[index-1]
+                    if left.kind == "NUMBER" || (left.kind == "NAME" && !hard_keyword(source.normalized[left.start..left.end])) {
+                        let t = tokens[index]
+                        return .Some(syntax_span(source, file, t.start, t.end, "invalid syntax", mode) ?? return .None)
+                    }
+                }
+            }
             if frame.mode is .Expression && frame.fields > 1 && scanner.layout.closers.len() > frame.depth {
                 let first = tokens.len()
                 for j in index+1..tokens.len() {

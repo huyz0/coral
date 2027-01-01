@@ -478,6 +478,9 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
             if token.kind != "FSTRING_START" { continue }
             let early = completed_field(source, tokens.clone(), file, mode, field) ?? .None
             if early is .Some(d) {
+                if d.msg == "f-string: expecting ':' or '}'" && scanner.modes.frames.is_empty() &&
+                    issue is .Some(scan) && (scan.msg.starts_with("unmatched") ||
+                    scan.msg.starts_with("closing parenthesis")) { return issue }
                 if d.category == "ValueError" { return early }
                 if field is .Some(f) && (f.issue.lineno < d.lineno ||
                     (f.issue.lineno == d.lineno && f.issue.offset <= d.offset)) { break }
@@ -518,16 +521,7 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
                 (scanner.modes.frames[scanner.modes.frames.len()-1].mode is .Literal ||
                 scanner.modes.frames[scanner.modes.frames.len()-1].mode is .SpecTail) &&
                 f.issue.msg.contains("conversion character")) { retry = true }
-            if f.issue.msg.starts_with("f-string: invalid conversion character '") && f.cutoff+1 < tokens.len() {
-                let j = f.cutoff+1
-                while j < tokens.len() && (tokens[j].kind == "NL" || tokens[j].kind == "COMMENT") { j += 1 }
-                if j < tokens.len() && tokens[j].exact != "RBRACE" && tokens[j].exact != "COLON" {
-                    let d = syntax_span(source, file, tokens[j].start, tokens[j].end,
-                        "f-string: expecting ':' or '}'", mode) ?? return .None
-                    field = .Some(PendingField { issue: move d, cutoff: f.cutoff })
-                    retry = true
-                }
-            }
+
         }
         if result is .Err(.InvalidCharacter) && field.is_some() { retry = true }
         // Conversion validation needs a lookahead. An open field at
@@ -550,7 +544,16 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
         f.cutoff < tokens.len() {
         let j = f.cutoff+1
         while j < tokens.len() && (tokens[j].kind == "NL" || tokens[j].kind == "COMMENT") { j += 1 }
-        if j > f.cutoff+1 && j < tokens.len() {
+        if j < tokens.len() && tokens[j].exact != "RBRACE" && tokens[j].exact != "COLON" &&
+            (retry || !scanner.modes.frames.is_empty()) {
+            let d = syntax_span(source, file, tokens[j].start, tokens[j].end,
+                "f-string: expecting ':' or '}'", mode) ?? return .None
+            field = .Some(PendingField { issue: move d, cutoff: f.cutoff })
+            retry = true
+        } else if j < tokens.len() && tokens[j].exact == "COLON" &&
+            !scanner.modes.frames.is_empty() && result is .Err(_) {
+            field = .None
+        } else if j > f.cutoff+1 && j < tokens.len() {
             let d = f.issue.clone()
             let pos = source.at_normalized(tokens[f.cutoff].start) ?? return .None
             d.text = .Some(error_line(source.normalized, pos, false))

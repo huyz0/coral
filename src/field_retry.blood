@@ -84,7 +84,7 @@ fn field_cutoff(s: Source, tokens: Vec<Token>, scanner: Scanner, file: str, mode
             i -= 1
             if tokens[i].kind != "FSTRING_START" { continue }
             let start = tokens[i].start
-            let line = s.at_normalized(if frame.width == 1 { end } else { text.len() })?.line
+            let line = s.at_normalized(if frame.width == 1 { at } else { text.len() })?.line
             let prefix = if frame.width == 3 { "triple-quoted " } else { "" }
             return .Some(scan_point(s, file, start,
                 "unterminated ${prefix}f-string literal (detected at line $line)", false)?)
