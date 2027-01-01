@@ -94,7 +94,10 @@ fn target_issue(mut p: Parser, item: coral.ast.ExprId, augmented: bool, file: st
             if p.failure is .CallOrder { mapping, depth } {
                 let issue = call_order_issue(mut p, mapping, depth, file, mode)?
                 if issue.is_some() { return issue }
-            } else if p.failure is .Other && p.at("NAME") {
+            } else if p.failure is .Other && p.failed_key is .Some(first) {
+                let issue = unfinished_key(p, first, file, mode)?
+                if issue.is_some() { return issue }
+            } else if p.failure is .Other && (p.at("NAME") || p.at("FSTRING_START")) {
                 let issue = adjacent_issue(mut p, file, mode)?
                 if issue.is_some() { return issue }
             }

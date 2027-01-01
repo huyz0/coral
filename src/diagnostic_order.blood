@@ -387,8 +387,11 @@ fn failed_before_indent(source: Source, move tokens: Vec<Token>, mode: InputMode
     let p = Parser { stream: move stream, cursor, scanner: Scanner { layout: new_layout() },
         arena: coral.ast.new_arena() }
     let parsed = try grammar_root(mut p, mode, [])
-    if !(parsed is .Err(.Unsupported)) || !(p.failure is .Other) { return false }
+    if !(parsed is .Err(.Unsupported)) { return false }
+    if p.failure is .CallOrder { .. } || p.at("LESS") || p.at("NEWLINE") { return true }
+    if !(p.failure is .Other) { return false }
     let .Some(left) = p.disjunction else { return false }
+    if p.at("NAME") && (p.name_followed("EQUAL") ?? false) && left.end == p.end { return true }
     if !p.at("STRING") && !(p.at_word("except") && left.first > 0 &&
         p.stream.tokens[left.first-1].exact == "EQUAL") { return false }
     let word = p.stream.tokens[left.first]
@@ -398,7 +401,7 @@ fn failed_before_indent(source: Source, move tokens: Vec<Token>, mode: InputMode
 
 // On a missing field close the quote can end the f-string while the
 // tokenizer still has the field's opening brace on its bracket stack.
-// Retry only a single-line, non-nested spec. Reuse ordinary tokens to
+// Retry a non-nested spec and resume at its closing quote. Reuse tokens to
 // distinguish nested brackets, comments and strings from a real close.
 // No tokens from this retry can enter the accepting parser.
 fn spec_close(s: Source, tokens: Vec<Token>, scanner: Scanner, file: str, mode: InputMode)
@@ -429,14 +432,18 @@ fn spec_close(s: Source, tokens: Vec<Token>, scanner: Scanner, file: str, mode: 
         if c == 123 || c == 125 || c == 92 { return .None }
         i += 1
     }
-    if i+frame.width >= limit { return .None }
+    if i+frame.width > limit || i+frame.width >= text.len() { return .None }
     if frame.width == 3 && (text.byte(i+1) != frame.quote || text.byte(i+2) != frame.quote) { return .None }
     retry.offset = i+frame.width
-    while retry.offset < limit {
-        let result = try retry.fill(window, mut tail, tail.len()+1)
+    while retry.offset < text.len() {
+        let result = try retry.fill(text, mut tail, tail.len()+1)
+        if result is .Err(.Literal) && retry.modes.frames.is_empty() {
+            let d = lexical_issue(s, tail, retry, .Literal, file, mode)?
+            if d is .Some(item) && item.msg.starts_with("unterminated triple-quoted") { return d }
+        }
         if result is .Err(.Layout) {
             let at = retry.layout.error_at
-            if at >= limit || !retry.layout.closers.is_empty() { return .None }
+            if at >= text.len() || !retry.layout.closers.is_empty() { return .None }
             if text.byte(at) != 41 && text.byte(at) != 93 { return .None }
             return delimiter_issue(s, tokens, scanner, at, file, mode)?
         }
@@ -467,6 +474,15 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
         }
         if prior.is_none() && issue.is_none() && result is .Err(.Literal) {
             issue = spec_close(source, tokens, scanner, file, mode) ?? .None
+            if issue.is_none() && !scanner.modes.frames.is_empty() &&
+                scanner.modes.frames[scanner.modes.frames.len()-1].mode is .Expression {
+                let lit = literal_extent(source.normalized, scanner.offset)
+                if lit.kind == "ERROR" && lit.message.starts_with("unterminated triple-quoted") {
+                    let d = scan_point(source, file, lit.at, lit.message, false) ?? return .None
+                    d.requires_eof = true
+                    issue = .Some(move d)
+                }
+            }
         }
     }
     if (mode == .Eval || mode == .FuncType) && prior.is_none() && field.is_none() &&
@@ -494,12 +510,13 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
     if result is .Ok(_) && field.is_none() {
         return parse_issue(source, move tokens, file, mode, move prior, walk, !streaming, false) ?? .None
     }
-    if !streaming && prior.is_none() && source.repairs.is_empty() {
+    if !streaming && source.repairs.is_empty() && (prior.is_none() ||
+        (prior is .Some(d) && d.msg == "unexpected indent")) {
         if field.is_none() && issue is .Some(open) && open.msg.ends_with("was never closed") {
             let earlier = open_prefix(source, tokens.clone(), file, mode, false) ?? .None
             if earlier is .Some(d) && d.lineno <= open.lineno { return earlier }
-        } else if (field.is_some() && retry) ||
-            (result is .Err(.Literal) && scanner.modes.lone_close.is_none()) {
+        } else if prior.is_none() && (field.is_some() ||
+            (result is .Err(.Literal) && scanner.modes.lone_close.is_none() && issue.is_none())) {
             if field.is_none() && !scanner.modes.frames.is_empty() {
                 let handler = handler_lookahead(source, tokens, file, mode) ?? .None
                 if handler.is_some() { return handler }

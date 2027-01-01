@@ -38,15 +38,38 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     let result = try grammar_root(mut p, mode, [])
     if !(result is .Err(.Unsupported)) || p.at("ENDMARKER") { return .None }
     let i = p.cursor.index
+    if p.failure is .DictKey { item } && (p.at("NAME") || p.at("STRING") || p.at("EQUAL") || p.at("FSTRING_START")) {
+        return key_issue(p, item, file, mode)?
+    }
+    if p.failure is .CallOrder { mapping, depth } {
+        if literal && (p.name_followed("FSTRING_START") ?? false) {
+            let _ = p.identifier() ?? return .None
+            p.advance() ?? return .None
+            if !p.at("LBRACE") { return .None }
+            p.advance() ?? return .None
+            if !p.at("COLON") { return .None }
+            let message = if mapping { "positional argument follows keyword argument unpacking" }
+                else { "positional argument follows keyword argument" }
+            return syntax_token(p, source, file, message, mode)?
+        }
+        if p.at("COLON") { return syntax_token(p, source, file, "invalid syntax", mode)? }
+        if !p.at("NAME") || !(p.name_followed("STRING") ?? false) {
+            return call_order_issue(mut p, mapping, depth, file, mode)?
+        }
+    }
+    if p.failure is .Other && bad_parameter(p) { return syntax_token(p, source, file, "invalid syntax", mode)? }
     if literal {
         // A bare statement-level reference already ruled out the
         // following f-string before the unfinished spec was scanned.
-        if p.failure is .Other && p.at("FSTRING_START") && simple_reference(p.stream, i) {
+        if p.failure is .Other && p.at("FSTRING_START") && i > 0 && p.stream.tokens[i-1].kind == "NAME" {
             return syntax_token(p, source, file, "invalid syntax", mode)?
         }
         return .None
     }
-    if p.failure is .DictKey { item } && p.at("NAME") { return key_issue(p, item, file, mode)? }
+    if p.failure is .Display(.KeywordTarget { item }) {
+        return display_issue(mut p, .KeywordTarget { item }, file, mode)?
+    }
+    if p.failure is .Condition { first, value } { return condition_issue(mut p, first, value, file, mode)? }
     if p.failure is .CallOrder { mapping, .. } && (p.name_followed("STRING") ?? false) {
         let _ = eval_expression(mut p, 0) ?? return .None
         if p.at("STRING") && string_after_argument(mut p, i) && p.at("EQUAL") {
@@ -56,16 +79,44 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         }
         return .None
     }
+    if p.failure is .Statement(.Target { item, augmented }) && !augmented && p.at("COLON") &&
+        p.arena.expression(item) is .Some(node) && node.node is .Starred { .. } {
+        return syntax_token(p, source, file, "invalid syntax", mode)?
+    }
     if !(p.failure is .Other) { return .None }
     if p.delete_item is .Some(first) && p.at("COMMA") { return deletion_issue(p, first, file, mode)? }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
-    if (p.at("COLON") && before == "LPAR") ||
-        (p.at("LESS") && before == "NEWLINE") ||
+    if p.failed_key is .Some(first) {
+        let issue = unfinished_key(p, first, file, mode)?
+        if issue.is_some() { return issue }
+    }
+    if i == 1 && p.at("NAME") && source.normalized[p.stream.tokens[0].start..p.stream.tokens[0].end] == "case" &&
+        (p.name_followed("COLON") ?? false) {
+        return syntax_token(p, source, file, "invalid syntax", mode)?
+    }
+    if i > 0 && at_match_subject(p, i) && p.at("NAME") {
+        let _ = match_subject(mut p) ?? return .None
+        if !p.at("COLON") { return .None }
+        p.advance() ?? return .None
+        if p.at("NAME") { return syntax_token(p, source, file, "invalid syntax", mode)? }
+        return .None
+    }
+    if (p.at("COLON") && (before == "LPAR" || before == "LSQB" || (before == "COMMA" && p.failed_key.is_some()))) ||
+        (p.at("LESS") && (before == "NEWLINE" || before == "" || before == "COLON")) ||
+        (p.at("COMMA") && infix(before).is_some() && missing_item(mut p, i)) ||
+        (p.at("FSTRING_START") && before == "NAME" && i > 1 && p.stream.tokens[i-2].kind == "NAME") ||
         (p.at("STRING") && before == "COMMA" && p.disjunction.is_none()) {
         return syntax_token(p, source, file, "invalid syntax", mode)?
     }
     let .Some(left) = p.disjunction else { return .None }
     if p.end != left.end { return .None }
+    if p.at("EQUAL") && left.first > 0 && (p.stream.tokens[left.first-1].exact == "LPAR" ||
+        p.stream.tokens[left.first-1].exact == "LSQB") {
+        let at = p.stream.tokens[left.first].start
+        let d = condition_issue(mut p, at, left.id, file, mode)?
+        if p.at("ENDMARKER") { return .None }
+        return d
+    }
     if p.at("EQUAL") && p.arena.expression(left.id) is .Some(node) && node.node is .Compare { .. } {
         return syntax_token(p, source, file, "invalid syntax", mode)?
     }
@@ -110,4 +161,67 @@ fn condition_prefix(p: Parser, body: coral.ast.ExprId, first: u64, file: str, mo
     let end = s.at_utf8_column(b.span.end_lineno ?? b.span.lineno, b.span.end_col_offset ?? b.span.col_offset)?.normalized
     let d = syntax_span(s, file, at, end, "expected 'else' after 'if' expression", mode)?
     adjacency_line(p.stream, TokenCursor { index: i }, .Some(move d))?
+}
+
+// An unannotated first positional parameter must finish before another
+// primary, string or operator. Preserve defaults and parameter separators.
+fn bad_parameter(p: Parser) -> bool {
+    let i = p.cursor.index
+    if i < 4 || p.stream.tokens[i-1].kind != "NAME" || p.stream.tokens[i-2].exact != "LPAR" ||
+        p.stream.tokens[i-3].kind != "NAME" || p.stream.tokens[i-4].kind != "NAME" { return false }
+    let token = p.stream.tokens[i-4]
+    if p.stream.source.normalized[token.start..token.end] != "def" { return false }
+    p.at("FSTRING_START") || p.at("STRING") || p.at("LPAR") || p.at("LESS") || p.at("PLUS")
+}
+
+// An incomplete boolean operator leaves a complete NAME operand.
+fn dangling_boolean(p: Parser, first: u64) -> bool {
+    if first+2 > p.cursor.index || p.stream.tokens[first].kind != "NAME" { return false }
+    let op = p.stream.tokens[first+1]
+    let text = p.stream.source.normalized[op.start..op.end]
+    (text == "or" || text == "and") && p.end == op.end &&
+        (p.at("COMMA") || p.at("NEWLINE") || p.at("RSQB") || p.at("RPAR"))
+}
+
+// Outside displays, or after a skipped soft keyword, the second expression
+// can itself commit to an invalid conditional before adjacency is diagnosed.
+fn adjacent_conditional(p: Parser, soft: bool, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let next = p.cursor
+    next.bump(p.stream)
+    let following = p.stream.tokens[next.index]
+    if !p.at_word("lambda") && (following.kind != "NAME" ||
+        p.stream.source.normalized[following.start..following.end] != "if") { return .None }
+    let stream = TokenStream { source: source_text(p.stream.source.normalized)?, tokens: p.stream.tokens.clone() }
+    let retry = Parser { stream: move stream, cursor: p.cursor, scanner: Scanner { layout: new_layout() },
+        arena: coral.ast.new_arena() }
+    let result = try eval_expression(mut retry, 0)
+    if result is .Err(.Unsupported) && retry.failure is .MissingElse { body, condition } {
+        let d = expression_span(retry, body, condition, file, mode, "expected 'else' after 'if' expression")?
+        return adjacency_line(retry.stream, retry.cursor, move d)?
+    }
+    if soft && result is .Ok(_) && retry.at("RSQB") {
+        let d = syntax_token(p, p.stream.source, file, "invalid syntax", mode)?
+        return adjacency_line(retry.stream, retry.cursor, move d)?
+    }
+    .None
+}
+
+// An eval-root comma is not inside named_expression.
+fn inside_sequence(p: Parser, first: u64) -> bool {
+    let i = first
+    let level: u64 = 0
+    while i > 0 {
+        i -= 1
+        match p.stream.tokens[i].exact {
+            "RPAR" | "RSQB" | "RBRACE" => level += 1,
+            "LPAR" | "LSQB" | "LBRACE" => {
+                if level == 0 { return true }
+                level -= 1
+            }
+            "NEWLINE" => return false,
+            _ => {}
+        }
+    }
+    false
 }

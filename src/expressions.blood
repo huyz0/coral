@@ -150,6 +150,11 @@ fn sequence_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
         if parens && elts.is_empty() && !p.at("COMMA") {
             if star {
                 if p.at("RPAR") { p.failure = .StarredGroup { item } }
+                if p.at_word("or") || p.at_word("and") {
+                    // invalid_group retries starred_expression with a
+                    // full operand, unlike a legal display's bitwise_or.
+                    p.failure = .GroupOperand { at: start.offset }
+                }
                 fail .Unsupported
             }
             p.expect(close)?

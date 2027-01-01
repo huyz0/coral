@@ -84,8 +84,8 @@ fn sequence_comp(mut p: Parser, depth: u64, start: Mark, elt: coral.ast.ExprId, 
     }
     // Only a call can continue to the dedicated trailing-generator
     // diagnostic. A filter here is a disjunction, not a conditional.
-    if !p.in_replacement && !generators.is_empty() && !generators[generators.len()-1].ifs.is_empty() &&
-        (p.at("COMMA") || p.at("EQUAL") || p.at("COLONEQUAL") || p.at("SEMI")) {
+    if !p.in_replacement && !generators.is_empty() && (p.at("COMMA") ||
+        (!generators[generators.len()-1].ifs.is_empty() && (p.at("EQUAL") || p.at("COLONEQUAL") || p.at("SEMI")))) {
         p.failure = .GuardToken
     }
     p.expect(if parens { "RPAR" } else { "RSQB" })?
