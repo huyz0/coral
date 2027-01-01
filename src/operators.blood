@@ -25,7 +25,9 @@ fn eval_expression(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalEr
     p.advance()?
     let condition = boolean_chain(mut p, depth, .Or)?
     if !p.at_word("else") {
-        if p.at("EQUAL") { p.failure = .MissingElse { body, condition } }
+        // invalid_expression excludes a colon, which may instead
+        // terminate a header. The two disjunctions are complete here.
+        if !p.at("COLON") { p.failure = .MissingElse { body, condition } }
         fail .Unsupported
     }
     p.advance()?
