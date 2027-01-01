@@ -82,7 +82,10 @@ def main():
             tests.append(nul.file_test([(raw, compare(stage, raw))], len(tests)))
         require(len(tests) == 94, "VM coverage drift")
         print("clipped", 20, "VM", len(tests), flush=True)
-        engine.run_vm(stage, "namespace coral\n" + "\n".join(tests), len(tests))
+    for start in (0, 47):
+        batch = tests[start:start+47]
+        with tempfile.TemporaryDirectory(dir=ROOT/"build") as folder:
+            engine.run_vm(Path(folder), "namespace coral\n" + "\n".join(batch), len(batch))
 
 
 if __name__ == "__main__":
