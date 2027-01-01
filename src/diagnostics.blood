@@ -230,7 +230,7 @@ fn Diagnostic.diagnostic_json(d: Diagnostic) -> str {
     out.push(std.json.encode(d.category))
     out.push(",\"msg\":")
     out.push(std.json.encode(d.msg))
-    if d.category == "RecursionError" {
+    if d.category == "RecursionError" || d.category == "ValueError" {
         out.push(",\"status\":\"rejected\",\"args\":[")
         out.push(std.json.encode(d.msg))
         out.push("]}")

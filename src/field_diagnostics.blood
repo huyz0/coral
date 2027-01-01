@@ -1,7 +1,7 @@
 namespace coral
 
 @derive(Copy)
-enum FieldError { Lambda, Missing, Delimiter, Operator { index: u64 }, Debug, Conversion, Format }
+enum FieldError { Lambda, Missing, Delimiter, Operator { index: u64 }, Debug, MissingDebugText, Conversion, Format }
 
 fn field_operand(mut p: Parser, first: u64) {
     if p.cursor.index == first {
@@ -35,6 +35,10 @@ fn field_diagnostic(mut p: Parser, source: Source, reason: FieldError, file: str
             "f-string: expecting '=', or '!', or ':', or '}'"
         }
         .Delimiter => "f-string: expecting '=', or '!', or ':', or '}'",
+        .MissingDebugText => return .Some(Diagnostic {
+            stage: "parse", category: "ValueError", msg: "field 'value' is required for Constant",
+            filename: "", lineno: 0, offset: 0
+        }),
         .Debug => "f-string: expecting '!', or ':', or '}'",
         .Conversion => "f-string: expecting ':' or '}'",
         .Format => "f-string: expecting '}', or format specs",

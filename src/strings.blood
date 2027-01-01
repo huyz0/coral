@@ -200,8 +200,7 @@ fn replacement(mut p: Parser, mut parts: StringParts, mut capture: DebugCapture,
     if level == 0 || (level == 1 && (capture.spec || capture.debug)) {
         if !p.at("COLON") || capture.limit == 0 { capture.limit = end.offset }
     }
-    if debug {
-        if level >= 2 { p.failure = .Deferred; fail .Unsupported }
+    if debug && level < 2 {
         parts.debug_text(p.stream.source.normalized, start, end, capture)
     }
     let conversion: i64 = -1
@@ -255,6 +254,10 @@ fn replacement(mut p: Parser, mut parts: StringParts, mut capture: DebugCapture,
         }
         fail .Unsupported
     }
+    // At two nested format specs the tokenizer has no debug spelling.
+    // CPython rejects the missing Constant value only after the field
+    // closes, so invalid conversions and spec errors still win.
+    if debug && level >= 2 { p.failure = .Field(.MissingDebugText); fail .Unsupported }
     p.advance()?
     let span = p.location(start)
     parts.flush(mut p)
