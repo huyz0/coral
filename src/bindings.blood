@@ -29,37 +29,65 @@ fn parameter_end(mut p: Parser, mut arg: coral.ast.Arg, kind: SignatureKind) -> 
     more
 }
 
+// A starred annotation uses param_no_default_star_annotation, not the
+// param_no_default admitted by the slash and repeated-star retries.
+fn starred_annotation(p: Parser, arg: coral.ast.Arg) -> bool {
+    arg.annotation is .Some(id) && p.arena.expression(id) is .Some(item) &&
+        item.node is .Starred { .. }
+}
+
 fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.ArgumentsId fails { EvalError } {
     let end = if kind == .Lambda { "COLON" } else { "RPAR" }
     let signature = coral.ast.Arguments {}
     let keyword_only = false
     let bare_star = false
     let star: u64 = 0
+    let slash_defaults: u64 = 0
     while !p.at(end) {
         if p.at("SLASH") {
-            if p.minor < 8 || keyword_only || signature.args.is_empty() || !signature.posonlyargs.is_empty() {
+            if p.minor < 8 { fail .Unsupported }
+            if keyword_only {
+                if signature.vararg is .Some(arg) && starred_annotation(p, arg) { fail .Unsupported }
+                p.failure = .BadSignature { kind, reason: .LateSlash }
                 fail .Unsupported
             }
+            if !signature.posonlyargs.is_empty() {
+                p.failure = .BadSignature { kind, reason: .RepeatedSlash }
+                fail .Unsupported
+            }
+            if signature.args.is_empty() {
+                p.failure = .BadSignature { kind, reason: .FirstSlash }
+                fail .Unsupported
+            }
+            slash_defaults = signature.defaults.len()
             signature.posonlyargs = std.mem.replace(mut signature.args, [])
             p.advance()?
+            if p.at("STAR") {
+                p.failure = .BadSignature { kind, reason: .SlashComma }
+                fail .Unsupported
+            }
         } else if p.at("DOUBLESTAR") {
+            if bare_star && signature.kwonlyargs.is_empty() {
+                p.failure = .Bare { at: star, end: star+1 }
+                fail .Unsupported
+            }
             p.advance()?
             let arg = parameter(mut p, depth, kind, false)?
-            let _ = parameter_end(mut p, mut arg, kind)?
+            if p.at("EQUAL") {
+                p.failure = .BadSignature { kind, reason: .KeywordDefault }
+                fail .Unsupported
+            }
+            let more = parameter_end(mut p, mut arg, kind)?
+            if more && !p.at(end) {
+                p.failure = .BadSignature { kind, reason: .AfterKeywords }
+                fail .Unsupported
+            }
             signature.kwarg = .Some(move arg)
             break
         } else if p.at("STAR") {
             if keyword_only {
-                // invalid_star_etc accepts param_no_default or a bare
-                // comma before the keyword-only run. A leading star in
-                // the annotation selects a different production.
-                if kind == .Function {
-                    if signature.vararg is .Some(arg) && arg.annotation is .Some(id) &&
-                        p.arena.expression(id) is .Some(item) && item.node is .Starred { .. } {
-                        fail .Unsupported
-                    }
-                    p.failure = .SecondStar
-                }
+                if signature.vararg is .Some(arg) && starred_annotation(p, arg) { fail .Unsupported }
+                p.failure = .BadSignature { kind, reason: .SecondStar }
                 fail .Unsupported
             }
             keyword_only = true
@@ -80,18 +108,31 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
             bare_star = p.at("COMMA")
             if !bare_star {
                 let arg = parameter(mut p, depth, kind, true)?
+                if p.at("EQUAL") && !starred_annotation(p, arg) {
+                    p.failure = .BadSignature { kind, reason: .VariadicDefault }
+                    fail .Unsupported
+                }
                 let more = parameter_end(mut p, mut arg, kind)?
                 signature.vararg = .Some(move arg)
                 if !more { break }
                 continue
             }
         } else {
+            if p.at("LPAR") && !keyword_only && signature.posonlyargs.is_empty() &&
+                signature.defaults.is_empty() {
+                p.failure = .BadSignature { kind, reason: .Grouped }
+                fail .Unsupported
+            }
             let at = p.stream.tokens[p.cursor.index].start
             let arg = parameter(mut p, depth, kind, false)?
             let stop = p.end
             let default_value: Option<coral.ast.ExprId> = .None
             if p.at("EQUAL") {
                 p.advance()?
+                if p.at("RPAR") || p.at("COMMA") {
+                    p.failure = .BadSignature { kind, reason: .MissingDefault }
+                    fail .Unsupported
+                }
                 let first = p.stream.tokens[p.cursor.index].start
                 let value = eval_expression(mut p, depth) catch { error => {
                     // A multiplication missing its operand can end at the
@@ -104,24 +145,29 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
                 } }
                 default_value = .Some(value)
             }
+            // invalid_parameters_helper consumes either slash_with_default
+            // or a run of defaults. It cannot cover defaults on both sides
+            // of a slash. In that case keep the failing delimiter instead.
+            if !keyword_only && default_value.is_none() && !signature.defaults.is_empty() {
+                let both = slash_defaults > 0 && signature.defaults.len() > slash_defaults
+                if both {
+                    at = p.stream.tokens[p.cursor.index].start
+                    stop = p.stream.tokens[p.cursor.index].end
+                }
+                let more = parameter_end(mut p, mut arg, kind)?
+                if more || p.at(end) {
+                    let repeat = more && !signature.posonlyargs.is_empty()
+                    p.failure = .RequiredParameter { at, end: stop, kind, repeat, both }
+                }
+                fail .Unsupported
+            }
             let more = parameter_end(mut p, mut arg, kind)?
             if keyword_only {
                 signature.kwonlyargs.push(move arg)
                 signature.kw_defaults.push(default_value)
             } else {
                 signature.args.push(move arg)
-                if default_value is .Some(value) {
-                    signature.defaults.push(value)
-                } else if !signature.defaults.is_empty() {
-                    // Only a comma or the closing delimiter completes
-                    // param_no_default. Do not consume an invalid suffix.
-                    // A repeated positional-only separator has priority.
-                    let repeated = !signature.posonlyargs.is_empty() && p.at("SLASH")
-                    if kind == .Function && !repeated && (more || p.at(end)) {
-                        p.failure = .RequiredParameter { at, end: stop }
-                    }
-                    fail .Unsupported
-                }
+                if default_value is .Some(value) { signature.defaults.push(value) }
             }
             if !more { break }
             continue
