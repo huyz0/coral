@@ -236,6 +236,7 @@ def cli_check(stage):
             expected = FAILURE
             if suffix in ("def f(x=1,y): pass", "import a,", "a =", "if x:\n pass\nelse:", "return 1", "def g(x,x): pass",
                           "try: pass\nexcept: pass\nexcept E: pass", "match s:\n case [x,x]: pass",
+                          "match s:\n case A(x=1,y): pass",
                           "from __future__ import annotations", "from __future__ import barry_as_FLUFL; a<>b"):
                 expected = run(sys.executable, "-I", *args)
                 if expected[:2] != (1, b"") or expected == FAILURE:
