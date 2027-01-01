@@ -334,7 +334,8 @@ fn header_colon(source: Source, move tokens: Vec<Token>, file: str, mode: InputM
     .None
 }
 
-// If the parser already failed on NAME STRING, it never consumed
+// If the parser already failed on NAME STRING or a misplaced
+// except after a completed assignment value, it never consumed
 // the unexpected indent. Its tokenizer retry can reach an unmatched
 // closer. Prove the failure on the original prefix before dropping
 // the indentation diagnosis. A valid line such as return "x" must
@@ -355,8 +356,10 @@ fn failed_before_indent(source: Source, move tokens: Vec<Token>, mode: InputMode
     let p = Parser { stream: move stream, cursor, scanner: Scanner { layout: new_layout() },
         arena: coral.ast.new_arena() }
     let parsed = try grammar_root(mut p, mode, [])
-    if !(parsed is .Err(.Unsupported)) || !(p.failure is .Other) || !p.at("STRING") { return false }
+    if !(parsed is .Err(.Unsupported)) || !(p.failure is .Other) { return false }
     let .Some(left) = p.disjunction else { return false }
+    if !p.at("STRING") && !(p.at_word("except") && left.first > 0 &&
+        p.stream.tokens[left.first-1].exact == "EQUAL") { return false }
     let word = p.stream.tokens[left.first]
     let .Some(node) = p.arena.expression(left.id) else { return false }
     word.kind == "NAME" && word.end == left.end && left.end == p.end && node.node is .Name { .. }
@@ -427,7 +430,7 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
     let prior = prefix_issue(source, tokens, file, retry) ?? .None
     if !streaming && source.repairs.is_empty() && field.is_none() {
         if prior is .Some(d) && d.msg == "unexpected indent" && issue is .Some(close) &&
-            close.msg.starts_with("unmatched '") && close.lineno == d.lineno &&
+            close.msg.starts_with("unmatched '") && close.lineno >= d.lineno &&
             (failed_before_indent(source, tokens.clone(), mode, d.lineno) ?? false) {
             prior = .None
         }
@@ -462,6 +465,16 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
     }
     if result is .Ok(_) && field.is_none() {
         return parse_issue(source, move tokens, file, mode, move prior, walk, !streaming, false) ?? .None
+    }
+    if !streaming && prior.is_none() && source.repairs.is_empty() {
+        if field.is_none() && issue is .Some(open) && open.msg.ends_with("was never closed") {
+            let earlier = open_prefix(source, tokens.clone(), file, mode, false) ?? .None
+            if earlier is .Some(d) && d.lineno <= open.lineno { return earlier }
+        } else if (field.is_some() && retry) ||
+            (result is .Err(.Literal) && scanner.modes.lone_close.is_none()) {
+            let earlier = open_prefix(source, tokens.clone(), file, mode, true) ?? .None
+            if earlier.is_some() { return earlier }
+        }
     }
     if !streaming && (mode == .Exec || mode == .Single) && prior.is_none() &&
         field.is_none() && issue is .Some(d) && d.msg == "'(' was never closed" {
