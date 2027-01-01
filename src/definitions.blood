@@ -21,7 +21,11 @@ fn type_parameters(mut p: Parser, owner: ParameterOwner) -> Vec<coral.ast.Locate
         if spec { subscription = false; retry = false }
         let name = p.identifier()?
         let bound: Option<coral.ast.ExprId> = .None
-        if !pack && !spec && p.at("COLON") {
+        if p.at("COLON") {
+            if pack || spec {
+                p.failure = .PackedBound { spec }
+                fail .Unsupported
+            }
             p.advance()?
             // A bound starting with NAME and a bracket can itself
             // begin a display retry in a class or alias. A later

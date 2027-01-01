@@ -41,10 +41,10 @@ def inventory():
     return table, reserved, prior, seen
 
 
-def check(stage, exe):
+def check(stage, exe, generate=cases):
     path = stage/"input.py"
     checks, trees, records = [], [], []
-    for key, _, bad, message, good, root in cases():
+    for key, _, bad, message, good, root in generate():
         for valid, text in ((False, bad), (True, good)):
             raw = text.encode()
             row, requests, wires = observe(exe, path, "boundary", key, "exec", raw)
@@ -62,8 +62,9 @@ def check(stage, exe):
                 indent = message.startswith("expected an indented block")
                 category = "IndentationError" if indent else "SyntaxError"
                 require(error["msg"] == message and error["category"] == category, (key, error))
+                wrong = "invalid syntax" if message != "invalid syntax" else "expected value"
                 for wire in wires:
-                    for change in ({"msg": "invalid syntax"}, {"offset": error["offset"] + 1}):
+                    for change in ({"msg": wrong}, {"offset": error["offset"] + 1}):
                         require(compare_issue(error | change, "ok", json.loads(wire)) != "match", key)
                 engine.cli(row, stage, raw)
                 require(row["file"] == row["command"] == "match", row)
