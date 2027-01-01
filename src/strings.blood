@@ -178,8 +178,17 @@ fn replacement(mut p: Parser, mut parts: StringParts, mut capture: DebugCapture,
     if depth > 128 { fail .Limit }
     let start = p.start()
     p.advance()?
-    if p.at_word("lambda") { fail .Unsupported }
-    let value = if p.at_word("yield") { yield_expression(mut p, depth)? } else { star_expressions(mut p, depth)? }
+    if p.at_word("lambda") { p.failure = .Field(.Lambda); fail .Unsupported }
+    let first = p.cursor.index
+    let value = if p.at_word("yield") { yield_expression(mut p, depth)? } else {
+        star_expressions(mut p, depth) catch {
+            EvalError.Unsupported => {
+                if p.failure is .Other { field_operand(mut p, first) }
+                fail .Unsupported
+            }
+            _ => ?
+        }
+    }
     let debug = p.at("EQUAL")
     if debug {
         capture.debug = true
@@ -196,7 +205,8 @@ fn replacement(mut p: Parser, mut parts: StringParts, mut capture: DebugCapture,
         parts.debug_text(p.stream.source.normalized, start, end, capture)
     }
     let conversion: i64 = -1
-    if p.at("EXCLAMATION") {
+    let explicit = p.at("EXCLAMATION")
+    if explicit {
         p.advance()?
         conversion = conversion_code(p.word())
         if conversion < 0 { fail .Unsupported }
@@ -234,7 +244,18 @@ fn replacement(mut p: Parser, mut parts: StringParts, mut capture: DebugCapture,
     if level == 1 && (capture.spec || capture.debug) { capture.limit = p.start().offset }
     capture.spec = false
     capture.debug = false
-    p.expect("RBRACE")?
+    if !p.at("RBRACE") {
+        // An adjacent expression can trigger a more specific missing-
+        // comma hint before the enclosing field retry is reached.
+        if format_spec.is_some() { p.failure = .Field(.Format) }
+        else if explicit { p.failure = .Field(.Conversion) }
+        else if debug { p.failure = .Field(.Debug) }
+        else if !p.at("NAME") && !p.at("NUMBER") && !p.at("STRING") && !p.at("ELLIPSIS") {
+            p.failure = .Field(.Delimiter)
+        }
+        fail .Unsupported
+    }
+    p.advance()?
     let span = p.location(start)
     parts.flush(mut p)
     parts.values.push(p.arena.expr(.FormattedValue { value, conversion, format_spec }, span))

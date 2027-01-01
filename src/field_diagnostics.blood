@@ -1,0 +1,43 @@
+namespace coral
+
+@derive(Copy)
+enum FieldError { Lambda, Missing, Delimiter, Operator { index: u64 }, Debug, Conversion, Format }
+
+fn field_operand(mut p: Parser, first: u64) {
+    if p.cursor.index == first {
+        p.failure = .Field(.Missing)
+        return
+    }
+    // A dangling binary operator is not part of the shorter successful
+    // star_expressions prefix. Limit this fallback to one complete atom
+    // followed by one infix token at the outer closing brace.
+    if !p.at("RBRACE") || p.cursor.index != first+2 { return }
+    let token = p.stream.tokens[first]
+    if token.kind != "NAME" && token.kind != "NUMBER" && token.kind != "STRING" { return }
+    if infix(p.stream.tokens[first+1].exact).is_some() { p.failure = .Field(.Operator(first+1)) }
+}
+
+fn field_diagnostic(mut p: Parser, source: Source, reason: FieldError, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    let msg = match reason {
+        .Lambda => {
+            // The lookahead is FSTRING_MIDDLE, not an arbitrary colon.
+            let start = p.start()
+            p.advance() ?? return .None
+            let _ = parameters(mut p, 0, .Lambda) ?? return .None
+            if !p.at("FSTRING_MIDDLE") { return .None }
+            return .Some(syntax_span(source, file, start.offset, p.end,
+                "f-string: lambda expressions are not allowed without parentheses", mode)?)
+        }
+        .Missing => "f-string: expecting a valid expression after '{'",
+        .Operator(index) => {
+            p.cursor.index = index
+            "f-string: expecting '=', or '!', or ':', or '}'"
+        }
+        .Delimiter => "f-string: expecting '=', or '!', or ':', or '}'",
+        .Debug => "f-string: expecting '!', or ':', or '}'",
+        .Conversion => "f-string: expecting ':' or '}'",
+        .Format => "f-string: expecting '}', or format specs",
+    }
+    syntax_token(p, source, file, msg, mode)?
+}
