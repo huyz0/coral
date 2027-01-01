@@ -174,9 +174,13 @@ fn sequence_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
 // Invalid named expressions in a display use the same bitwise-or
 // lookahead as conditions, but constants fail at the equal sign.
 fn display_equal(mut p: Parser, first: u64, item: coral.ast.ExprId) fails { EvalError } {
-    p.failure = .Display(.InvalidOperand)
-    if p.arena.expression(item) is .Some(node) && node.node is .Name { .. } {
-        p.failure = .Condition { first, value: item }
+    if p.arena.expression(item) is .Some(node) {
+        if node.node is .Name { .. } { p.failure = .Condition { first, value: item } }
+        else if node.node is .Constant { .. } || node.node is .Starred { .. } {
+            p.failure = .Display(.InvalidOperand)
+        }
+        // Keep other completed expressions available to the scanner
+        // cutoff retry, in particular a comparison before an open group.
     }
     fail .Unsupported
 }

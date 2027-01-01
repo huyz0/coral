@@ -445,13 +445,6 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
         // physical EOF can prevent it from seeing the next token.
         if open && field is .Some(f) && f.issue.msg.starts_with("f-string: invalid conversion character") &&
             issue is .Some(d) && d.msg == "'{' was never closed" { field = .None }
-        if literal && !scanner.modes.frames.is_empty() {
-            if field is .Some(f) && f.issue.msg.starts_with("f-string: valid expression required") {
-                return .Some(f.issue.clone())
-            }
-            let cutoff = field_cutoff(source, tokens, scanner, file, mode) ?? .None
-            if cutoff.is_some() { issue = cutoff }
-        }
     }
     let prior = prefix_issue(source, tokens, file, retry) ?? .None
     if !streaming && source.repairs.is_empty() && field.is_none() {
@@ -500,6 +493,15 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
             (result is .Err(.Literal) && scanner.modes.lone_close.is_none()) {
             let earlier = open_prefix(source, tokens.clone(), file, mode, true) ?? .None
             if earlier.is_some() { return earlier }
+            // Only diagnose the unfinished field after ruling out a
+            // completed reference immediately preceding the f-string.
+            if result is .Err(.Literal) && !scanner.modes.frames.is_empty() &&
+                scanner.modes.lone_close.is_none() {
+                if field is .Some(f) && f.issue.msg.starts_with("f-string: valid expression required") {
+                    return .Some(f.issue.clone())
+                }
+                if issue.is_none() { issue = field_cutoff(source, tokens, scanner, file, mode) ?? .None }
+            }
         }
     }
     if !streaming && (mode == .Exec || mode == .Single) && prior.is_none() &&
