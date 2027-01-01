@@ -81,7 +81,7 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
             return target_issue(mut p, item, false, file, mode)?
         }
     }
-    if p.failure is .DictKey { item } && (p.at("NAME") || p.at("STRING") || p.at("EQUAL") || p.at("FSTRING_START")) {
+    if p.failure is .DictKey { item } && ((p.at("COMMA") && i > 0 && p.stream.tokens[i-1].kind == "FSTRING_END") || p.at("NAME") || p.at("STRING") || p.at("EQUAL") || p.at("FSTRING_START")) {
         return key_issue(p, item, file, mode)?
     }
     if p.failure is .CallOrder { mapping, depth } {

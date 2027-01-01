@@ -150,7 +150,11 @@ fn field_issue(s: Source, file: str, scanner: Scanner, mode: InputMode) -> Optio
     }
     if c != 33 || !frame.seen || at+1 >= text.len() { return .None }
     let start = at+1
-    while start < text.len() && horizontal(text.byte(start)) { start += 1 }
+    while start < text.len() {
+        if horizontal(text.byte(start)) || text.byte(start) == 10 { start += 1; continue }
+        if text.byte(start) != 35 { break }
+        while start < text.len() && text.byte(start) != 10 { start += 1 }
+    }
     let end = start
     while end < text.len() {
         let width = name_width(text, end, end == start)
@@ -158,13 +162,24 @@ fn field_issue(s: Source, file: str, scanner: Scanner, mode: InputMode) -> Optio
         end += width
     }
     if end == start {
-        if start >= text.len() || text.byte(start) >= 128 { return .None }
+        if start == text.len() {
+            return .Some(syntax_span(s, file, at, at+1, "f-string: invalid conversion character", mode)?)
+        }
+        if text.byte(start) >= 128 { return .None }
         let msg = if text.byte(start) == 125 || text.byte(start) == 58 {
             "f-string: missing conversion character"
         } else { "f-string: invalid conversion character" }
         let lit = literal_extent(text, start)
-        let stop = if lit.kind == "NUMBER" || lit.kind == "STRING" { lit.end } else { start+1 }
+        let stop = start+1
+        if lit.kind == "NUMBER" || lit.kind == "STRING" { stop = lit.end }
+        else {
+            while stop < text.len() && stop-start < 3 && text.byte(stop) < 128 { stop += 1 }
+            while stop > start+1 && operator_kind(text[start..stop]) == "" { stop -= 1 }
+        }
         return .Some(syntax_span(s, file, start, stop, msg, mode)?)
+    }
+    if hard_keyword(text[start..end]) {
+        return .Some(syntax_span(s, file, start, end, "f-string: invalid conversion character", mode)?)
     }
     if start != at+1 {
         let msg = "f-string: conversion type must come right after the exclamanation mark"
@@ -1069,7 +1084,7 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
             let line = p.line
             let start = p.line_start
             let parsed_right = try eval_expression(mut p, 0)
-            if parsed_right is .Ok(_) && p.line_end() {
+            if (parsed_right is .Ok(_) && p.line_end()) || p.failure is .Field(.Operator { .. }) {
                 return adjacency_line(p.stream, p.cursor, move issue)?
             }
             p.cursor = first
@@ -1087,7 +1102,7 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     if complete && (current.exact == "ELLIPSIS" || p.at("FSTRING_START")) && !generic {
         let fallback = syntax_token(p, source, file, "invalid syntax", mode)?
         let d = adjacent_issue(mut p, file, mode)?
-        if d.is_none() && p.stream.tokens[i].kind == "FSTRING_START" && before == "NAME" { return fallback }
+        if d.is_none() && p.stream.tokens[i].kind == "FSTRING_START" && (before == "NAME" || before == "NUMBER") { return fallback }
         return d
     }
     if !generic && complete && p.failure is .Other && missing_item(mut p, i) {

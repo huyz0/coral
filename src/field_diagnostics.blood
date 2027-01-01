@@ -1,17 +1,26 @@
 namespace coral
 
 @derive(Copy)
-enum FieldError { Lambda, Missing, Delimiter, Operator { index: u64 }, Debug, MissingDebugText, Conversion, Format }
+enum FieldError { Lambda, Missing, Delimiter, Operand { index: u64 }, Operator { index: u64 }, Debug, MissingDebugText, Conversion, Format }
 
 fn field_operand(mut p: Parser, first: u64) {
     if p.cursor.index == first {
         p.failure = .Field(.Missing)
         return
     }
+    let last = p.cursor.index
+    while last > first && (p.stream.tokens[last-1].kind == "COMMENT" || p.stream.tokens[last-1].kind == "NL") { last -= 1 }
+    if last == first+1 && p.at("RBRACE") {
+        let op = p.stream.tokens[first].exact
+        if op == "PLUS" || op == "MINUS" || op == "TILDE" {
+            p.failure = .Field(.Operand(first))
+            return
+        }
+    }
     // The operator was consumed after a primary, but the following
     // close or debug marker cannot start its right operand.
-    if !(p.at("RBRACE") || p.at("EQUAL")) || p.cursor.index < first+2 { return }
-    let index = p.cursor.index-1
+    if !(p.at("RBRACE") || p.at("EQUAL")) || last < first+2 { return }
+    let index = last-1
     let token = p.stream.tokens[index-1]
     if token.kind != "NAME" && token.kind != "NUMBER" && token.kind != "STRING" &&
         token.exact != "RPAR" && token.exact != "RSQB" { return }
@@ -35,9 +44,17 @@ fn field_diagnostic(mut p: Parser, source: Source, reason: FieldError, file: str
                 "f-string: lambda expressions are not allowed without parentheses", mode)?)
         }
         .Missing => "f-string: expecting a valid expression after '{'",
-        .Operator(index) => {
+        .Operand(index) => {
+            let cursor = p.cursor
             p.cursor.index = index
-            "f-string: expecting '=', or '!', or ':', or '}'"
+            let d = syntax_token(p, source, file, "f-string: expecting a valid expression after '{'", mode)?
+            return adjacency_line(p.stream, cursor, move d)?
+        }
+        .Operator(index) => {
+            let cursor = p.cursor
+            p.cursor.index = index
+            let d = syntax_token(p, source, file, "f-string: expecting '=', or '!', or ':', or '}'", mode)?
+            return adjacency_line(p.stream, cursor, move d)?
         }
         .Delimiter => "f-string: expecting '=', or '!', or ':', or '}'",
         .MissingDebugText => return .Some(Diagnostic {
