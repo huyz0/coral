@@ -154,6 +154,9 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         }
         return .None
     }
+    if p.failure is .Display(.NoArgument { at }) && p.at("COMMA") {
+        return display_issue(mut p, .NoArgument { at }, file, mode)?
+    }
     if p.failure is .Display(.InvalidOperand) && p.at("STAR") {
         return syntax_token(p, source, file, "invalid syntax", mode)?
     }
@@ -174,7 +177,7 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         return .None
     }
     if !(p.failure is .Other) { return .None }
-    if rejected_element_tail(p) { return syntax_token(p, source, file, "invalid syntax", mode)? }
+    if rejected_raise(p) || rejected_element_tail(p) { return syntax_token(p, source, file, "invalid syntax", mode)? }
     if p.delete_item is .Some(first) && p.at("COMMA") { return deletion_issue(p, first, file, mode)? }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
     if p.failed_key is .Some(first) {
@@ -195,7 +198,7 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     if (p.at("COLON") && (before == "LPAR" || before == "LSQB" || (before == "COMMA" && p.failed_key.is_some()))) ||
         (p.at("LESS") && (before == "NEWLINE" || before == "" || before == "COLON" ||
             before == "EQUAL" || (before == "COMMA" && p.failed_key.is_some()))) ||
-        (p.at("COMMA") && infix(before).is_some() && missing_item(mut p, i)) ||
+        ((p.at("COMMA") || p.at("RBRACE") || p.at("RSQB")) && infix(before).is_some() && missing_item(mut p, i)) ||
         (p.at("FSTRING_START") && before == "NAME" && i > 1 && p.stream.tokens[i-2].kind == "NAME" &&
             source.normalized[p.stream.tokens[i-2].start..p.stream.tokens[i-2].end] != "return") ||
         (p.at("STRING") && before == "COMMA" && p.disjunction.is_none()) {
@@ -380,10 +383,10 @@ fn after_conditional(p: Parser) -> bool {
 }
 
 // With an open delimiter the next physical line can supply a second
-// operand. A lone name there does not establish a complete expression.
+// operand. Do not commit before the scanner reaches that line.
 fn continued_condition(p: Parser) -> bool {
     let i = p.cursor.index
-    p.at("NAME") && i > 0 && p.stream.tokens[i-1].kind == "NL"
+    i > 0 && p.stream.tokens[i-1].kind == "NL"
 }
 
 // A second display item can rule out a comprehension or a key-value
@@ -404,4 +407,13 @@ fn rejected_element_tail(p: Parser) -> bool {
     let .Some(left) = p.disjunction else { return false }
     left.end == p.end && left.first > 0 && tokens[left.first-1].exact == "COMMA" &&
         inside_sequence(p, left.first)
+}
+
+// An assignment cannot extend a completed raise operand.
+fn rejected_raise(p: Parser) -> bool {
+    if !p.at("EQUAL") { return false }
+    let .Some(left) = p.disjunction else { return false }
+    if left.end != p.end || left.first == 0 { return false }
+    let t = p.stream.tokens[left.first-1]
+    t.kind == "NAME" && p.stream.source.normalized[t.start..t.end] == "raise"
 }

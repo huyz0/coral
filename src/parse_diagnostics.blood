@@ -85,10 +85,10 @@ fn missing_item(mut p: Parser, at: u64) -> bool {
             }
             break
         }
-        // A closing brace can follow a dangling binary operator in a
-        // dictionary value. Require the same left operand proof as for
+        // Closing brackets and braces can follow a dangling infix in a
+        // display. Require the same left operand proof as for
         // commas, keeping starred displays and field retries separate.
-        if !p.at("RBRACE") { return false }
+        if !p.at("RBRACE") && !p.at("RSQB") { return false }
     } else if !(p.at("LPAR") || p.at("COMMA")) { return false }
     // A replacement field can require a dedicated f-string diagnostic.
     let fields: u64 = 0
@@ -766,7 +766,7 @@ fn call_order_issue(mut p: Parser, mapping: bool, depth: u64, file: str, mode: I
             if p.at_word("lambda") && first == p.cursor.index { return syntax_token(p, source, file, msg, mode)? }
             return condition_prefix(p, body, first, file, mode)?
         }
-        if p.at("EXCLAMATION") && !p.in_replacement {
+        if (p.at("EXCLAMATION") || p.at("SEMI") || p.at_word("else")) && !p.in_replacement {
             if saved.index+1 < p.cursor.index && p.stream.tokens[saved.index+1].exact == "COLONEQUAL" {
                 p.cursor.index = saved.index+1
                 return syntax_token(p, source, file, "invalid syntax", mode)?
@@ -1061,7 +1061,8 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
     if complete && p.failure is .Other {
-        if p.at("EXCLAMATION") && !p.in_replacement && i > 0 {
+        if rejected_raise(p) { return syntax_token(p, source, file, "invalid syntax", mode)? }
+        if (p.at("EXCLAMATION") || p.at("SEMI")) && !p.in_replacement && i > 0 {
             let t = p.stream.tokens[i-1]
             if infix(t.exact).is_some() || (t.kind == "NAME" && source.normalized[t.start..t.end] == "else") {
                 return syntax_token(p, source, file, "invalid syntax", mode)?
