@@ -559,7 +559,7 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
             (field is .Some(f) && f.issue.msg.starts_with("f-string: valid expression required") &&
                 !scanner.modes.frames.is_empty() && issue is .Some(d) && d.msg.starts_with("closing parenthesis")) ||
             (result is .Err(.Literal) && scanner.modes.lone_close.is_none() &&
-                (issue.is_none() || (issue is .Some(d) && d.msg.starts_with("unterminated f-string"))))) {
+                (field.is_some() || issue.is_none() || (issue is .Some(d) && d.msg.starts_with("unterminated f-string"))))) {
             if field.is_none() && !scanner.modes.frames.is_empty() {
                 let handler = handler_lookahead(source, tokens, file, mode) ?? .None
                 if handler.is_some() { return handler }
