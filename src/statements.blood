@@ -13,12 +13,16 @@ fn parse_configured(move source: Source, mode: InputMode, flags: FutureFlags) ->
     parse_options(move source, mode, ParseOptions { flags })?
 }
 
-fn parse_options(move source: Source, mode: InputMode, options: ParseOptions) -> ParsedModule fails { EvalError } {
+fn input_parser(move source: Source, options: ParseOptions) -> Parser fails { EvalError } {
     let flags = options.flags
     let stream = start_stream(move source) catch { _ => fail .Unsupported }
-    let p = Parser { flags, minor: options.minor, explicit_dedent: options.explicit_dedent,
+    Parser { flags, minor: options.minor, explicit_dedent: options.explicit_dedent,
         barry: flags.barry, stream: move stream, cursor: TokenCursor { index: 0 },
         scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
+}
+
+fn parse_options(move source: Source, mode: InputMode, options: ParseOptions) -> ParsedModule fails { EvalError } {
+    let p = input_parser(move source, options)?
     let ignores: Vec<coral.ast.TypeIgnore> = []
     if options.comments {
         p.scanner.fill(p.stream.source.normalized, mut p.stream.tokens, std.u64.MAX) catch { _ => fail .Unsupported }
