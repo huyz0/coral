@@ -30,10 +30,16 @@ def cases():
             ("exec", "q = ", "-", "x", 5968), ("exec", "run(", "+", "42)", 5964)):
         for n in (first-1, first):
             yield mode, head+op*n+tail, n == first
+    for mode, depth, first in (("eval", 1, 5947), ("eval", 2, 5919), ("exec", 1, 5960),
+                               ("exec", 2, 5959), ("single", 3, 5933)):
+        for n in (first-1, first):
+            yield mode, "("*depth + "-"*n + "1" + ")"*depth, n == first
     for n in (64, 257, 2048, 10000):
         yield "exec", "+-~"*(n//3)+"-"*(n%3)+"k", n == 10000
     for op in ("+", "-", "~", "not "):
         yield "exec", op*10000+"x", True
+        yield "eval", "(" + op*6000 + "1)", True
+        yield "exec", "value = (" + op*6000 + "1)", True
 
 
 def wire(command, stack):
@@ -69,7 +75,7 @@ def check(exe, path, stack):
             require(expected[:2] == (1, b"") and expected[2].startswith(b"MemoryError:"), expected)
             require(run([ROOT/"build/coral", *args], stack) == expected, stack)
             counts["cli"] += 1
-    require(counts == dict(memory=29, accepted=25, cli=4), counts)
+    require(counts == dict(memory=55, accepted=35, cli=4), counts)
     return counts
 
 

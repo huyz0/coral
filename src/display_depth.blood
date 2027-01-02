@@ -1,0 +1,41 @@
+namespace coral
+
+// The PEG invalid-rule pass reaches a deeper path than the valid
+// grammar. Count only an uninterrupted chain of first display items
+// or dictionary values at a real grammar root. The preview has already
+// identified the compressed frames. Use the retained prefix to include
+// the outer displays consumed by recursive descent.
+fn display_retry_level(p: Parser, depth: u64, forms: Vec<Enclosure>) -> u64 {
+    // The level is zero-based. File and interactive use the possible
+    // assignment target through t_primary. Eval begins in expressions.
+    // Each path ends in the invalid_comprehension lookahead.
+    let level: u64 = match p.entry {
+        .Exec => 13, .Single => 11, .Eval => 27, .FuncType => return 0,
+    }
+    if level + (depth+forms.len()+1)*31 < 6000 || p.stream.tokens[0].start != 0 { return 0 }
+    let c = p.stream.cursor()
+    while c.index < p.cursor.index {
+        let token = p.stream.tokens[c.index]
+        c.bump(p.stream)
+        if token.exact == "LSQB" { level += 31; continue }
+        if token.exact != "LBRACE" { return 0 }
+        level += 30
+        if c.index < p.cursor.index {
+            let key = p.stream.tokens[c.index]
+            if key.kind == "NAME" || key.kind == "NUMBER" {
+                c.bump(p.stream)
+                if c.index >= p.cursor.index || p.stream.tokens[c.index].exact != "COLON" { return 0 }
+                c.bump(p.stream)
+            }
+        }
+    }
+    // atom through expression contributes eight levels for list items
+    // (including invalid_named_expression), seven via dict/kvpair. The
+    // invalid_expression path through primary_raw contributes 23 more.
+    for form in forms {
+        if form is .List { level += 31 }
+        else if form is .Set || form is .Dict { level += 30 }
+        else { return 0 }
+    }
+    level
+}
