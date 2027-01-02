@@ -108,7 +108,17 @@ fn starred(mut p: Parser, depth: u64, display: bool) -> coral.ast.ExprId fails {
     }
     // Displays use star_expression (bitwise_or). Calls and subscripts
     // use starred_expression, which admits a full expression.
-    let value = if display { eval_binary(mut p, depth, 1)? } else { eval_expression(mut p, depth)? }
+    let value = if display { eval_binary(mut p, depth, 1)? } else {
+        eval_expression(mut p, depth) catch {
+            EvalError.Unsupported => {
+                // The fallback '*' in starred_expression reports at
+                // the farthest token visited while parsing its operand.
+                if p.failure is .Other && !p.at("ENDMARKER") { p.failure = .Display(.MissingStar) }
+                fail .Unsupported
+            }
+            _ => ?
+        }
+    }
     if !display && p.at("EQUAL") {
         p.failure = .Display(.UnpackAssignment { at: start.offset, mapping: false })
         fail .Unsupported

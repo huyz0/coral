@@ -88,3 +88,28 @@ changed by that rule, still using compilation only. These controls
 share no exact input keys with the original population. The 25 missing
 diagnostics after trimming involve truncated Unicode or byte escapes
 and non-ASCII bytes literals. Neither population replaces the other.
+
+## Parser and context follow-up before codec integration
+
+The isolated parser changes on top of the baseline harness retain
+every exact input and improve 141 original inputs and 25 trimmed ones.
+The five remaining original inputs on this branch require CP949 for a
+tree, CP932 for a legacy statement diagnostic and final-line handling
+for three malformed UTF-8 byte strings in eval mode. The nine invalid
+module files were replayed separately and still have exact diagnostics.
+The complete module count above remains the baseline measurement.
+
+| Static population | Exact overall | Trees | Syntax errors | Ordinary compile errors |
+| --- | ---: | ---: | ---: | ---: |
+| Unmodified literal inputs | 1,199/1,204 | 449/450 | 750/754 | 883/887 |
+| Leading whitespace removed for eval | 77/77 | 42/42 | 35/35 | 35/35 |
+
+The [authored controls](../../tests/frontend/qualification/upstream_neighbors.py)
+cover 74 further inputs, including invalid escapes, mixed literals,
+field boundaries, malformed statements, annotation scopes and the
+static block limit. Native comparisons check full trees, acceptance,
+flags and exception arguments against the pinned compiler. The VM
+replays acceptance, flags and serialized diagnostics from those native
+comparisons. Both lanes passed 148 requests each with no skips.
+
+    python3 -ISB -X utf8 tests/frontend/qualification/upstream_neighbors.py

@@ -46,6 +46,7 @@ fn string_group(mut p: Parser, start: Mark, depth: u64) -> coral.ast.ExprId fail
     let joined = false
     let bytes: Vec<u8> = []
     let byte_string = false
+    let mixed = false
     let first = true
     while p.at("STRING") || p.at("FSTRING_START") {
         let token = p.start()
@@ -55,10 +56,10 @@ fn string_group(mut p: Parser, start: Mark, depth: u64) -> coral.ast.ExprId fail
             let data = literal_value(text, extent, p.resolve_names)
             if data.deferred || data.message != "" { p.failure = .Deferred; fail .Unsupported }
             if first { byte_string = data.form == "bytes" }
-            if byte_string != (data.form == "bytes") { fail .Unsupported }
+            if byte_string != (data.form == "bytes") { mixed = true }
             let unicode_prefix = text.byte(token.offset) == 117
             p.advance()?
-            if byte_string {
+            if data.form == "bytes" {
                 for unit in data.units { bytes.push(unit.to_u8()) }
             } else {
                 let span = p.location(token)
@@ -66,7 +67,7 @@ fn string_group(mut p: Parser, start: Mark, depth: u64) -> coral.ast.ExprId fail
                 for unit in data.units { parts.units.push(unit) }
             }
         } else {
-            if byte_string { fail .Unsupported }
+            if byte_string { mixed = true }
             joined = true
             let raw = !lit_quote(p.stream.source.normalized.byte(token.offset+1))
             p.advance()?
@@ -76,6 +77,8 @@ fn string_group(mut p: Parser, start: Mark, depth: u64) -> coral.ast.ExprId fail
         }
         first = false
     }
+    // Report mixed groups at the lookahead after the complete sequence.
+    if mixed { p.failure = .MixedStrings; fail .Unsupported }
     let span = p.location(start)
     if joined {
         parts.flush(mut p)

@@ -648,6 +648,18 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
         emit(mut tokens, "ENDMARKER", end, end)
         return parse_issue(source, move tokens, file, mode, move prior, .Objects, false, false) ?? .None
     }
+    // ASCII punctuation without a Python operator is ERRORTOKEN in
+    // the PEG input. Expose that real lookahead to earlier reductions.
+    // The public scanner still refuses it.
+    if !streaming && field.is_none() && issue.is_none() && result is .Err(.InvalidCharacter) &&
+        scanner.offset < source.normalized.len() && source.normalized.byte(scanner.offset) < 128 {
+        let at = scanner.offset
+        emit(mut tokens, "ERRORTOKEN", at, at+1)
+        emit(mut tokens, "ENDMARKER", at+1, at+1)
+        let earlier = parse_issue(source, move tokens, file, mode, move prior, walk, true, false) ?? .None
+        if earlier.is_some() { return earlier }
+        return .Some(syntax_span(source, file, at, at+1, "invalid syntax", mode) ?? return .None)
+    }
     if result is .Ok(_) && field.is_none() {
         if mode != .Exec && !streaming {
             for t in tokens {

@@ -103,7 +103,14 @@ fn FStack.region(mut f: FStack, text: str, start: u64, mut layout: Layout,
                 // Preserve the name for later decoding. Its braces are text.
                 i += 3
                 while i < text.len() && text.byte(i) != 125 {
-                    if text.byte(i) == frame.quote || text.byte(i) == 10 { fail .Literal }
+                    // A closing quote ends even a malformed name. Let
+                    // the literal decoder diagnose the incomplete escape.
+                    if text.byte(i) == frame.quote && (frame.width == 1 ||
+                        (lit_byte(text, i+1) == frame.quote && lit_byte(text, i+2) == frame.quote)) {
+                        emit(mut tokens, "FSTRING_MIDDLE", start, i)
+                        return i
+                    }
+                    if text.byte(i) == 10 && frame.width == 1 { fail .Literal }
                     i += 1
                 }
                 if i == text.len() { fail .Literal }
