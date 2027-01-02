@@ -34,8 +34,17 @@ def check(stage, exe):
                 require(row["ast"] == row["code"] == ("match" if valid else "rejected"), row)
                 require(row["syntax"] == row["diagnostic"] == "match", row)
                 checks.append((requests, wires))
-    require(len(checks) == 112 and engine.vm(checks, 6) == 224, "type parameter inventory")
-    return dict(inputs=112, native=224, vm=224)
+    require(len(checks) == 112, "type parameter inventory")
+    for prefix in ("def f", "async def λ"):
+        for tail in ("T: list[](arg): pass", "T: # gap\n ](arg): pass", "T: list[", "T: A",
+                     "T: int = x", "T: int,", "T: list[X]", "T: # gap\n int = str](): pass"):
+            raw = f"{prefix}[{tail}\n".encode()
+            row, requests, wires = observe(exe, stage/"case.py", "cutoff", tail, "exec", raw)
+            require(row["ast"] == row["code"] == "rejected", row)
+            require(row["syntax"] == row["diagnostic"] == "match", row)
+            checks.append((requests, wires))
+    require(len(checks) == 128 and engine.vm(checks, 6) == 256, "type parameter retry inventory")
+    return dict(inputs=112, cutoff=16, native=256, vm=256)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ namespace coral
 // successful paths. AST coordinates count bytes, syntax columns count scalars.
 @derive(Copy)
 enum Failure {
-    DecimalLimit(u64), ComplexPart { first: u64, real: bool }, Other, Deferred, MixedStrings, Colon, TokenColon, Parameters, ExceptionTypes, Handler, Multiple,
+    FunctionList(u64), DecimalLimit(u64), ComplexPart { first: u64, real: bool }, Other, Deferred, MixedStrings, Colon, TokenColon, Parameters, ExceptionTypes, Handler, Multiple,
     Typed { reason: TypeFailure, index: u64 },
     Field(FieldError), Statement(StatementError), Display(DisplayError), GuardToken, GuardBang, StarredGroup { item: coral.ast.ExprId },
     GroupOperand { at: u64 },
@@ -905,7 +905,7 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     if prior is .Some(d) && !(inline_error && d.msg.starts_with("expected an indented block") &&
         d.lineno == pos.line && d.offset > pos.column.to_i64()+1) && (d.lineno < pos.line || (d.lineno == pos.line &&
         (!misplaced || d.offset <= pos.column.to_i64()+1) &&
-        !(p.failure is .Handler) && !(p.failure is .Parameters))) {
+        !(p.failure is .Handler) && !(p.failure is .Parameters) && !(p.failure is .FunctionList(_)))) {
         if mode == .Exec { return prior }
         if (mode == .Single || p.at("INDENT")) && d.category == "IndentationError" {
             let indent = d.clone()
@@ -947,6 +947,7 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
             if pending_clause && p.at("ENDMARKER") { return .None }
             return handler_issue(p, source, file, mode)?
         }
+        .FunctionList(opening) => return function_list_issue(p, opening, file, mode)?,
         .Parameters => return syntax_token(p, source, file, "expected '('", mode)?,
         .ExceptionTypes => return syntax_token(p, source, file, "expected one or more exception types", mode)?,
         .Colon | .TokenColon => return syntax_token(p, source, file, "expected ':'", mode)?,

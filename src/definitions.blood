@@ -96,8 +96,7 @@ fn definition(mut p: Parser, nesting: Nesting, start: Mark, asynchronous: bool,
         error => {
             if !class_def && error is .Unsupported && p.failure is .Other &&
                 p.scan_error.is_none() && p.minor >= 12 {
-                p.cursor.index = opening
-                p.failure = .Parameters
+                p.failure = .FunctionList(opening)
             }
             fail error
         }
