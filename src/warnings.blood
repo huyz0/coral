@@ -1,0 +1,255 @@
+namespace coral.ast
+
+// Keep the compiler's byte columns separate from the parser's character
+// offsets. Only promotion to SyntaxError exposes these additional fields.
+pub struct Notice {
+    category: str = "SyntaxWarning", msg: str, span: Span,
+    line: Option<str> = .None
+}
+
+fn literal_type(value: Literal) -> str {
+    match value {
+        .Null => "NoneType", .Ellipsis => "ellipsis", .Bool(_) => "bool",
+        .Int(_) | .RadixInt(_) => "int", .Float(_) => "float",
+        .Imaginary(_) => "complex", .Text(_) | .CodePoints(_) => "str",
+        .Bytes(_) => "bytes"
+    }
+}
+
+// Infer the result type of constant expressions without evaluating user
+// code or using the host stack. Stop at an unknown operand.
+@derive(Copy)
+struct FoldStep { id: ExprId, finish: bool = false }
+
+fn numeric_kind(kind: str) -> bool {
+    kind == "int" || kind == "bool" || kind == "float" || kind == "complex"
+}
+
+fn folded_binary(op: Binary, left: str, right: str) -> str {
+    if op == .Add && left == right && (left == "str" || left == "bytes" || left == "tuple") {
+        return left.clone()
+    }
+    if !numeric_kind(left) || !numeric_kind(right) { return "" }
+    if op == .Add || op == .Sub || op == .Mult {
+        if left == "complex" || right == "complex" { return "complex" }
+        if left == "float" || right == "float" { return "float" }
+        return "int"
+    }
+    ""
+}
+
+fn Arena.folded_kind(a: Arena, root: ExprId) -> str {
+    let work: Vec<FoldStep> = [FoldStep { id: root }]
+    let values: Vec<str> = []
+    while !work.is_empty() {
+        let .Some(step) = work.try_pop() else { return "" }
+        match a.expressions[step.id.index].node {
+            .Constant { value, .. } => values.push(literal_type(value)),
+            .Tuple { elts, .. } => {
+                if step.finish {
+                    for _ in elts { if values.try_pop().is_none() { return "" } }
+                    values.push("tuple")
+                } else {
+                    work.push(FoldStep { id: step.id, finish: true })
+                    for id in elts { work.push(FoldStep { id }) }
+                }
+            }
+            .UnaryOp { op, operand } => {
+                if step.finish {
+                    let .Some(kind) = values.try_pop() else { return "" }
+                    if op == .Not { values.push("bool") }
+                    else if !numeric_kind(kind) { return "" }
+                    else if op == .Invert && kind != "int" && kind != "bool" { return "" }
+                    else if kind == "bool" { values.push("int") }
+                    else { values.push(move kind) }
+                } else {
+                    work.push(FoldStep { id: step.id, finish: true })
+                    work.push(FoldStep { id: operand })
+                }
+            }
+            .BinOp { left, op, right } => {
+                if step.finish {
+                    let .Some(y) = values.try_pop() else { return "" }
+                    let .Some(x) = values.try_pop() else { return "" }
+                    let kind = folded_binary(op, x, y)
+                    if kind == "" { return "" }
+                    values.push(move kind)
+                } else {
+                    work.push(FoldStep { id: step.id, finish: true })
+                    work.push(FoldStep { id: right })
+                    work.push(FoldStep { id: left })
+                }
+            }
+            _ => return ""
+        }
+    }
+    values.try_pop() ?? ""
+}
+
+fn Arena.inferred(a: Arena, id: ExprId, constant: bool) -> str {
+    match a.expressions[id.index].node {
+        .Constant { value, .. } => literal_type(value),
+        .Tuple { .. } => if constant { a.folded_kind(id) } else { "tuple" },
+        .UnaryOp { .. } | .BinOp { .. } => a.folded_kind(id),
+        .List { .. } | .ListComp { .. } => if constant { "" } else { "list" },
+        .Dict { .. } | .DictComp { .. } => if constant { "" } else { "dict" },
+        .Set { .. } | .SetComp { .. } => if constant { "" } else { "set" },
+        .GeneratorExp { .. } => if constant { "" } else { "generator" },
+        .Lambda { .. } => if constant { "" } else { "function" },
+        .JoinedStr(_) | .FormattedValue { .. } => if constant { "" } else { "str" },
+        _ => ""
+    }
+}
+
+fn Arena.identity_literal(a: Arena, id: ExprId) -> str {
+    let kind = a.inferred(id, true)
+    if kind == "NoneType" || kind == "bool" || kind == "ellipsis" { return "" }
+    kind
+}
+
+pub fn Arena.compiler_notices(a: Arena, mut out: Vec<Notice>) {
+    let start = out.len()
+    for e in a.expressions {
+        match e.node {
+            .Compare { left, ops, comparators } => {
+                let prev = left
+                for i in 0..ops.len() {
+                    let next = comparators[i]
+                    if ops[i] == .Is || ops[i] == .IsNot {
+                        let kind = a.identity_literal(prev)
+                        if kind == "" { kind = a.identity_literal(next) }
+                        if kind != "" {
+                            let op = if ops[i] == .Is { "is" } else { "is not" }
+                            let alt = if ops[i] == .Is { "==" } else { "!=" }
+                            out.push(Notice { span: e.span,
+                                msg: "\"$op\" with '$kind' literal. Did you mean \"$alt\"?" })
+                            break
+                        }
+                    }
+                    prev = next
+                }
+            }
+            .Call { func, .. } => {
+                let kind = a.inferred(func, false)
+                if kind != "" && kind != "function" {
+                    out.push(Notice { span: a.expressions[func.index].span,
+                        msg: "'$kind' object is not callable; perhaps you missed a comma?" })
+                }
+            }
+            .Subscript { value, slice, .. } => {
+                let kind = a.inferred(value, false)
+                let span = a.expressions[value.index].span
+                if kind == "list" || kind == "tuple" || kind == "str" || kind == "bytes" {
+                    let index = a.inferred(slice, false)
+                    if index != "" && index != "int" && index != "bool" {
+                        out.push(Notice { span,
+                            msg: "$kind indices must be integers or slices, not $index; perhaps you missed a comma?" })
+                    }
+                } else if kind != "" && kind != "dict" {
+                    out.push(Notice { span,
+                        msg: "'$kind' object is not subscriptable; perhaps you missed a comma?" })
+                }
+            }
+            _ => {}
+        }
+    }
+    // Even optimized assertions are checked before removal.
+    for stmt in a.statements {
+        if stmt.node is .Simple(index) {
+            if a.simple[index] is .Assert { r#test: condition, .. } {
+                if a.expressions[condition.index].node is .Tuple { elts, .. } && !elts.is_empty() {
+                    out.push(Notice { span: stmt.span,
+                        msg: "assertion is always true, perhaps remove parentheses?" })
+                }
+            }
+        }
+    }
+    // Parser warnings always precede code generation, even on later lines.
+    for i in start..out.len() {
+        let j = i
+        while j > start {
+            let x = out[j-1].span
+            let y = out[j].span
+            if x.lineno < y.lineno || (x.lineno == y.lineno && x.col_offset <= y.col_offset) { break }
+            out.swap(j-1, j)
+            j -= 1
+        }
+    }
+}
+
+namespace coral
+
+struct PendingEscape { body: u64, at: u64, msg: str }
+
+fn Parser.scanner_notice(mut p: Parser, at: u64, msg: str) {
+    let pos = p.stream.source.at_normalized(at) catch { _ => return }
+    p.notices.push(coral.ast.Notice { msg: msg.clone(),
+        line: .Some(error_line(p.stream.source.normalized, pos, false)),
+        span: coral.ast.Span { lineno: pos.line, col_offset: pos.column,
+            end_lineno: .Some(pos.line), end_col_offset: .Some(pos.column) } })
+}
+
+fn Parser.escape_notice(mut p: Parser, piece: PendingEscape, anchor: u64, quotes: u64) {
+    let s = p.stream.source
+    let text = s.normalized
+    let first = s.at_normalized(anchor) catch { _ => return }
+    let line = first.line
+    let begin = piece.body
+    for i in piece.body..piece.at {
+        if text.byte(i) == 10 { line += 1; begin = i+1 }
+    }
+    let pos = s.at_column(line, 0) catch { _ => return }
+    let newline = p.implied_newline || line < s.lines.len()
+    let excerpt = error_line(text, pos, newline)
+    let base = if line == first.line { first.utf8_column+quotes } else { 0 }
+    let at = base + lit_codec_offset(text, begin, piece.at)
+    let col = display_column(excerpt, 0, std.num.min(at, excerpt.len())).to_u64()
+    let end = display_column(excerpt, 0, std.num.min(at+2, excerpt.len())).to_u64()
+    let category = if p.minor < 12 { "DeprecationWarning" } else { "SyntaxWarning" }
+    p.notices.push(coral.ast.Notice { category, msg: piece.msg.clone(), line: .Some(move excerpt),
+        span: coral.ast.Span { lineno: line, col_offset: col,
+            end_lineno: .Some(line), end_col_offset: .Some(end) } })
+}
+
+fn Parser.literal_notice(mut p: Parser, extent: LiteralExtent, data: LiteralData) {
+    if data.warning == "" { return }
+    if extent.kind == "NUMBER" {
+        p.scanner_notice(extent.end-1, data.warning)
+        return
+    }
+    let quotes = if lit_quote(p.stream.source.normalized.byte(extent.start)) {
+        extent.body-extent.start
+    } else { 0 }
+    p.escape_notice(PendingEscape { body: extent.body, at: data.warning_at,
+        msg: data.warning.clone() }, extent.start, quotes)
+}
+
+// A compile request uses explicit warnings without a persistent module
+// registry. Default filtering can therefore emit equal messages twice.
+@derive(std.Json)
+struct WarningEvent { category: str, message: str, filename: str, lineno: u64 }
+
+fn filter_notices(notices: Vec<coral.ast.Notice>, filename: str, action: str,
+    mut events: Vec<WarningEvent>) -> Option<Diagnostic> fails { EvalError } {
+    if action == "ignore" { return .None }
+    if action != "always" && action != "default" && action != "error" &&
+        action != "module" && action != "once" { fail .Unsupported }
+    let seen = Set.new<str>()
+    for n in notices {
+        let span = n.span
+        if action == "error" {
+            return .Some(Diagnostic { stage: if n.line.is_none() { "compile" } else { "parse" },
+                msg: n.msg.clone(), filename: filename.clone(), lineno: span.lineno,
+                offset: span.col_offset.to_i64()+1, text: n.line.clone(),
+                end_lineno: span.end_lineno, end_offset: .Some((span.end_col_offset ?? span.col_offset).to_i64()+1) })
+        }
+        if action == "once" {
+            let key = "${n.category}:${n.msg}"
+            if seen.contains(key) { continue }
+            seen.insert(move key)
+        }
+        events.push(WarningEvent { category: n.category.clone(), message: n.msg.clone(),
+            filename: filename.clone(), lineno: span.lineno })
+    }
+    .None
+}

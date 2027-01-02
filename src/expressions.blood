@@ -63,6 +63,7 @@ fn atom_literal(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalErro
         let extent = literal_extent(text, start.offset)
         if p.minor < 6 && text[start.offset..extent.end].contains("_") { fail .Unsupported }
         let data = decode_literal(text, extent)
+        p.literal_notice(extent, data)
         if data.deferred || data.message != "" { p.failure = .Deferred; fail .Unsupported }
         if data.form == "int" {
             if data.radix == 10 {

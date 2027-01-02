@@ -314,6 +314,14 @@ def qualification(full):
     return report
 
 
+def warning_qualification():
+    report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"warning_events.py",
+                               timeout=420))
+    if report != dict(examples=51, native=612, vm=612, frozen=36, controls=5):
+        raise ValueError(f"incomplete warning comparison: {report}")
+    return report
+
+
 def nested_qualification():
     report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"nesting.py",
                                timeout=300))
@@ -468,6 +476,7 @@ def steps(command):
         yield "qualification-ordinary", ordinary_qualification
         yield "qualification-western", western_qualification
         yield "qualification-nesting", nested_qualification
+        yield "qualification-warnings", warning_qualification
     if command == "qualify":
         yield "qualification-stdlib", lambda: qualification(True)
         yield "stack-limits", stack_limits

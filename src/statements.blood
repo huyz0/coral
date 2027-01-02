@@ -22,14 +22,24 @@ fn input_parser(move source: Source, options: ParseOptions) -> Parser fails { Ev
 }
 
 fn parse_options(move source: Source, mode: InputMode, options: ParseOptions) -> ParsedModule fails { EvalError } {
+    let notices: Vec<coral.ast.Notice> = []
+    parse_observed(move source, mode, options, mut notices)?
+}
+
+fn parse_observed(move source: Source, mode: InputMode, options: ParseOptions,
+    mut notices: Vec<coral.ast.Notice>) -> ParsedModule fails { EvalError } {
     let p = input_parser(move source, options)?
+    p.implied_newline = mode == .Exec
     let ignores: Vec<coral.ast.TypeIgnore> = []
     if options.comments {
         p.scanner.fill(p.stream.source.normalized, mut p.stream.tokens, std.u64.MAX) catch { _ => fail .Unsupported }
         ignores = type_tokens(mut p.stream)?
         p.cursor = p.stream.cursor()
     } else { p.refill()? }
-    let root = grammar_root(mut p, mode, move ignores)?
+    let parsed = try grammar_root(mut p, mode, move ignores)
+    notices = move p.notices
+    if parsed is .Err(reason) { fail reason }
+    let .Ok(root) = parsed else { fail .Unsupported }
     ParsedModule { flags: p.flags, arena: move p.arena, root: move root }
 }
 

@@ -1,0 +1,32 @@
+namespace coral
+
+pub fn warning_json(raw: [u8], filename: str, mode: str, minor: u64, mask: u64,
+    optimize: u64, action: str) -> str fails { EvalError, SourceError } {
+    let entry: InputMode = match mode {
+        "exec" => .Exec, "single" => .Single, "eval" => .Eval, "func_type" => .FuncType,
+        _ => fail EvalError.Unsupported
+    }
+    let notices: Vec<coral.ast.Notice> = []
+    let result = try frontend_observed(compilation_source(raw)?, entry, minor, mask, optimize, mut notices)
+    let events: Vec<WarningEvent> = []
+    let error = filter_notices(notices, filename, action, mut events)?
+    let json = std.json.encode(events)
+    if error is .Some(d) { return "[$json,${d.diagnostic_json()}]" }
+    let .Ok(sample) = result else { fail EvalError.Unsupported }
+    if !sample.valid { fail EvalError.Unsupported }
+    "[$json,null]"
+}
+
+namespace coral.warning_test
+
+pub fn main() fails { coral.EvalError, coral.SourceError, std.sys.IoError } {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        let raw = std.sys.Fs.read(a[0])?
+        let minor = std.num.parse_u64(a[3]) catch { _ => fail coral.EvalError.Unsupported }
+        let mask = std.num.parse_u64(a[4]) catch { _ => fail coral.EvalError.Unsupported }
+        let optimize = std.num.parse_u64(a[5]) catch { _ => fail coral.EvalError.Unsupported }
+        let json = coral.warning_json(raw, a[1], a[2], minor, mask, optimize, a[6])?
+        std.sys.Stdio.write_out(std.bytes.of_str(json))?
+    }
+}
