@@ -61,6 +61,17 @@ fn parse_conversion(v: Scalar, name: str) -> OutcomeData fails { EvalError } {
         }
         raw.push("?")
     }
+    // The reference chooses the separator remover by searching the
+    // NUL-terminated prefix. Both parsers then require the full length.
+    if name == "complex" {
+        let end = raw.find_byte_in(0, raw.len(), 0)
+        if end < raw.len() {
+            if raw.find_byte_in(0, end, 95) < end {
+                return .Error("ValueError", "could not convert string to complex: ${quoted_units(v)}")
+            }
+            return .Error("ValueError", "complex() arg is a malformed string")
+        }
+    }
     let s = raw.trim()
     let valid = true
     for i in 0..s.len() {
@@ -239,5 +250,16 @@ test "M2 scalar complex rejects malformed separators before parsing" {
         let .Raise(issue) = value_call(mut p, "complex", [h])? else { fail EvalError.Unsupported }
         assert issue.category == "ValueError"
         assert issue.message == "could not convert string to complex: '$text'"
+    }
+}
+
+test "M2 scalar complex NUL never truncates conversion" {
+    let p = value_pool()
+    let samples: Vec<Vec<u64>> = [[49, 0, 95], [49, 95, 49, 0]]
+    for units in samples {
+        let .Ok(h) = value_literal(mut p, .CodePoints(units.clone()))? else { fail EvalError.Unsupported }
+        let .Raise(e) = value_call(mut p, "complex", [h])? else { fail EvalError.Unsupported }
+        assert e.category == "ValueError"
+        assert (e.message == "complex() arg is a malformed string") == (units[1] == 0)
     }
 }
