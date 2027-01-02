@@ -4,7 +4,7 @@ namespace coral
 // successful paths. AST coordinates count bytes, syntax columns count scalars.
 @derive(Copy)
 enum Failure {
-    Other, Deferred, MixedStrings, Colon, TokenColon, Parameters, ExceptionTypes, Handler, Multiple,
+    DecimalLimit(u64), ComplexPart { first: u64, real: bool }, Other, Deferred, MixedStrings, Colon, TokenColon, Parameters, ExceptionTypes, Handler, Multiple,
     Typed { reason: TypeFailure, index: u64 },
     Field(FieldError), Statement(StatementError), Display(DisplayError), GuardToken, GuardBang, StarredGroup { item: coral.ast.ExprId },
     GroupOperand { at: u64 },
@@ -185,7 +185,8 @@ fn field_issue(s: Source, file: str, scanner: Scanner, mode: InputMode) -> Optio
         let msg = "f-string: conversion type must come right after the exclamanation mark"
         return .Some(syntax_span(s, file, at, end, msg, mode)?)
     }
-    let msg = "f-string: invalid conversion character '${text[start..end]}': expected 's', 'r', or 'a'"
+    let name = identifier_nfkc(text[start..end].clone()) catch { _ => return .None }
+    let msg = "f-string: invalid conversion character '$name': expected 's', 'r', or 'a'"
     .Some(syntax_span(s, file, start, end, msg, mode)?)
 }
 
@@ -877,6 +878,13 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         arena: coral.ast.new_arena() }
     let parsed = try grammar_root(mut p, mode, [])
     if parsed is .Ok(root) {
+        // The token-only replay has no scanner margin state. Refill
+        // from the original text for an unterminated interactive margin.
+        if complete && mode == .Single && !source.normalized.is_empty() &&
+            horizontal(source.normalized.byte(source.normalized.len()-1)) {
+            let margin = mode_failure(source, file, mode, ParseOptions {}, false, .None)?
+            if margin.is_some() { return margin }
+        }
         if complete && p.arena.chain_limit(walk, root) {
             return .Some(recursion_issue(walk == .Objects))
         }
@@ -910,7 +918,30 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
             return .Some(move indent)
         }
     }
+    if complete && p.at("GREATER") && i > 0 && p.stream.tokens[i-1].exact == "LESS" &&
+        p.stream.tokens[i-1].end == t.start {
+        return .Some(syntax_span(source, file, p.stream.tokens[i-1].start, t.end, "invalid syntax", mode)?)
+    }
+    if complete && p.barry && p.at("NOTEQUAL") {
+        return syntax_token(p, source, file, "with Barry as BDFL, use '<>' instead of '!='", mode)?
+    }
+    if complete && mode == .Single && p.at("ENDMARKER") && i > 0 &&
+        (p.stream.tokens[i-1].kind == "DEDENT" || p.stream.tokens[i-1].kind == "NL") && p.end > 0 {
+        return mode_failure(source, file, mode, ParseOptions {}, false, .None)?
+    }
     match p.failure {
+        .DecimalLimit(count) => {
+            let msg = "Exceeds the limit (4300 digits) for integer string conversion: value has $count digits; use sys.set_int_max_str_digits() to increase the limit - Consider hexadecimal for huge integer literals to avoid decimal conversion limits."
+            let d = syntax_span(source, file, t.start, t.end, msg, mode)?
+            d.offset = 0
+            d.end_offset = .Some(0)
+            return .Some(move d)
+        }
+        .ComplexPart { first, real } => {
+            let part = p.stream.tokens[first]
+            let name = if real { "real" } else { "imaginary" }
+            return .Some(syntax_span(source, file, part.start, part.end, "$name number required in complex literal", mode)?)
+        }
         .Handler => {
             if pending_clause && p.at("ENDMARKER") { return .None }
             return handler_issue(p, source, file, mode)?
@@ -1056,7 +1087,13 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
             }
             return .None
         }
-        .Other | .ParameterList { .. } => {}
+        .ParameterList { first, subscription } => {
+            if complete && p.at("EQUAL") && subscription &&
+                (parameter_operands(mut p, first, subscription) ?? false) && p.disjunction is .Some(left) {
+                return condition_issue(mut p, p.stream.tokens[left.first].start, left.id, file, mode)?
+            }
+        }
+        .Other => {}
     }
     if complete && p.failure is .Other && p.at_word("if") && i >= 2 &&
         source.normalized[p.stream.tokens[i-2].start..p.stream.tokens[i-2].end] == "type" &&
@@ -1179,6 +1216,7 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     if complete && (current.exact == "ELLIPSIS" || p.at("FSTRING_START")) && !generic {
         let fallback = syntax_token(p, source, file, "invalid syntax", mode)?
         let d = adjacent_issue(mut p, file, mode)?
+        if d.is_none() && p.stream.tokens[i].exact == "ELLIPSIS" { return fallback }
         if d.is_none() && p.stream.tokens[i].kind == "FSTRING_START" && (before == "NAME" || before == "NUMBER") { return fallback }
         return d
     }

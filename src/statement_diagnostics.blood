@@ -172,6 +172,9 @@ fn statement_issue(mut p: Parser, reason: StatementError, file: str, mode: Input
     let msg = match reason {
         .ImportComma => {
             let message = "trailing comma not allowed without surrounding parentheses"
+            if mode != .Exec && first == stop && p.at("NEWLINE") {
+                return .Some(mode_end(p.stream.source, file, mode, message)?)
+            }
             return syntax_token(p, p.stream.source, file, message, mode)?
         }
         .ImportOrder { first: at } => {

@@ -19,6 +19,11 @@ fn type_parameters(mut p: Parser, owner: ParameterOwner) -> Vec<coral.ast.Locate
         let spec = p.at("DOUBLESTAR")
         if pack || spec { p.advance()? }
         if spec { subscription = false; retry = false }
+        if owner == .Function && !p.at("NAME") && !pack && !spec {
+            p.cursor.index = first
+            p.failure = .Parameters
+            fail .Unsupported
+        }
         let name = p.identifier()?
         let bound: Option<coral.ast.ExprId> = .None
         if p.at("COLON") {
@@ -36,6 +41,13 @@ fn type_parameters(mut p: Parser, owner: ParameterOwner) -> Vec<coral.ast.Locate
                 retry = true
             }
             bound = .Some(eval_expression(mut p, 0)?)
+        }
+        // When the optional parameter list cannot consume a plain
+        // name followed by a default, the header still expects '('.
+        if owner == .Function && bound.is_none() && p.at("EQUAL") {
+            p.cursor.index = first
+            p.failure = .Parameters
+            fail .Unsupported
         }
         // A failed bound already has its own expression location.
         if !p.at("COMMA") && !p.at("RSQB") && retry && bound.is_none() {

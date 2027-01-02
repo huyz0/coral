@@ -10,5 +10,6 @@
   {"id": "M1-09", "title": "Expression grammar", "needs": ["M1-06", "M1-08"], "status": "done", "owner": null, "evidence": "findings/m1-09.md"},
   {"id": "M1-10", "title": "Statement grammar", "needs": ["M1-09"], "status": "done", "owner": null, "evidence": "findings/m1-10.md"},
   {"id": "M1-11", "title": "Syntax diagnostics", "needs": ["M1-10"], "status": "done", "owner": null, "evidence": "findings/m1-11.md"},
-  {"id": "M1-12", "title": "Independent frontend qualification", "needs": ["M1-11"], "status": "done", "owner": null, "evidence": "findings/m1-12-qualification.md"}
+  {"id": "M1-12", "title": "Independent frontend qualification", "needs": ["M1-11"], "status": "done", "owner": null, "evidence": "findings/m1-12-qualification.md"},
+  {"id": "M1-13", "title": "Source fidelity milestone exit", "needs": ["M1-12"], "status": "active", "owner": "integration", "evidence": null}
 ]

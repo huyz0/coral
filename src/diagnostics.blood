@@ -202,7 +202,10 @@ fn lexical_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanErr
             if scanner.modes.lone_close is .Some(close) {
                 return .Some(scan_point(s, file, close, "f-string: single '}' is not allowed", false)?)
             }
-            if !scanner.modes.frames.is_empty() {
+            let numeric = !scanner.modes.frames.is_empty() &&
+                scanner.modes.frames[scanner.modes.frames.len()-1].mode is .Expression &&
+                scanner.offset < text.len() && std.text.is_ascii_digit(text.byte(scanner.offset))
+            if !scanner.modes.frames.is_empty() && !numeric {
                 let frame = scanner.modes.frames[scanner.modes.frames.len()-1]
                 if !(frame.mode is .Literal) { return .None }
                 // A failed literal region retains its

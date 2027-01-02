@@ -8,17 +8,17 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native CLI `-c` | same inputs, stdout, stderr, exit | 115 / 115 | 0 | 0 | 0 | 0 |
 | Native file | two-print smoke program | 1 / 1 | 0 | 0 | 0 | 0 |
 | Native CLI [exploratory probes](findings/bootstrap.md) | including updated leading-zero refusal | 3 / 6 | 0 | 3 | 0 | 0 |
-| VM [source maps](findings/m1-02.md) | 31 maps, 14 rejection cases, 3 gaps | 45 / 48 | 0 | 3 | 0 | 0 |
-| Native [source maps](findings/m1-02.md) | same inputs via Blood tests | 45 / 48 | 0 | 3 | 0 | 0 |
+| VM [source maps](findings/m1-02.md) | 34 maps and 14 rejection cases | 48 / 48 | 0 | 0 | 0 | 0 |
+| Native [source maps](findings/m1-02.md) | same inputs via Blood tests | 48 / 48 | 0 | 0 | 0 | 0 |
 | Native [AST model](findings/m1-07.md) | hand-built trees, target subtree and unary chains | 7 / 7 | 0 | 0 | 0 | 0 |
-| VM [tokenizer](findings/m1-03.md) | 724 records in 101 matched programs | 101 / 108 | 0 | 4 | 3 | 0 |
-| Native [tokenizer](findings/m1-03.md) | same inventory via Blood tests | 101 / 108 | 0 | 4 | 3 | 0 |
+| VM [tokenizer](findings/m1-03.md) | 753 records in 106 streams, two reference exceptions | 106 / 108 | 0 | 0 | 2 | 0 |
+| Native [tokenizer](findings/m1-03.md) | same inventory via Blood tests | 106 / 108 | 0 | 0 | 2 | 0 |
 | VM [layout](findings/m1-04.md) | 692 records in 35 programs and 12 rejection categories | 47 / 47 | 0 | 0 | 0 | 0 |
 | Native [layout](findings/m1-04.md) | same inventory via Blood tests | 47 / 47 | 0 | 0 | 0 | 0 |
-| VM [literal forms](findings/m1-05.md) | 93 valid, 24 compile rejections, 1 gap | 117 / 118 | 0 | 1 | 0 | 0 |
-| Native [literal forms](findings/m1-05.md) | same inventory via Blood tests | 117 / 118 | 0 | 1 | 0 | 0 |
-| VM [f-string scanner](findings/m1-06.md) | 828 records, 20 rejects, bare CR gap | 77 / 78 | 0 | 1 | 0 | 0 |
-| Native [f-string scanner](findings/m1-06.md) | same inventory via Blood tests | 77 / 78 | 0 | 1 | 0 | 0 |
+| VM [literal forms](findings/m1-05.md) | 94 valid, 24 compile rejections | 118 / 118 | 0 | 0 | 0 | 0 |
+| Native [literal forms](findings/m1-05.md) | same inventory via Blood tests | 118 / 118 | 0 | 0 | 0 | 0 |
+| VM [f-string scanner](findings/m1-06.md) | 837 records and 20 rejects | 78 / 78 | 0 | 0 | 0 | 0 |
+| Native [f-string scanner](findings/m1-06.md) | same inventory via Blood tests | 78 / 78 | 0 | 0 | 0 | 0 |
 | Native [parsed AST](findings/m1-08.md) | print modules, eight rejected inputs skipped | 131 / 143 | 0 | 4 | 8 | 0 |
 | Native parser command | stdout, stderr and exit | 135 / 141 | 0 | 6 | 0 | 0 |
 | Native parser file | includes two byte-only cases | 137 / 143 | 0 | 6 | 0 | 0 |
@@ -105,7 +105,7 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native and VM display retries | classifications and diagnostics per engine | 160 / 160 | 0 | 0 | 0 | 0 |
 | Native and VM statement retries | classifications and diagnostics per engine | 144 / 144 | 0 | 0 | 0 | 0 |
 | Native and VM field retries | classifications and diagnostics per engine | 72 / 72 | 0 | 0 | 0 | 0 |
-| Native and VM field retry public streams | streams per engine including refusals | 24 / 36 | 0 | 12 | 0 | 0 |
+| Native and VM field retry public streams | public streams per engine, 12 strict refusals separate | 36 / 36 | 0 | 0 | 0 | 0 |
 | Native and VM type comment retries | requests per flag setting per engine | 24 / 24 | 0 | 0 | 0 | 0 |
 | Native and VM prompt sessions | structural events per session, no exact error claim | 36 / 36 | 0 | 0 | 0 | 0 |
 | Native and VM prompt trees | complete trees including 45 synthetic passes | 72 / 72 | 0 | 0 | 0 | 0 |
@@ -259,13 +259,13 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native recovery | compile refusals, three modes | 68 / 68 | 0 | 0 | 0 | 0 |
 | VM recovery | classification, flags and diagnostic bytes against native | 184 / 184 | 0 | 0 | 0 | 0 |
 | Native authored qualification | AST-only trees on parsed inputs | 87 / 87 | 0 | 0 | 0 | 0 |
-| Native qualification tokens | public records for accepted inputs | 41 / 51 | 0 | 9 | 1 | 0 |
+| Native qualification tokens | public records for accepted inputs | 50 / 51 | 0 | 0 | 1 | 0 |
 | Native qualification syntax | AST-only exceptions | 283 / 283 | 0 | 0 | 0 | 0 |
 | Native qualification compile | ordinary exceptions | 295 / 295 | 0 | 0 | 0 | 0 |
 | File qualification | selected authored diagnostics and eight inert files | 259 / 259 | 0 | 0 | 0 | 0 |
 | Command qualification | eligible authored diagnostics | 120 / 120 | 0 | 0 | 0 | 0 |
 | Native qualification depth | acceptance only, two stack sizes and two flags | 84 / 84 | 0 | 0 | 0 | 0 |
-| Native and VM [nested AST](findings/m1-12-nesting.md) | whole trees per engine, valid 257-step refusal and five malformed controls | 27 / 33 | 0 | 1 | 5 | 0 |
+| Native and VM [nested AST](findings/m1-12-nesting.md) | whole trees per engine including 257 steps, five malformed controls separate | 28 / 33 | 0 | 0 | 5 | 0 |
 | Native and VM nested dictionary keys | valid full trees per engine, ten malformed cases separate | 30 / 40 | 0 | 0 | 10 | 0 |
 | Native nested keyword diagnostics | two masks per budget | 20 / 20 | 0 | 0 | 0 | 0 |
 | Native nested keyword CLI | complete outcomes per lane per budget | 10 / 10 | 0 | 0 | 0 | 0 |
@@ -275,10 +275,28 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | File and command definition indentation | complete outcomes per lane | 50 / 50 | 0 | 0 | 0 | 0 |
 | Native and VM leading comma | exec per engine and mask | 40 / 40 | 0 | 0 | 0 | 0 |
 | File and command leading comma | complete outcomes per lane | 40 / 40 | 0 | 0 | 0 | 0 |
+| Native [full frontend on M0 inputs](findings/m1-exit.md) | 135 trees and eight exact syntax refusals | 143 / 143 | 0 | 0 | 0 | 0 |
+| Native and VM earlier syntax refusals | eval 176, simple 104, compound 111, definitions 83, imports 92, patterns 106 | 672 / 672 | 0 | 0 | 0 | 0 |
+| Native and VM foundation controls | 18 numeric fields and eight NUL cases | 26 / 26 | 0 | 0 | 0 | 0 |
+| Native and VM configured mode results | classifications, flags and errors per engine | 1938 / 1938 | 0 | 0 | 0 | 0 |
+| Native and VM selector projections | wrapper argument exceptions | 2 / 2 | 0 | 0 | 0 | 0 |
+| Native and VM extended options | additional requests, boundaries and settings | 727 / 727 | 0 | 0 | 0 | 0 |
+| Native and VM warning events | two masks and six filters per engine | 1416 / 1416 | 0 | 0 | 0 | 0 |
+| Native and VM field scanner rejections | strict scanner only | 12 / 12 | 0 | 0 | 0 | 0 |
+| Native [upstream modules](findings/m1-12-upstream.md) | Lib/test isolated parse and compile | 1052 / 1052 | 0 | 0 | 0 | 0 |
+| Native upstream static fixtures | distinct raw inputs in their original modes | 1204 / 1204 | 0 | 0 | 0 | 0 |
+| Native eval neighbors | trimmed copies of upstream eval inputs | 77 / 77 | 0 | 0 | 0 | 0 |
 | General syntax and diagnostics | partial, bounded expressions and statements | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |
 | Native [flat addition chains](findings/m1-12-flat.md) | three lengths in command and file modes | 6 / 6 | 0 | 0 | 0 | 0 |
+
+The [exit audit](findings/m1-exit.md) separates full frontend results
+from restricted M0 parser and execution rows. Historical tree-only rows
+exclude invalid sources. The new diagnostic rows compare their exception
+fields separately and retain every original case. The wrapper row records
+the original Python-only test. The selector projections compare Blood
+results on both engines without claiming runtime objects.
 
 The [independent qualification](findings/m1-12-qualification.md) records
 40 held-out originals and 40 single-byte deletions, including six legal

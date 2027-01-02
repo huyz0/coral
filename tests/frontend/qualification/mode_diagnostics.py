@@ -190,11 +190,11 @@ def check(binary, path, row):
     return raw, key.encode(), spec, result.stdout
 
 
-def vm(rows):
+def vm(rows, width=48):
     tests = [ADAPTER.read_text().split("namespace coral.mode_test")[0]]
-    for start in range(0, len(rows), 48):
+    for start in range(0, len(rows), width):
         data, specs = bytearray(), []
-        for raw, key, spec, wire in rows[start:start+48]:
+        for raw, key, spec, wire in rows[start:start+width]:
             specs.append(len(data))
             for part in (raw, key, wire):
                 data.extend(part)

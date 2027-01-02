@@ -205,6 +205,7 @@ fn assignment_or_expression(mut p: Parser) -> coral.ast.Stmt fails { EvalError }
         fail .Unsupported
     }
     if grouped && p.at("COLON") && p.arena.group_before_suffix(target, start.line, start.column) {
+        p.failure = .Statement(.Target { item: target, augmented: false })
         fail .Unsupported
     }
     if !p.arena.store_target(target) { fail .Unsupported }

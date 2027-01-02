@@ -69,7 +69,10 @@ fn atom_literal(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalErro
             if data.radix == 10 {
                 // lit_number rejects decimal leading zeros unless every
                 // digit is zero. CPython accepts that form at any length.
-                if data.digits.len() > 4300 && data.digits.byte(0) != 48 { fail .Unsupported }
+                if data.digits.len() > 4300 && data.digits.byte(0) != 48 {
+                    p.failure = .DecimalLimit(data.digits.len())
+                    fail .Unsupported
+                }
                 value = .Int(move data.digits)
             } else {
                 // Keep the radix prefix in one string so the literal union stays compact.

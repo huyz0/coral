@@ -197,6 +197,7 @@ fn pattern_literal(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalE
     if negative { p.advance()? }
     if !p.at("NUMBER") { fail .Unsupported }
     let mark = p.start()
+    let first = p.cursor.index
     let imag = imaginary_token(p)
     let left = atom_literal(mut p, mark)?
     if negative {
@@ -204,10 +205,17 @@ fn pattern_literal(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalE
         left = p.arena.expr(.UnaryOp { op: .USub, operand: left }, span)
     }
     if !p.at("PLUS") && !p.at("MINUS") { return left }
-    if imag { fail .Unsupported }
+    if imag {
+        p.failure = .ComplexPart { first, real: true }
+        fail .Unsupported
+    }
     let op: coral.ast.Binary = if p.at("PLUS") { .Add } else { .Sub }
     p.advance()?
-    if !p.at("NUMBER") || !imaginary_token(p) { fail .Unsupported }
+    if !p.at("NUMBER") { fail .Unsupported }
+    if !imaginary_token(p) {
+        p.failure = .ComplexPart { first: p.cursor.index, real: false }
+        fail .Unsupported
+    }
     let right_start = p.start()
     let right = atom_literal(mut p, right_start)?
     let span = p.location(start)
@@ -228,7 +236,7 @@ fn mapping_pattern(mut p: Parser, depth: u64, start: Mark) -> coral.ast.PatternI
         }
         let mark = p.start()
         if p.at("NAME") && !p.at_word("True") && !p.at_word("False") && !p.at_word("None") {
-            if !p.name_followed("DOT")? { fail .Unsupported }
+            if !p.name_followed("DOT")? { p.advance()?; fail .Unsupported }
             keys.push(pattern_path(mut p, mark)?)
         } else { keys.push(pattern_literal(mut p, mark)?) }
         p.expect("COLON")?
@@ -251,7 +259,7 @@ fn class_pattern(mut p: Parser, depth: u64, start: Mark, cls: coral.ast.ExprId)
         if p.name_followed("EQUAL")? {
             // In the mixed production the positional wildcard consumes
             // an initial underscore before the keyword list can start.
-            if !positional.is_empty() && attrs.is_empty() && p.at_word("_") { fail .Unsupported }
+            if !positional.is_empty() && attrs.is_empty() && p.at_word("_") { p.advance()?; fail .Unsupported }
             attrs.push(p.identifier()?)
             p.advance()?
             keywords.push(case_pattern(mut p, depth)?)

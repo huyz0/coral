@@ -277,7 +277,7 @@ fn replacement(mut p: Parser, mut parts: StringParts, mut capture: DebugCapture,
         if format_spec.is_some() { p.failure = .Field(.Format) }
         else if explicit { p.failure = .Field(.Conversion) }
         else if debug { p.failure = .Field(.Debug) }
-        else if !p.at("NAME") && !p.at("NUMBER") && !p.at("STRING") && !p.at("ELLIPSIS") {
+        else if p.at_word("for") || (!p.at("NAME") && !p.at("NUMBER") && !p.at("STRING") && !p.at("ELLIPSIS")) {
             p.failure = .Field(.Delimiter)
         }
         fail .Unsupported

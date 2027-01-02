@@ -36,7 +36,7 @@ fn special_input(raw: [u8], exec: bool) -> Vec<u8> {
 fn buffer_source(raw: [u8], exec: bool) -> Source fails { SourceError } {
     let cookie = declaration(raw, 0)
     if cookie.is_empty() { return source_bytes(raw)? }
-    let encoding = encoding_of(cookie, false)?
+    let encoding = encoding_of(cookie, false) ?? return source_bytes(raw)?
     if !(encoding is .Special(_)) && !(encoding is .Variable(code) && code >= 14) {
         return source_bytes(raw)?
     }
