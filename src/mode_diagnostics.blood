@@ -240,7 +240,7 @@ fn feature_issue(p: Parser, file: str, mode: InputMode) -> Option<Diagnostic> fa
 // indent comparison. Public tokenization already drained the stack at
 // EOF. Probe layout with a non-whitespace sentinel, never passed to the
 // parser or used in the displayed diagnostic text.
-fn single_margin_issue(source: Source, file: str) -> Option<Diagnostic> fails { SourceError } {
+fn single_margin_issue(source: Source, file: str, required: u64) -> Option<Diagnostic> fails { SourceError } {
     let end = source.normalized.len()
     let text = source.normalized.clone()
     text.push("x")
@@ -253,14 +253,21 @@ fn single_margin_issue(source: Source, file: str) -> Option<Diagnostic> fails { 
         }
         return .None
     }
+    let actual: u64 = 0
     for t in tokens {
-        if t.kind == "INDENT" && t.end == end {
+        if t.kind == "DEDENT" && t.end == end { actual += 1 }
+        if required > 0 && t.kind == "INDENT" && t.end == end {
             let d = syntax_span(source, file, end, end, "unexpected indent", .Single)?
             d.category = "IndentationError"
             d.offset -= 1
             d.end_offset = .Some(-1)
             return .Some(move d)
         }
+    }
+    if actual < required {
+        let d = syntax_span(source, file, end, end, "invalid syntax", .Single)?
+        d.offset = 0; d.end_offset = .Some(0)
+        return .Some(move d)
     }
     .None
 }
@@ -297,7 +304,7 @@ fn mode_failure(source: Source, file: str, mode: InputMode, options: ParseOption
     }
     if p.at("ENDMARKER") && mode == .Single && i > 0 && tokens[i-1].kind == "DEDENT" {
         if p.scanner.layout.unfinished_margin {
-            let issue = single_margin_issue(source, file)?
+            let issue = single_margin_issue(source, file, 1)?
             if issue.is_some() { return issue }
         }
         let d = syntax_span(source, file, t.start, t.end, "invalid syntax", mode)?

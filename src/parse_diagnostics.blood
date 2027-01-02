@@ -580,6 +580,18 @@ fn handler_issue(p: Parser, s: Source, file: str, mode: InputMode)
     let at = p.stream.tokens[p.cursor.index].start
     let eof = at == s.normalized.len()
     let terminated = at > 0 && s.normalized.byte(at-1) == 10
+    if mode == .Single && eof && !terminated && p.at("DEDENT") {
+        // An inner try can end before all the implicit EOF dedents.
+        // Count only the levels already consumed by its suite and
+        // require the unfinished margin to close that many levels.
+        let index = p.cursor.index
+        while index > 0 && p.stream.tokens[index-1].kind == "DEDENT" { index -= 1 }
+        if index > 0 && p.stream.tokens[index-1].kind == "NL" &&
+            p.stream.tokens[index-1].start == at {
+            let issue = single_margin_issue(s, file, p.cursor.index-index)?
+            if issue.is_some() { return issue }
+        }
+    }
     if eof && terminated { at -= 1 }
     let suffix: u64 = if eof && (mode == .Exec || terminated) { 1 } else { 0 }
     let d = scan_point(s, file, at, msg, suffix == 1 || mode == .Exec || s.at_normalized(at)?.line < s.lines.len())?

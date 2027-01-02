@@ -47,11 +47,29 @@ def check(stage, exe):
             for mode in ("single", "exec")}, batch
 
 
+def nested_margins(stage, exe):
+    blocks = ("try:\n    pass", "if ready:\n    pass", "try:\n    if ok:\n        pass",
+              "if ready:\n    try:\n        pass", "try:\n\tpass",
+              "try:\n    pass\nexcept:\n    pass")
+    tails = ("  ", "   ", "    ", "     ", "        ", "\t", "    \t", "\t ", " \t",
+             "  j", " \tq", "\tq", "      x", "\n   ", "    # hi\n   ")
+    batch = []
+    for i, (block, tail) in enumerate(product(blocks, tails)):
+        raw = (block+"\n"+tail).encode()
+        row, entries, wires = observe(exe, stage/"input.py", "boundary", str(i), "single", raw)
+        require(upstream.exact(row), (i, row))
+        batch.append((entries, wires))
+    require(len(batch) == 90, "nested margin controls")
+    return batch
+
+
 def main():
     oracle.reference()
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as tmp:
         stage = Path(tmp)
-        counts, batch = check(stage, build_adapter(stage))
+        exe = build_adapter(stage)
+        counts, batch = check(stage, exe)
+        margins = nested_margins(stage, exe)
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as tmp:
         stage = Path(tmp)
         exe = upstream.adapter(stage)
@@ -60,7 +78,9 @@ def main():
             require(upstream.exact(row), row)
     vm = engine.vm(batch, 2)
     require(vm == 240, vm)
-    print(json.dumps(dict(vm=vm, text=60, **counts)))
+    nested = engine.vm(margins, 2)
+    require(nested == 180, nested)
+    print(json.dumps(dict(vm=vm, text=60, nested=nested, **counts)))
 
 
 if __name__ == "__main__":
