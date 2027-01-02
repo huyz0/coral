@@ -115,6 +115,7 @@ fn singleton_forms(p: Parser, end: u64) -> Vec<Enclosure> {
 fn enclosed_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
     let forms = enclosure_run(mut p)
     if forms.is_empty() { return primary_atom(mut p, depth, start)? }
+    let retry = display_retry_level(p, depth, forms)
     let pending: Vec<PendingEnclosure> = []
     for form in forms {
         let at = p.start()
@@ -133,7 +134,18 @@ fn enclosed_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
         pending.push(PendingEnclosure { form, start: at, head })
     }
     let inner = p.start()
-    let value = primary(mut p, depth+1, inner)?
+    let last: u64 = if p.at("LSQB") { 31 } else if p.at("LBRACE") { 30 } else { 0 }
+    let value = primary(mut p, depth+1, inner) catch {
+        EvalError.Unsupported => {
+            // Only a failed grammar pass enters the invalid rules.
+            // Scanner errors and literal decoding never spend this budget.
+            if retry+last >= 6000 && last != 0 && p.scan_error.is_none() && p.failure is .Other {
+                fail .ParserDepth
+            }
+            fail .Unsupported
+        }
+        _ => ?
+    }
     while !pending.is_empty() {
         let .Some(frame) = pending.try_pop() else { fail .Unsupported }
         let comma = p.at("COMMA")

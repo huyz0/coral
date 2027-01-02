@@ -5,12 +5,33 @@ fn parser_depth_issue() -> Diagnostic {
         lineno: 0, offset: 0, msg: "Parser stack overflowed - Python source too complex to parse" }
 }
 
+fn prefix_operator(p: Parser, i: u64) -> bool {
+    let t = p.stream.tokens[i]
+    t.exact == "PLUS" || t.exact == "MINUS" || t.exact == "TILDE" ||
+        (t.kind == "NAME" && p.stream.source.normalized[t.start..t.end] == "not")
+}
+
+// An unknown enclosing path still has a proved suffix. The leftmost
+// retained sign may be binary. Count the others and the final factor
+// and power rules. This bound cannot depend on the token window size
+// for a run with at least MAXSTACK pending prefixes.
+fn prefix_floor(p: Parser) -> u64 {
+    let n: u64 = 1
+    let i = p.cursor.index
+    while i > 0 {
+        i -= 1
+        let t = p.stream.tokens[i]
+        if t.kind == "COMMENT" || t.kind == "NL" { continue }
+        if !prefix_operator(p, i) { break }
+        n += 1
+    }
+    n
+}
+
 // The generated 3.12 parser increments level before each rule, even
 // for a failed alternative. Count the active path, never total tokens.
-// Returning zero charges only the pending prefix run when the outer
-// path cannot be proved from the retained window.
 fn prefix_frames(p: Parser) -> u64 {
-    if p.stream.tokens[0].start != 0 { return 0 }
+    if p.stream.tokens[0].start != 0 { return prefix_floor(p) }
     let c = p.stream.cursor()
     // File has file/statements/loop/statement, single has interactive/
     // statement_newline. Both use simple_stmts/simple_stmt followed by
@@ -20,9 +41,10 @@ fn prefix_frames(p: Parser) -> u64 {
     }
     if p.entry == .FuncType {
         while c.index < p.cursor.index && p.stream.tokens[c.index].exact != "RARROW" { c.bump(p.stream) }
-        if c.index == p.cursor.index { return 0 }
+        if c.index == p.cursor.index { return prefix_floor(p) }
         c.bump(p.stream)
     }
+    let target = p.entry == .Exec || p.entry == .Single
     if c.index < p.cursor.index && p.stream.tokens[c.index].kind == "NAME" {
         let next = c
         next.bump(p.stream)
@@ -30,13 +52,33 @@ fn prefix_frames(p: Parser) -> u64 {
         if op == "EQUAL" && (p.entry == .Exec || p.entry == .Single) {
             // assignment and its RHS helper precede star_expressions.
             base += 2
+            target = false
             c = next
             c.bump(p.stream)
         } else if op == "LPAR" && (p.entry == .Exec || p.entry == .Single) {
             // A possible target enters the generator lookahead via
             // assignment, helper, target, t_primary/raw, genexp, helper.
             base += 5
+            target = false
             c = next
+            c.bump(p.stream)
+        }
+    }
+    // A leading parenthesis in a statement enters the assignment
+    // target probe via t_primary and tuple. A second parenthesis
+    // enters single_target. Further groups, like groups inside eval,
+    // descend through expression to atom and the tuple's first item.
+    if target && c.index < p.cursor.index && p.stream.tokens[c.index].exact == "LPAR" {
+        base += 9
+        c.bump(p.stream)
+        if c.index < p.cursor.index && p.stream.tokens[c.index].exact == "LPAR" {
+            base += 1
+            c.bump(p.stream)
+        }
+    }
+    if target || p.entry == .Eval {
+        while c.index < p.cursor.index && p.stream.tokens[c.index].exact == "LPAR" {
+            base += 28
             c.bump(p.stream)
         }
     }
@@ -44,9 +86,7 @@ fn prefix_frames(p: Parser) -> u64 {
     // stack. A binary operator or unrelated expression disqualifies
     // this path. Trivia does not spend a grammar frame.
     while c.index < p.cursor.index {
-        let t = p.stream.tokens[c.index]
-        if t.exact != "PLUS" && t.exact != "MINUS" && t.exact != "TILDE" &&
-            !(t.kind == "NAME" && p.stream.source.normalized[t.start..t.end] == "not") { return 0 }
+        if !prefix_operator(p, c.index) { return prefix_floor(p) }
         base += 1
         c.bump(p.stream)
     }
