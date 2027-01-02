@@ -57,7 +57,8 @@ pub fn main() -> u8 fails { std.sys.IoError, EvalError } {
         }
         if !command && !file.starts_with("/") { file = std.sys.Fs.resolve(file)? }
         let run = machine_run(move source, file, command, false, false, false)?
-        if !run.output.is_empty() { std.sys.Stdio.write_out(std.bytes.of_str(run.output))? }
+        if !run.output_raw.is_empty() { std.sys.Stdio.write_out(run.output_raw)? }
+        else if !run.output.is_empty() { std.sys.Stdio.write_out(std.bytes.of_str(run.output))? }
         if !run.error.is_empty() { std.sys.Stdio.write_err_bytes(std.bytes.of_str(run.error))? }
         return if run.raised { 1 } else { 0 }
     }

@@ -72,9 +72,9 @@ fn static_exception(category: str, arena: coral.ast.Arena, ids: Vec<coral.ast.Ex
             if v.family == .Int {
                 failed = true
                 raw = v.digits.clone()
-            } else if v.family == .Text && (tuple || category == "KeyError") && error.arg_units.is_empty() {
-                // A single surrogate-bearing argument can be transported
-                // losslessly when the message itself uses repr.
+            } else if v.family == .Text && error.arg_units.is_empty() {
+                // Keep the original units for the transcript. Only the
+                // displayed message uses stderr backslash replacement.
                 kind = "codepoints"
                 error.arg_units = v.units.clone()
             } else { fail .Unsupported }
@@ -82,6 +82,12 @@ fn static_exception(category: str, arena: coral.ast.Arena, ids: Vec<coral.ast.Ex
         if !args.is_empty() { error.message.push(", ") }
         if v.family == .Text && (tuple || category == "KeyError") {
             error.message.push(quoted_units(v))
+        } else if kind == "codepoints" {
+            for n in v.units {
+                if n >= 0xd800 && n <= 0xdfff {
+                    error.message.push("\\u${std.text.fmt_hex_u64(n, 4)}")
+                } else { error.message.push_scalar(std.arena.narrow_u32(n)) }
+            }
         } else { error.message.push(raw) }
         error.arg_kinds.push(move kind)
         args.push(move raw)

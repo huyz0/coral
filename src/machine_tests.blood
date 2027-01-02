@@ -243,3 +243,32 @@ test "machine declines constructors outside the static exception subset" {
         assert (try machine_run(move text, "<string>", true, false, false, false)) is .Err(.Unsupported)
     }
 }
+
+test "machine preserves raw stdout, committed prefixes and encoding error boundaries" {
+    let s = "print('π')\nprint('a\\udc80b', '\\udcff')\nprint(6, 'x\\udc80\\udfff\\udc81', 9)"
+    let direct = machine_run(source_text(s)?, "<string>", true, true, false, true)?
+    let paused = machine_run(source_text(s)?, "<string>", true, true, true, true)?
+    assert std.json.encode(direct) == std.json.encode(paused)
+    let bytes: Vec<u8> = [207,128,10,97,128,98,32,255,10,54,32]
+    assert direct.output.is_empty() && direct.output_raw.len() == bytes.len()
+    for i in 0..bytes.len() { assert direct.output_raw[i] == bytes[i] }
+    assert direct.events[direct.events.len()-1].output_bytes == bytes.len()
+    assert direct.escaped == .Some(0) && direct.error.contains("characters in position 2-3")
+    let failure = direct.faults[0]
+    assert failure.category == "UnicodeEncodeError"
+    assert failure.arg_units[1] == 0xdc80 && failure.arg_units[3] == 0xdc81
+    assert failure.args[2] == "2" && failure.args[3] == "4"
+    let recovered = "try:\n print('\\udc80', 'bad\\ud800')\nexcept UnicodeEncodeError:\n print('ok')"
+    let trace = machine_transcript(recovered, "<string>", true, true, false)?
+    assert trace.contains("\"output_raw\":[128,32,111,107,10]")
+}
+
+test "machine escapes stderr but retains the original exception argument" {
+    let s = "print(6)\nraise ValueError('π\\udfff🌊') from KeyError('\\udc80')"
+    machine_check(s, "6\n", "ValueError: π\\udfff🌊")?
+    let run = machine_run(source_text(s)?, "example.py", false, true, true, true)?
+    assert run.output_raw.is_empty() && run.error.contains("KeyError: '\\udc80'")
+    let fault = run.faults[1]
+    assert fault.arg_kinds[0] == "codepoints" && fault.arg_units.len() == 3
+    assert fault.arg_units[1] == 0xdfff && fault.cause == .Some(0)
+}
