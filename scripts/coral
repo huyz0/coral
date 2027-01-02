@@ -317,7 +317,7 @@ def qualification(full):
 def warning_qualification():
     report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"warning_events.py",
                                timeout=420))
-    if report != dict(examples=79, native=948, vm=948, frozen=36, controls=5):
+    if report != dict(examples=91, native=1092, vm=1092, frozen=36, controls=5):
         raise ValueError(f"incomplete warning comparison: {report}")
     return report
 

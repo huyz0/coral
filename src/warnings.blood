@@ -25,29 +25,84 @@ fn numeric_kind(kind: str) -> bool {
     kind == "int" || kind == "bool" || kind == "float" || kind == "complex"
 }
 
+// Bounded arithmetic here only decides whether a compiler fold is safe.
+// Preserve the literal digits in the AST for later execution.
 fn Arena.small_integer(a: Arena, id: ExprId) -> Option<i64> {
-    let current = id
-    let negative = false
-    loop {
-        match a.expressions[current.index].node {
+    let work: Vec<FoldStep> = [FoldStep { id }]
+    let values: Vec<i64> = []
+    while !work.is_empty() {
+        let .Some(step) = work.try_pop() else { return .None }
+        match a.expressions[step.id.index].node {
             .UnaryOp { op, operand } => {
-                if op == .USub { negative = !negative }
-                else if op != .UAdd { return .None }
-                current = operand
+                if !step.finish {
+                    work.push(FoldStep { id: step.id, finish: true })
+                    work.push(FoldStep { id: operand })
+                    continue
+                }
+                let .Some(n) = values.try_pop() else { return .None }
+                if op == .USub { values.push(-n) }
+                else if op == .UAdd { values.push(n) }
+                else if op == .Not { values.push(if n == 0 { 1 } else { 0 }) }
+                else { return .None }
             }
             .Constant { value, .. } => {
-                if value is .Bool(b) { return .Some(if b { 1 } else { 0 }) }
-                let .Int(digits) = value else { return .None }
+                if value is .Bool(b) { values.push(if b { 1 } else { 0 }); continue }
+                let digits = match value {
+                    .Int(text) => text.clone(),
+                    .RadixInt(text) => {
+                        if text.len() > 132 { return .None }
+                        radix_decimal(text)
+                    }
+                    _ => return .None
+                }
                 let n = std.num.parse_u64(digits) catch { _ => return .None }
                 if n > 9223372036854775807 { return .None }
-                return .Some(if negative { -n.to_i64() } else { n.to_i64() })
+                values.push(n.to_i64())
+            }
+            .BinOp { left, right, op } => {
+                if !step.finish {
+                    work.push(FoldStep { id: step.id, finish: true })
+                    work.push(FoldStep { id: right })
+                    work.push(FoldStep { id: left })
+                    continue
+                }
+                let .Some(y) = values.try_pop() else { return .None }
+                let .Some(x) = values.try_pop() else { return .None }
+                if x < -2147483647 || x > 2147483647 || y < -2147483647 || y > 2147483647 {
+                    return .None
+                }
+                if op == .Add { values.push(x+y) }
+                else if op == .Sub { values.push(x-y) }
+                else if op == .Mult { values.push(x*y) }
+                else { return .None }
             }
             _ => return .None
         }
     }
-    .None
+    values.try_pop()
 }
 
+fn Arena.nonzero_literal(a: Arena, id: ExprId) -> bool {
+    let current = id
+    loop {
+        if a.expressions[current.index].node is .UnaryOp { op, operand } {
+            if op == .USub || op == .UAdd { current = operand; continue }
+        }
+        break
+    }
+    if a.expressions[current.index].node is .Constant { value, .. } {
+        if value is .Float(text) {
+            let n = std.num.parse_f64(text) catch { _ => return false }
+            return n != 0.0
+        }
+        if value is .Imaginary(text) {
+            let n = std.num.parse_f64(text) catch { _ => return false }
+            return n != 0.0
+        }
+    }
+    let .Some(n) = a.small_integer(id) else { return false }
+    n != 0
+}
 fn magnitude_bits(n: i64) -> u64 {
     let value = if n < 0 { -n } else { n }
     let bits: u64 = 0
@@ -106,8 +161,7 @@ fn Arena.folded_binary(a: Arena, op: Binary, x: ExprId, y: ExprId, left: str, ri
     let complex = left == "complex" || right == "complex"
     let floating = left == "float" || right == "float"
     if op == .Div || op == .FloorDiv || op == .Mod {
-        let .Some(divisor) = a.small_integer(y) else { return "" }
-        if divisor == 0 { return "" }
+        if !a.nonzero_literal(y) { return "" }
         if complex { return if op == .Div { "complex" } else { "" } }
         if op == .Div || floating { return "float" }
         return "int"
@@ -117,6 +171,11 @@ fn Arena.folded_binary(a: Arena, op: Binary, x: ExprId, y: ExprId, left: str, ri
         if floating { return "float" }
         if op == .Mult && (a.small_integer(x).is_none() || a.small_integer(y).is_none()) { return "" }
         return "int"
+    }
+    if op == .Pow && left == "float" {
+        let .Some(exponent) = a.small_integer(y) else { return "" }
+        if exponent < 0 && !a.nonzero_literal(x) { return "" }
+        return "float"
     }
     if complex || floating { return "" }
     if op == .BitOr || op == .BitAnd || op == .BitXor {
