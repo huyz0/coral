@@ -240,6 +240,22 @@ def eof_checks():
     return [generate(i+2000, cases[i:i+6]) for i in range(0, len(cases), 6)], len(cases)
 
 
+def malformed_joins():
+    samples = ["a\\ z", "  \\foo", "\\\n\\ z", 'f"{x\n  \\λx']
+    for name in ("λ", "z", "界", "𐀀"):
+        for suffix in ("\\ a", " \\xyz", "\\λx\r\n", "\\ bad\nnext", "\\\na\\ z"):
+            samples.append(name+suffix)
+    cases = []
+    for text in samples:
+        raw = text.encode()
+        issue = exception(raw)
+        require(issue and issue[:2] == ("TokenError", "unexpected character after line continuation character"),
+                (raw, issue))
+        cases.append((raw, issue))
+    require(len(cases) == 24, "malformed join control count")
+    return [generate(i+3000, cases[i:i+6]) for i in range(0, len(cases), 6)], len(cases)
+
+
 if __name__ == "__main__":
     oracle.reference()
     suite, result = check()
@@ -247,5 +263,6 @@ if __name__ == "__main__":
         stage = Path(folder)
         extra, result["followup"] = recheck(stage, single_tables.build_adapter(stage))
     eof, result["eof"] = eof_checks()
-    single_tables.run_tables(suite+extra+eof)
+    joins, result["joins"] = malformed_joins()
+    single_tables.run_tables(suite+extra+eof+joins)
     print(json.dumps(result))
