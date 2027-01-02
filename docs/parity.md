@@ -271,10 +271,20 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native nested keyword CLI | complete outcomes per lane per budget | 10 / 10 | 0 | 0 | 0 | 0 |
 | Native nested malformed controls | five errors under two masks per budget | 10 / 10 | 0 | 0 | 0 | 0 |
 | Native and VM reduced diagnostics | two masks per distinct reduction | 192 / 192 | 0 | 0 | 0 | 0 |
+| Native and VM definition indentation | exec per engine and mask | 50 / 50 | 0 | 0 | 0 | 0 |
+| File and command definition indentation | complete outcomes per lane | 50 / 50 | 0 | 0 | 0 | 0 |
+| Native and VM leading comma | exec per engine and mask | 40 / 40 | 0 | 0 | 0 | 0 |
+| File and command leading comma | complete outcomes per lane | 40 / 40 | 0 | 0 | 0 | 0 |
 | General syntax and diagnostics | partial, bounded expressions and statements | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |
 | Native [flat addition chains](findings/m1-12-flat.md) | three lengths in command and file modes | 6 / 6 | 0 | 0 | 0 | 0 |
+
+The [independent qualification](findings/m1-12-qualification.md) records
+40 held-out originals and 40 single-byte deletions, including six legal
+edits. Both native compiler lanes matched all 80 observations after two
+repairs. Keep those results separate from installed inputs and authored
+regressions. Full frontend parity and dedicated-host performance remain open.
 
 The [qualification rows](findings/m1-12.md) count distinct inputs to each
 interface. Use bytes for public tokens, mode and bytes within each fixed

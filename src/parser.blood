@@ -150,15 +150,17 @@ fn parse_print_module(move source: Source, filename: str, mut issue: Option<Diag
                 // the current expression. Revisit them only if the
                 // failed window contains a possible grammar boundary.
                 let retry = !p.scanner.modes.frames.is_empty()
+                let after_open = false
                 for t in p.stream.tokens {
                     // A function parameter or invalid walrus can already
                     // have failed before the scanner reports an open group.
                     if t.kind == "NEWLINE" || t.kind == "INDENT" || t.exact == "COLON" ||
-                        t.exact == "EQUAL" || t.exact == "COLONEQUAL" ||
+                        t.exact == "EQUAL" || t.exact == "COLONEQUAL" || (after_open && t.exact == "COMMA") ||
                         (t.kind == "NAME" && p.stream.source.normalized[t.start..t.end] == "def") {
                         retry = true
                         break
                     }
+                    after_open = t.exact == "LPAR" || t.exact == "LSQB" || t.exact == "LBRACE"
                 }
                 if retry { issue = module_issue(p.stream.source, filename) }
                 else { issue = scan_issue(p.stream.source, p.stream.tokens, p.scanner, error, filename) }

@@ -397,6 +397,7 @@ fn failed_before_indent(source: Source, move tokens: Vec<Token>, mode: InputMode
     if p.failure is .CallOrder { .. } || p.failure is .Handler || p.failure is .Statement(.Target { .. }) ||
         p.at("LESS") || p.at("NEWLINE") || p.at("COLON") || p.at("NAME") { return true }
     if !(p.failure is .Other) { return false }
+    if rejected_definition(p) { return true }
     let .Some(left) = p.disjunction else { return false }
     if p.at("NAME") && (p.name_followed("EQUAL") ?? false) && left.end == p.end { return true }
     if !p.at("STRING") && !(p.at_word("except") && left.first > 0 &&
@@ -728,4 +729,28 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
     }
     if prior.is_some() { return prior }
     issue
+}
+
+// The decorator grammar requires a newline after its expression.
+// A comma following a matrix multiplication is a valid tuple separator,
+// so require the @ to be the first significant token on a logical line.
+fn rejected_definition(p: Parser) -> bool {
+    if p.at("COMMA") && p.disjunction is .Some(left) && left.first > 0 && left.end == p.end {
+        let i = left.first-1
+        if p.stream.tokens[i].exact != "AT" { return false }
+        while i > 0 {
+            i -= 1
+            let kind = p.stream.tokens[i].kind
+            if kind == "NL" || kind == "COMMENT" { continue }
+            return kind == "NEWLINE" || kind == "INDENT" || kind == "DEDENT" || kind == "ENCODING"
+        }
+        return true
+    }
+    // A definition requires a name before the parameter or base list.
+    if p.at("LPAR") && p.cursor.index > 0 {
+        let prev = p.stream.tokens[p.cursor.index-1]
+        let word = p.stream.source.normalized[prev.start..prev.end]
+        return prev.kind == "NAME" && (word == "class" || word == "def")
+    }
+    false
 }
