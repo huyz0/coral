@@ -12,6 +12,6 @@ mkdir -p build
 # compiler reports success. Publish atomically only after checking the output.
 stage=$(mktemp -d build/release.XXXXXXXX)
 trap 'rm -f "$stage/coral"; rmdir "$stage"' EXIT
-.toolchain/blood build --release --opt 2 -o "$stage/coral"
+.toolchain/blood build --release --opt s -o "$stage/coral"
 test -f "$stage/coral" && test -x "$stage/coral" || exit 1
 mv -T "$stage/coral" build/coral
