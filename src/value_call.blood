@@ -85,7 +85,8 @@ fn parse_conversion(v: Scalar, name: str) -> OutcomeData fails { EvalError } {
         return .Value(decimal_scalar(n.to_str()))
     }
     if name == "complex" {
-        if valid && (try complex_string(clean)) is .Ok(value) { return move value }
+        if !valid { return .Error("ValueError", "could not convert string to complex: ${quoted_units(v)}") }
+        if (try complex_string(clean)) is .Ok(value) { return move value }
         return .Error("ValueError", "complex() arg is a malformed string")
     }
     if valid && (try float_component(clean)) is .Ok(n) { return real_result(n) }
@@ -229,4 +230,14 @@ test "M2 scalar conversion checks type before size" {
     let .Ok(s) = value_literal(mut p, .Text("١٢٣"))? else { fail EvalError.Unsupported }
     let .Ok(k) = value_call(mut p, "int", [s])? else { fail EvalError.Unsupported }
     assert value_bounded(p,k)? == 123
+}
+
+test "M2 scalar complex rejects malformed separators before parsing" {
+    let p = value_pool()
+    for text in ["1__2", "0b_11", "_1", "1_", "1._2j"] {
+        let .Ok(h) = value_literal(mut p, .Text(text.clone()))? else { fail EvalError.Unsupported }
+        let .Raise(issue) = value_call(mut p, "complex", [h])? else { fail EvalError.Unsupported }
+        assert issue.category == "ValueError"
+        assert issue.message == "could not convert string to complex: '$text'"
+    }
 }
