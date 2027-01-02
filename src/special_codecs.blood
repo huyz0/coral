@@ -58,6 +58,9 @@ struct SpecialBuffer {
     stop: u64 = 0,
     detail: str = "",
     label: str = "",
+    surrogate: u64 = 0,
+    first: u64 = 0,
+    after: u64 = 0,
 }
 
 fn SpecialBuffer.issue(mut b: SpecialBuffer, at: u64, stop: u64, detail: str) -> bool {
@@ -72,10 +75,40 @@ fn SpecialBuffer.put(mut b: SpecialBuffer, point: u64, end: u64) {
     b.ends.push(end)
 }
 
+// An escape may decode to isolated Python UTF-16 surrogate units.
+// Defer the UTF-8 encoding error until the entire input has decoded:
+// a subsequent malformed escape takes precedence. No surrogate enters
+// a Blood string and no invalid text is returned to a caller.
+fn SpecialBuffer.unpaired(mut b: SpecialBuffer, point: u64, start: u64, end: u64) {
+    if b.surrogate == 0 {
+        b.surrogate = point
+        b.first = b.ends.len()
+        b.after = b.first
+        b.at = start
+    }
+    if b.ends.len() == b.after { b.after += 1 }
+    b.ends.push(end)
+}
+
 fn special_run(raw: [u8], code: u64, mut b: SpecialBuffer) -> bool {
+    if code > 2 { return special_other(raw, code, mut b) }
+    let ok = if code == 0 { special_seven(raw, mut b) } else { special_escape(raw, code == 1, mut b) }
+    if !ok || b.surrogate == 0 { return ok }
+    b.label = ""
+    b.detail = surrogate_reason(b.surrogate, b.first, b.after)
+    false
+}
+
+fn surrogate_reason(point: u64, first: u64, after: u64) -> str {
+    let last = after-1
+    let hex = std.text.fmt_hex_u64(point, 4)
+    let span = if first == last { "character '\\u$hex' in position $first" }
+        else { "characters in position $first-$last" }
+    "'utf-8' codec can't encode $span: surrogates not allowed"
+}
+
+fn special_other(raw: [u8], code: u64, mut b: SpecialBuffer) -> bool {
     if raw.is_empty() { return true }
-    if code == 0 { return special_seven(raw, mut b) }
-    if code == 1 || code == 2 { return special_escape(raw, code == 1, mut b) }
     if code == 3 || code == 7 { return special_domain(raw, code == 3, mut b) }
     if code < 11 { return special_wide(raw, code, mut b) }
     if code == 11 { return b.issue(0, 0, "undefined encoding") }

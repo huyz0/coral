@@ -30,9 +30,8 @@ fn special_escape(raw: [u8], verbatim: bool, mut b: SpecialBuffer) -> bool {
                 let why = if verbatim { "\\Uxxxxxxxx out of range" } else { "illegal Unicode character" }
                 return b.issue(start, i, why)
             }
-            // Blood strings cannot contain isolated Python surrogate units.
-            if point >= 55296 && point < 57344 { return b.issue(start, i, "surrogates not allowed") }
-            b.put(point, i)
+            if point >= 55296 && point < 57344 { b.unpaired(point, start, i) }
+            else { b.put(point, i) }
         } else if verbatim {
             b.put(92, i-1)
             b.put(kind.to_u64(), i)
@@ -106,14 +105,16 @@ fn special_seven(raw: [u8], mut b: SpecialBuffer) -> bool {
             let point = bits/scale
             bits %= scale
             if high != 0 {
-                if point < 56320 || point >= 57344 { return b.issue(start, i, "surrogates not allowed") }
-                point = 65536+(high-55296)*1024+(point-56320)
+                if point < 56320 || point >= 57344 { b.unpaired(high, start, i) }
+                else { point = 65536+(high-55296)*1024+(point-56320) }
                 high = 0
-            } else if point >= 55296 && point < 56320 {
+            }
+            if point >= 55296 && point < 56320 {
                 high = point
                 continue
             } else if point >= 56320 && point < 57344 {
-                return b.issue(start, i, "surrogates not allowed")
+                b.unpaired(point, start, i)
+                continue
             }
             b.put(point, i)
         }
@@ -124,7 +125,7 @@ fn special_seven(raw: [u8], mut b: SpecialBuffer) -> bool {
         if i == start+1 { return b.issue(start, i+1, "ill-formed sequence") }
         if scale >= 64 { return b.issue(start, i+1, "partial character in shift sequence") }
         if bits != 0 { return b.issue(start, i+1, "non-zero padding bits in shift sequence") }
-        if high != 0 { return b.issue(start, i+1, "surrogates not allowed") }
+        if high != 0 { b.unpaired(high, start, i) }
         if raw[i] == 45 {
             i += 1
             let last = b.ends.len()-1
