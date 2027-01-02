@@ -1,7 +1,7 @@
 namespace coral
 
 @derive(Copy)
-pub enum EvalError { Unsupported, Limit, ObjectDepth, CompilerDepth }
+pub enum EvalError { Unsupported, Limit, ParserDepth, ObjectDepth, CompilerDepth }
 
 fn bounded(n: i64) -> i64 fails { EvalError } {
     if n > 1000000000 || n < -1000000000 { fail .Limit }

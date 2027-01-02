@@ -883,6 +883,7 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         if walk != .Objects { return context_issue(p.arena, root, p.flags.annotations, file) }
         return .None
     }
+    if parsed is .Err(.ParserDepth) { return .Some(parser_depth_issue()) }
     if !(parsed is .Err(.Unsupported)) { return .None }
     let i = p.cursor.index
     let t = p.stream.tokens[i]

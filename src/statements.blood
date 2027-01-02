@@ -46,6 +46,7 @@ fn parse_observed(move source: Source, mode: InputMode, options: ParseOptions,
 
 fn grammar_root(mut p: Parser, mode: InputMode, move ignores: Vec<coral.ast.TypeIgnore>)
     -> coral.ast.Root fails { EvalError } {
+    p.entry = mode
     if mode == .Eval || mode == .FuncType {
         let root = if mode == .Eval { eval_root(mut p)? } else { function_type(mut p)? }
         // Both roots require an end marker without a pending indent.

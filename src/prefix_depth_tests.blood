@@ -1,0 +1,15 @@
+namespace coral
+
+test "PEG prefix depth is independent of AST and compiler traversal budgets" {
+    let run = std.text.repeat("-", 5969)
+    let _ = frontend(source_text("${run}x")?, .Exec, 12, 1024)?
+    assert (try frontend(source_text("${run}0")?, .Exec, 12, 0)) is .Err(.ParserDepth)
+}
+
+test "PEG prefix overflow reports a resource failure before walking the tree" {
+    let run = std.text.repeat("~", 10000)
+    let .Some(d) = grammar_issue(source_text("${run}x")?, "prefix", .Eval, true)
+        else { fail EvalError.Unsupported }
+    assert d.stage == "resource" && d.category == "MemoryError"
+    assert d.msg == "Parser stack overflowed - Python source too complex to parse"
+}
