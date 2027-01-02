@@ -106,9 +106,10 @@ pub fn TokenStream.record(s: TokenStream, i: u64) -> TokenRecord fails { SourceE
             row.start_column += 1
         }
         if t.kind == "NEWLINE" || t.kind == "NL" {
-            if t.kind == "NL" && row.text == "\r" { row.text = "" }
+            let final_cr = row.text == "\r"
+            if t.kind == "NL" && final_cr { row.text = "" }
             row.end_line = a.line
-            row.end_column = row.start_column + (if b.decoded-a.decoded == 1 && s.source.decoded.byte(a.decoded) == 13 { 2 } else if row.text.len() == 2 { 2 } else { 1 })
+            row.end_column = row.start_column + (if final_cr || row.text.len() == 2 { 2 } else { 1 })
         }
     }
     row
@@ -206,12 +207,19 @@ fn Scanner.fill(mut scanner: Scanner, text: str, mut tokens: Vec<Token>, target:
         // past it, retaining CR in the following token's spelling.
         if c == 13 {
             if i+1 >= text.len() || text.byte(i+1) >= 128 { fail .BareCR }
+            let c = text.byte(i+1)
+            if c < 32 || c == 127 { fail .InvalidCharacter }
             let following = literal_extent(text, i+1)
-            if following.kind == "NUMBER" || following.kind == "STRING" {
+            if following.kind == "NUMBER" || (lit_quote(c) && following.kind == "STRING") {
                 i = following.end
                 emit(mut tokens, following.kind, start, i)
             } else {
+                scanner.layout.bracket(c) catch { _ => fail .Layout }
                 i += 2
+                let limit = i
+                while limit < text.len() && limit < start+4 && text.byte(limit) < 128 { limit += 1 }
+                while limit > i && operator_kind(text[start+1..limit]) == "" { limit -= 1 }
+                i = limit
                 emit(mut tokens, "OP", start, i)
             }
             continue
@@ -252,6 +260,22 @@ pub fn scan(move source: Source) -> TokenStream fails { ScanError } {
     let stream = start_stream(move source)?
     let scanner = Scanner { layout: new_layout() }
     scanner.fill(stream.source.normalized, mut stream.tokens, std.u64.MAX)?
+    if stream.source.token_lines {
+        // A comment-only readline stays blank even when an internal CR
+        // makes the rest of the chunk visible as additional tokens.
+        let first = true
+        let blank = false
+        for j in 0..stream.tokens.len() {
+            let kind = stream.tokens[j].kind
+            if kind == "ENCODING" { continue }
+            if first { blank = kind == "COMMENT" }
+            first = kind == "NL" || kind == "NEWLINE"
+            if blank && kind == "NEWLINE" {
+                stream.tokens[j].kind = "NL"
+                stream.tokens[j].exact = "NL"
+            }
+        }
+    }
     stream
 }
 
