@@ -3,106 +3,6 @@ namespace coral
 @derive(Copy)
 pub enum EvalError { Unsupported, Limit, ParserDepth, ObjectDepth, CompilerDepth }
 
-fn bounded(n: i64) -> i64 fails { EvalError } {
-    if n > 1000000000 || n < -1000000000 { fail .Limit }
-    n
-}
-
-// A flat chain produces a left-deep tree. Walk it without consuming the
-// host call stack, still checking each intermediate in evaluation order.
-@derive(Copy)
-enum Step {
-    Visit(coral.ast.ExprId), Unary(coral.ast.Unary), Binary(coral.ast.Binary)
-}
-
-// The scratch stacks are local to one module. Each successful statement
-// empties both stacks and failures abort the module.
-struct Evaluator { steps: Vec<Step> = [], values: Vec<i64> = [] }
-
-fn Evaluator.arithmetic(mut ev: Evaluator, arena: coral.ast.Arena, root: coral.ast.ExprId)
-    -> i64 fails { EvalError } {
-    ev.steps.push(.Visit(root))
-    while !ev.steps.is_empty() {
-        let step = ev.steps.pop() catch { _ => fail .Unsupported }
-        match step {
-            .Visit(id) => {
-                let .Some(e) = arena.expression(id) else { fail .Unsupported }
-                match e.node {
-                    .Constant { value, kind } => {
-                        let .Int(digits) = value else { fail .Unsupported }
-                        if kind.is_some() || digits.is_empty() { fail .Unsupported }
-                        let n: i64 = 0
-                        for i in 0..digits.len() {
-                            let c = digits.byte(i)
-                            if !std.text.is_ascii_digit(c) { fail .Unsupported }
-                            n = bounded(n * 10 + (c - 48).to_i64())?
-                        }
-                        ev.values.push(n)
-                    }
-                    .UnaryOp { op, operand } => {
-                        ev.steps.push(.Unary(op))
-                        ev.steps.push(.Visit(operand))
-                    }
-                    .BinOp { left, op, right } => {
-                        ev.steps.push(.Binary(op))
-                        ev.steps.push(.Visit(right))
-                        ev.steps.push(.Visit(left))
-                    }
-                    _ => fail .Unsupported
-                }
-            }
-            .Unary(op) => {
-                let n = ev.values.pop() catch { _ => fail .Unsupported }
-                match op {
-                    .UAdd => ev.values.push(n),
-                    .USub => ev.values.push(-n),
-                    _ => fail .Unsupported
-                }
-            }
-            .Binary(op) => {
-                let right = ev.values.pop() catch { _ => fail .Unsupported }
-                let left = ev.values.pop() catch { _ => fail .Unsupported }
-                let n = match op {
-                    .Add => left + right,
-                    .Sub => left - right,
-                    .Mult => left * right,
-                    _ => fail .Unsupported
-                }
-                ev.values.push(bounded(n)?)
-            }
-        }
-    }
-    ev.values.pop() catch { _ => fail .Unsupported }
-}
-
-fn Evaluator.print_value(mut ev: Evaluator, arena: coral.ast.Arena, stmt: coral.ast.StmtId)
-    -> i64 fails { EvalError } {
-    let .Some(s) = arena.statement(stmt) else { fail .Unsupported }
-    let .Expr(expr) = s.node else { fail .Unsupported }
-    let .Some(e) = arena.expression(expr) else { fail .Unsupported }
-    let .Call { func, args, keywords } = e.node else { fail .Unsupported }
-    let .Some(f) = arena.expression(func) else { fail .Unsupported }
-    let .Name { id, ctx } = f.node else { fail .Unsupported }
-    if id != "print" || ctx != .Load || args.len() != 1 || !keywords.is_empty() {
-        fail .Unsupported
-    }
-    ev.arithmetic(arena, args[0])?
-}
-
-fn evaluate(module: ParsedModule) -> str fails { EvalError } {
-    let .Module { body, type_ignores } = module.root else { fail .Unsupported }
-    if !type_ignores.is_empty() { fail .Unsupported }
-    let ev = Evaluator {}
-    if module.arena.inert_module(body) { return "" }
-    let result = ""
-    for stmt in body {
-        let n = ev.print_value(module.arena, stmt)?
-        std.text.push_i64(mut result, n)
-        result.push("\n")
-    }
-    result
-}
-
 pub fn eval_line(line: str) -> i64 fails { EvalError } {
     let source = source_text(line) catch { _ => fail .Unsupported }
     let module = parse_module(move source)?
@@ -155,22 +55,12 @@ pub fn main() -> u8 fails { std.sys.IoError, EvalError } {
         if !command && source.decoded.count("\r") != source.decoded.len()-source.normalized.len() {
             source = source_text(source.decoded) catch { _ => fail EvalError.Unsupported }
         }
-        let issue: Option<Diagnostic> = .None
-        let parsed = try parse_print_module(move source, file, mut issue)
-        if issue is .Some(d) {
-            if !command && !file.starts_with("/") { d.filename = std.sys.Fs.resolve(file)? }
-            std.sys.Stdio.write_err_bytes(std.bytes.of_str(d.render()))?
-            return 1
-        }
-        let .Ok(module) = parsed else { fail EvalError.Unsupported }
-        if module.arena.chain_limit(.Command, module.root) {
-            let d = recursion_issue(false)
-            std.sys.Stdio.write_err_bytes(std.bytes.of_str(d.render()))?
-            return 1
-        }
-        let output = evaluate(module)?
-        std.sys.Stdio.write_out(std.bytes.of_str(output))?
-        return 0
+        if !command && !file.starts_with("/") { file = std.sys.Fs.resolve(file)? }
+        let run = machine_run(move source, file, command, false, false, false)?
+        if !run.output_raw.is_empty() { std.sys.Stdio.write_out(run.output_raw)? }
+        else if !run.output.is_empty() { std.sys.Stdio.write_out(std.bytes.of_str(run.output))? }
+        if !run.error.is_empty() { std.sys.Stdio.write_err_bytes(std.bytes.of_str(run.error))? }
+        return if run.raised { 1 } else { 0 }
     }
 }
 

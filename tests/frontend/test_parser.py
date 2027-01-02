@@ -110,7 +110,7 @@ def check(stage):
                 if reference[:2] != (1, b"") or observed != reference:
                     raise ValueError((key, lane, reference, observed))
                 counts[lane]["matched"] += 1
-            elif key in LIMIT or key in DEFERRED:
+            elif key == "assignment":
                 if observed != FAILURE:
                     raise ValueError((key, lane, observed))
                 counts[lane]["unsupported"] += 1

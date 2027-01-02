@@ -11,5 +11,9 @@
   {"id": "M1-10", "title": "Statement grammar", "needs": ["M1-09"], "status": "done", "owner": null, "evidence": "findings/m1-10.md"},
   {"id": "M1-11", "title": "Syntax diagnostics", "needs": ["M1-10"], "status": "done", "owner": null, "evidence": "findings/m1-11.md"},
   {"id": "M1-12", "title": "Independent frontend qualification", "needs": ["M1-11"], "status": "done", "owner": null, "evidence": "findings/m1-12-qualification.md"},
-  {"id": "M1-13", "title": "Source fidelity milestone exit", "needs": ["M1-12"], "status": "done", "owner": null, "evidence": "findings/m1-exit.md"}
+  {"id": "M1-13", "title": "Source fidelity milestone exit", "needs": ["M1-12"], "status": "done", "owner": null, "evidence": "findings/m1-exit.md"},
+  {"id": "M2-01", "title": "Verified instructions and frames", "needs": ["M1-13"], "status": "done", "owner": null, "evidence": "findings/m2-execution.md"},
+  {"id": "M2-02", "title": "Integer operations", "needs": ["M1-13"], "status": "done", "owner": null, "evidence": "findings/m2-execution.md"},
+  {"id": "M2-03", "title": "Values and runtime errors", "needs": ["M1-13"], "status": "done", "owner": null, "evidence": "findings/m2-execution.md"},
+  {"id": "M2-04", "title": "Independent execution qualification", "needs": ["M2-01", "M2-02", "M2-03"], "status": "done", "owner": null, "evidence": "findings/m2-execution.md"}
 ]

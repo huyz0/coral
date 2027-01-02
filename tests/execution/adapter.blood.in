@@ -1,0 +1,25 @@
+namespace coral.execution_test
+
+// The release executable exposes no controls for frame recovery or profiling.
+pub fn main() fails { coral.EvalError, std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 4 { fail coral.EvalError.Unsupported }
+        let raw = std.sys.Fs.read(args[0])?
+        let text = std.text.from_utf8_slice(raw) catch { _ => fail coral.EvalError.Unsupported }
+        let report = ""
+        if args[1] == "bounded" {
+            if args[2] == "command" { report = coral.execute("${text}\n")? }
+            else { report = coral.execute(text)? }
+        } else if args[1] == "command" || args[1] == "file" {
+            let command = args[1] == "command"
+            let file = if command { "<string>" } else { args[0].clone() }
+            report = coral.machine_transcript(text, file, command, args[2] == "pause", args[3] == "count")?
+        } else {
+            let n = std.num.parse_u64(args[2]) catch { _ => fail coral.EvalError.Unsupported }
+            if args[1] == "cost" { report = coral.machine_cost(text, n, args[3] == "count")? }
+            else { report = coral.machine_primitive(text, n, args[1])? }
+        }
+        std.sys.Stdio.write_out(std.bytes.of_str(report))?
+    }
+}

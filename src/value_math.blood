@@ -1,0 +1,250 @@
+namespace coral
+
+fn integral(v: Scalar) -> bool { v.family == .Int || v.family == .Bool }
+fn numeric(v: Scalar) -> bool { integral(v) || v.family == .Float || v.family == .Complex }
+fn sequence_value(v: Scalar) -> bool { v.family == .Text || v.family == .Bytes }
+fn as_real(v: Scalar) -> f64 fails { EvalError } {
+    if integral(v) { return integer_float(v.digits)? }
+    v.real
+}
+
+fn value_unary(mut pool: ValuePool, op: coral.ast.Unary, x: Handle) -> Outcome fails { EvalError } {
+    if op == .Not { return truth_result(!value_truth(pool, x)) }
+    let v: view Scalar = pool.objects[x.index]
+    if op == .Invert && integral(v) {
+        let n = integer_invert(v.digits)?
+        return pool.store(decimal_scalar(n))?
+    }
+    if !numeric(v) || op == .Invert {
+        let sign = match op { .Invert => "~", .USub => "-", _ => "+" }
+        return fault("TypeError", "bad operand type for unary ${sign}: '${scalar_name(v)}'")
+    }
+    if op == .UAdd && v.family != .Bool { return .Ok(x) }
+    if integral(v) {
+        let digits = if op == .USub { integer_binary(.Sub, "0", v.digits)? } else { v.digits.clone() }
+        return pool.store(decimal_scalar(digits))?
+    }
+    let n = Scalar { family: v.family, real: -v.real, imag: -v.imag }
+    pool.store(move n)?
+}
+
+fn binary_sign(op: coral.ast.Binary) -> str {
+    match op {
+        .Add => "+", .Sub => "-", .Mult => "*", .Div => "/", .FloorDiv => "//",
+        .Pow => "** or pow()", .Mod => "%", .BitAnd => "&", .BitOr => "|",
+        .BitXor => "^", .LShift => "<<", .RShift => ">>", .MatMult => "@"
+    }
+}
+
+fn sequence_repeat(v: Scalar, count: Scalar) -> OutcomeData fails { EvalError } {
+    if !integral(count) {
+        return .Error("TypeError", "can't multiply sequence by non-int of type '${scalar_name(count)}'")
+    }
+    let n = std.num.parse_i64(count.digits) catch { _ =>
+        return .Error("OverflowError", "cannot fit 'int' into an index-sized integer") }
+    let result = Scalar { family: v.family }
+    if n > 0 && !v.units.is_empty() {
+        if n.to_u64() > 4194304 / v.units.len() { fail .Limit }
+        for i in 0..n.to_u64() {
+            for c in v.units { result.units.push(c) }
+        }
+    }
+    .Value(move result)
+}
+
+// No allocation in the pool until the operands are no longer borrowed.
+enum OutcomeData { Value(Scalar), Error(str, str), Boolean(bool) }
+
+fn integer_op(op: coral.ast.Binary, a: Scalar, b: Scalar) -> OutcomeData fails { EvalError } {
+    if b.digits == "0" {
+        if op == .Mod { return .Error("ZeroDivisionError", "integer modulo by zero") }
+        if op == .FloorDiv { return .Error("ZeroDivisionError", "integer division or modulo by zero") }
+        if op == .Div { return .Error("ZeroDivisionError", "division by zero") }
+    }
+    if (op == .LShift || op == .RShift) && b.digits.starts_with("-") {
+        return .Error("ValueError", "negative shift count")
+    }
+    if op == .Div {
+        let n = integer_ratio(a.digits, b.digits) catch { _ =>
+            return .Error("OverflowError", "integer division result too large for a float") }
+        return .Value(Scalar { family: .Float, real: n })
+    }
+    let digits = integer_binary(op, a.digits, b.digits)?
+    if a.family == .Bool && b.family == .Bool && (op == .BitAnd || op == .BitOr || op == .BitXor) {
+        return .Boolean(digits != "0")
+    }
+    .Value(decimal_scalar(digits))
+}
+
+fn real_result(n: f64) -> OutcomeData { .Value(Scalar { family: .Float, real: n }) }
+fn complex_result(x: f64, y: f64) -> OutcomeData { .Value(Scalar { family: .Complex, real: x, imag: y }) }
+
+fn complex_divide(a: f64, b: f64, c: f64, d: f64) -> OutcomeData {
+    if c == 0.0 && d == 0.0 { return .Error("ZeroDivisionError", "complex division by zero") }
+    if std.f64.abs(c) >= std.f64.abs(d) {
+        let r = d/c
+        let den = c+d*r
+        return complex_result((a+b*r)/den, (b-a*r)/den)
+    }
+    let r = c/d
+    let den = d+c*r
+    complex_result((a*r+b)/den, (b*r-a)/den)
+}
+
+fn floating_divmod(x: f64, y: f64, modulo: bool) -> OutcomeData {
+    if y == 0.0 {
+        return .Error("ZeroDivisionError", if modulo { "float modulo" } else { "float floor division by zero" })
+    }
+    let rem = std.f64.copysign(std.f64.rem_euclid(std.f64.abs(x), std.f64.abs(y)), x)
+    let q = (x-rem)/y
+    if rem != 0.0 {
+        if (y < 0.0) != (rem < 0.0) { rem += y; q -= 1.0 }
+    } else { rem = std.f64.copysign(0.0, y) }
+    if modulo { return real_result(rem) }
+    if q == 0.0 { return real_result(std.f64.copysign(0.0, x/y)) }
+    let floor = std.f64.floor(q)
+    real_result(if q-floor > 0.5 { floor+1.0 } else { floor })
+}
+
+fn scalar_binary(op: coral.ast.Binary, a: Scalar, b: Scalar) -> OutcomeData fails { EvalError } {
+    if op == .Add && sequence_value(a) {
+        if a.family != b.family {
+            if a.family == .Bytes { return .Error("TypeError", "can't concat ${scalar_name(b)} to bytes") }
+            return .Error("TypeError", "can only concatenate str (not \"${scalar_name(b)}\") to str")
+        }
+        if a.units.len()+b.units.len() > 4194304 { fail .Limit }
+        let result = a.clone()
+        for c in b.units { result.units.push(c) }
+        return .Value(move result)
+    }
+    if op == .Mult && sequence_value(a) { return sequence_repeat(a, b)? }
+    if op == .Mult && sequence_value(b) { return sequence_repeat(b, a)? }
+    if integral(a) && integral(b) && op != .MatMult && !(op == .Pow && b.digits.starts_with("-")) {
+        return integer_op(op, a, b)?
+    }
+    // Resolve unsupported slots before numeric conversion. Coercing a
+    // huge integer for an unavailable bitwise operation masks TypeError.
+    let real_pair = a.family != .Complex && b.family != .Complex
+    let arithmetic = op == .Add || op == .Sub || op == .Mult || op == .Div || op == .Pow ||
+        (real_pair && (op == .Mod || op == .FloorDiv))
+    if arithmetic && numeric(a) && numeric(b) {
+        let x = as_real(a) catch { _ => return .Error("OverflowError", "int too large to convert to float") }
+        let y = as_real(b) catch { _ => return .Error("OverflowError", "int too large to convert to float") }
+        if a.family == .Complex || b.family == .Complex {
+            let u = a.imag
+            let v = b.imag
+            match op {
+                .Add => return complex_result(x+y, u+v),
+                .Sub => return complex_result(x-y, u-v),
+                .Mult => return complex_result(x*y-u*v, x*v+u*y),
+                .Div => return complex_divide(x,u,y,v),
+                .Pow => return complex_power(x,u,y,v)?,
+                _ => {}
+            }
+        } else {
+            match op {
+                .Add => return real_result(x+y),
+                .Sub => return real_result(x-y),
+                .Mult => return real_result(x*y),
+                .Div => {
+                    if y == 0.0 { return .Error("ZeroDivisionError", "float division by zero") }
+                    return real_result(x/y)
+                }
+                .FloorDiv | .Mod => return floating_divmod(x, y, op == .Mod),
+                .Pow => {
+                    if x == 0.0 && y < 0.0 {
+                        return .Error("ZeroDivisionError", "0.0 cannot be raised to a negative power")
+                    }
+                    if x < 0.0 && y != std.f64.floor(y) { return complex_power(x,0.0,y,0.0)? }
+                    let z = std.f64.pow(x, y)
+                    if std.f64.is_infinite(z) && std.f64.is_finite(x) && std.f64.is_finite(y) {
+                        return .Error("OverflowError", "(34, 'Numerical result out of range')")
+                    }
+                    return real_result(z)
+                }
+                _ => {}
+            }
+        }
+    }
+    .Error("TypeError", "unsupported operand type(s) for ${binary_sign(op)}: '${scalar_name(a)}' and '${scalar_name(b)}'")
+}
+
+fn complex_power(a: f64, b: f64, c: f64, d: f64) -> OutcomeData fails { EvalError } {
+    if c == 0.0 && d == 0.0 { return complex_result(1.0, 0.0) }
+    if a == 0.0 && b == 0.0 {
+        if c < 0.0 || d != 0.0 { return .Error("ZeroDivisionError", "0.0 to a negative or complex power") }
+        return complex_result(0.0, 0.0)
+    }
+    if d == 0.0 && std.f64.abs(c) <= 100.0 && std.f64.floor(c) == c {
+        let x = a
+        let y = b
+        let u: f64 = 1.0
+        let v: f64 = 0.0
+        let n = std.f64.abs(c)
+        while n > 0.0 {
+            let next = std.f64.floor(n/2.0)
+            if next*2.0 != n {
+                let old = u
+                u = u*x-v*y
+                v = old*y+v*x
+            }
+            let old = x
+            x = x*x-y*y
+            y = 2.0*old*y
+            n = next
+        }
+        if std.f64.is_infinite(u) || std.f64.is_infinite(v) { return .Error("OverflowError", "complex exponentiation") }
+        if c < 0.0 { return complex_divide(1.0,0.0,u,v) }
+        return complex_result(u,v)
+    }
+    let magnitude = std.f64.hypot(a,b)
+    let angle = std.f64.atan2(b,a)
+    let r = std.f64.pow(magnitude, c)
+    let theta = angle*c
+    if d != 0.0 {
+        r /= std.f64.exp(angle*d)
+        theta += d*std.f64.ln(magnitude)
+    }
+    if std.f64.is_infinite(r) { return .Error("OverflowError", "complex exponentiation") }
+    complex_result(r*std.f64.cos(theta), r*std.f64.sin(theta))
+}
+
+fn value_binary(mut pool: ValuePool, op: coral.ast.Binary, a: Handle, b: Handle) -> Outcome fails { EvalError } {
+    let result = scalar_binary(op, pool.objects[a.index], pool.objects[b.index])?
+    match result {
+        .Value(v) => pool.store(v.clone())?,
+        .Boolean(t) => truth_result(t),
+        .Error(category, message) => {
+            if category == "OverflowError" && op == .Pow && message.starts_with("(34,") {
+                return .Raise(PyFault { category: category.clone(), message: message.clone(),
+                    args: .Some(["34", "Numerical result out of range"]), arg_kinds: ["int","str"] })
+            }
+            fault(category, message)
+        }
+    }
+}
+
+test "M2 scalar negative division" {
+    let p = value_pool()
+    let .Ok(a) = value_literal(mut p, .Int("3"))? else { fail EvalError.Unsupported }
+    let .Ok(x) = value_unary(mut p, .USub, a)? else { fail EvalError.Unsupported }
+    let .Ok(y) = value_literal(mut p, .Int("2"))? else { fail EvalError.Unsupported }
+    let .Ok(z) = value_binary(mut p, .FloorDiv, x, y)? else { fail EvalError.Unsupported }
+    assert value_bounded(p, z)? == -2
+}
+
+test "M2 scalar reflected repetition, bool promotion, and fallback" {
+    let p = value_pool()
+    let .Ok(x) = value_literal(mut p, .Bool(true))? else { fail EvalError.Unsupported }
+    let .Ok(y) = value_literal(mut p, .Text("hi"))? else { fail EvalError.Unsupported }
+    let .Ok(a) = value_binary(mut p, .Mult, x, y)? else { fail EvalError.Unsupported }
+    let .Ok(b) = value_binary(mut p, .Mult, y, x)? else { fail EvalError.Unsupported }
+    let out = ""
+    assert value_print(p, a, mut out)? is .None
+    assert value_print(p, b, mut out)? is .None
+    assert out == "hihi"
+    let .Ok(n) = value_binary(mut p, .Add, x, x)? else { fail EvalError.Unsupported }
+    let .Ok(m) = value_literal(mut p, .Int("2"))? else { fail EvalError.Unsupported }
+    assert n == m && n != x
+    assert value_binary(mut p, .Sub, x, y)? is .Raise(_)
+}

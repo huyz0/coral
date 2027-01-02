@@ -1,0 +1,274 @@
+namespace coral
+
+fn fixture_code(words: Vec<u64>) -> MachineCode {
+    let c = MachineCode { version: 23, words: words.clone(), constants: [.Int("8")] }
+    for _ in words {
+        c.ranges.push(MachineRange { line: 1, column: 0, end_line: 1, end_column: 1 })
+    }
+    c
+}
+
+test "machine rejects malformed instructions before execution" {
+    // Unknown opcode, bad constant/local/call, operand in HALT, underflow,
+    // wrong terminal depth, misaligned payload, outside branch, backedge,
+    // fallthrough into a handler, missing cleanup and inconsistent join.
+    let mutations: Vec<Vec<u64>> = [
+        [], [255,0], [257,2,0], [9,2,0], [4,2,0], [256], [2,0], [1,0],
+        [261,0], [4101,0], [5,0], [11,0], [12,0], [1,6150,1,0],
+        [13], [0,0], [1,3,0], [1,256+16,2,0], [14,0], [1,1,289,2,0]
+    ]
+    for words in mutations {
+        assert (try machine_verify(fixture_code(words))) is .Err(.Unsupported)
+    }
+    let missing = fixture_code([0])
+    missing.ranges.clear()
+    assert (try machine_verify(move missing)) is .Err(.Unsupported)
+    let bad = fixture_code([0])
+    bad.ranges[0].column = 4
+    assert (try machine_verify(move bad)) is .Err(.Unsupported)
+    let offsets = fixture_code([0])
+    offsets.public_offsets = [0,2]
+    assert (try machine_verify(move offsets)) is .Err(.Unsupported)
+}
+
+fn handler_code() -> MachineCode {
+    // NOP, JUMP past CATCH/LEAVE, HALT.
+    let c = fixture_code([13,8197,11,12,0])
+    c.handlers.push(MachineHandler { start: 0, limit: 1, target: 2, stack: 0, level: 0, category: "" })
+    c
+}
+
+test "machine handler and version validation" {
+    let code = machine_verify(handler_code())?
+    for i in 0..7 {
+        let bad = handler_code()
+        if i == 0 { bad.handlers[0].stack = 1 }
+        if i == 1 { bad.handlers[0].target = 7 }
+        if i == 2 { bad.handlers[0].target = 1 }
+        if i == 3 { bad.handlers[0].level = 1 }
+        if i == 4 { bad.handlers[0].start = 1 }
+        if i == 5 { bad.handlers[0].limit = 3 }
+        if i == 6 { bad.words[1] = 4101 }
+        assert (try machine_verify(move bad)) is .Err(.Unsupported)
+    }
+    let f = machine_frame(code, false)
+    let stale = MachineSites { version: 24 }
+    let trace = MachineTrace {}
+    assert (try dispatch(code, mut f, mut stale, mut trace, false)) is .Err(.Unsupported)
+    f.version = 24
+    assert (try restore_machine(code, move f)) is .Err(.Unsupported)
+}
+
+test "machine roots, locals and restoration across a write" {
+    let c = fixture_code([1,10,9,259,2,0])
+    c.locals = 1
+    let code = machine_verify(move c)?
+    let frame = machine_frame(code, false)
+    assert frame.roots().is_empty()
+    let sites = machine_sites(code, true)
+    let trace = MachineTrace { enabled: true }
+    dispatch(code, mut frame, mut sites, mut trace, true)?
+    assert frame.output == "8\n"
+    assert frame.roots().len() == 1
+    assert trace.events[2].roots == 2
+    assert trace.events[3].effect.commits
+    for n in sites.counts { assert n == 1 }
+    dispatch(code, mut frame, mut sites, mut trace, true)?
+    assert frame.output == "8\n" && trace.events.len() == 6
+    let saved = frame.snapshot()
+    saved.slots[0] = .Some(Handle { index: std.u64.MAX })
+    assert (try restore_machine(code, move saved)) is .Err(.Unsupported)
+}
+
+fn machine_check(input: str, expected: str, problem: str) fails { EvalError } {
+    let text = source_text(input) catch { _ => fail .Unsupported }
+    let direct = machine_run(text.clone(), "<string>", true, true, false, true)?
+    let restored = machine_run(text.clone(), "<string>", true, true, true, true)?
+    let plain = machine_run(move text, "<string>", true, false, false, false)?
+    assert std.json.encode(direct) == std.json.encode(restored)
+    assert plain.output == expected && direct.output == expected
+    assert plain.error == direct.error && plain.raised == direct.raised
+    assert plain.sites.is_empty() && plain.events.is_empty()
+    if problem.is_empty() { assert direct.error.is_empty() && !direct.raised }
+    else { assert direct.error.contains(problem) }
+    let count: u64 = 0
+    for n in direct.sites { count += n }
+    assert count == direct.events.len()
+}
+
+test "machine short circuits preserve operand identity and call order" {
+    machine_check("print(1 or 1//0, 0 and print(4), 2 if True else print(5))", "1 0 2\n", "")?
+    machine_check("print(None is print(1) is print(2), 3<2<print(3))", "1\n2\nTrue False\n", "")?
+    machine_check("print(1 is 1)", "True\n", "SyntaxWarning")?
+    machine_check("print('x\\q')", "x\\q\n", "SyntaxWarning")?
+}
+
+test "machine output before exceptions and whole module rejection" {
+    machine_check("print(1)\nprint(2,print(3),1/0)", "1\n3\n", "ZeroDivisionError")?
+    machine_check("print('sent', '\\ud800', 'not sent')", "sent ", "UnicodeEncodeError")?
+    machine_check("print(1)\nprint(2+)", "", "SyntaxError")?
+    machine_check("print(1)\nprint('a'+3)", "1\n", "TypeError")?
+}
+
+test "machine nested handlers, implicit context and explicit cause" {
+    machine_check("try:\n print(1/0)\nexcept ValueError:\n pass", "", "ZeroDivisionError")?
+    machine_check("try:\n try:\n  1/0\n except TypeError:\n  print(1)\nexcept ArithmeticError:\n print(2)", "2\n", "")?
+    machine_check("try:\n 1/0\nexcept:\n raise ValueError('x')", "", "During handling")?
+    machine_check("raise TypeError('bad') from ValueError('test')", "", "direct cause")?
+    machine_check("try:\n 1/0\nexcept:\n raise", "", "ZeroDivisionError")?
+    let text = source_text("try:\n 1/0\nexcept:\n raise TypeError('bad') from None") catch { _ => fail EvalError.Unsupported }
+    let run = machine_run(move text, "<string>", true, false, true, false)?
+    assert run.error.contains("TypeError") && !run.error.contains("ZeroDivisionError")
+}
+
+test "machine byte span and counter accounting" {
+    let text = source_text("print('π',2+3)") catch { _ => fail EvalError.Unsupported }
+    let run = machine_run(move text, "<string>", true, true, false, true)?
+    assert run.output == "π 5\n"
+    let .Some(stats) = run.stats else { fail EvalError.Unsupported }
+    assert stats.instructions == 7 && stats.stack_peak == 3
+    assert stats.instruction_bytes == 56 && stats.metadata_bytes == 112 && stats.counter_bytes == 56
+    let add = run.events[3]
+    assert add.opcode == opcode(.Binary(.Add)) && add.range.column == 11 && add.range.end_column == 14
+    assert add.before == 3 && add.after == 2
+    assert machine_cost("print(2+3)", 3, true)?.contains("\"output_bytes\":6")
+    assert machine_primitive("a\nb\n", 3, "bytes")?.contains("\"checksum\":6")
+    assert machine_primitive("π", 3, "unicode")?.contains("\"checksum\":2880")
+    assert machine_primitive("007", 3, "integer")?.contains("\"checksum\":3")
+    assert machine_primitive("abcd", 3, "dispatch")?.contains("\"checksum\":15")
+}
+
+test "machine encoding exhaustively classifies the low byte" {
+    for n in 0..256 {
+        let word = (std.u64.MAX-255)+n
+        if n == 15 || n > 42 {
+            assert (try operation(word)) is .Err(.Unsupported)
+        } else {
+            assert opcode(operation(word)?) == n
+        }
+    }
+}
+
+test "machine exception graph includes suppressed context and raw arguments" {
+    let source = source_text("try:\n 1/0\nexcept:\n raise ValueError('') from KeyError('x')") catch { _ => fail EvalError.Unsupported }
+    let run = machine_run(move source, "<string>", true, true, true, true)?
+    assert run.escaped == .Some(2) && run.faults.len() == 3
+    let first = run.faults[0]
+    assert first.args.len() == 1 && first.args[0] == "division by zero"
+    assert first.category == "ZeroDivisionError" && first.has_trace
+    let cause = run.faults[1]
+    assert cause.args.len() == 1 && cause.args[0] == "x"
+    assert cause.category == "KeyError" && cause.message == "'x'" && !cause.has_trace
+    let last = run.faults[2]
+    assert last.args.len() == 1 && last.args[0].is_empty()
+    assert last.context == .Some(0) && last.cause == .Some(1)
+    assert last.suppress_context && last.has_trace && last.site == cause.site && last.site > first.site
+    let empty = source_text("raise ValueError") catch { _ => fail EvalError.Unsupported }
+    let noargs = machine_run(move empty, "<string>", true, true, false, false)?
+    assert noargs.faults[0].args.is_empty()
+}
+
+test "machine decimal limit precedes all effects and compiler checks" {
+    let large = "9".repeat(4301)
+    let grouped = "9_".repeat(4300)
+    for expr in [large.clone(), "-$large", "1+$large", "${grouped}9", "False and $large"] {
+        let text = "print(77)\nprint($expr)"
+        for command in [true, false] {
+            let file = if command { "<string>" } else { "case.py" }
+            let run = machine_run(source_text(text)?, file, command, true, true, true)?
+            assert run.raised && run.output.is_empty() && run.faults.is_empty()
+            assert run.events.is_empty() && run.stats.is_none()
+            assert run.error.contains("SyntaxError: Exceeds the limit (4300 digits)")
+            assert run.error.contains("value has 4301 digits")
+            if command { assert run.error.contains(expr) }
+            else { assert run.error.contains("${expr[0..993]}\nSyntaxError:") }
+        }
+    }
+    let earlier = machine_run(source_text("return\nprint($large)")?, "<string>", true, true, false, false)?
+    assert earlier.error.contains("value has 4301 digits")
+    let syntax = machine_run(source_text("print(+)\nprint($large)")?, "<string>", true, true, false, false)?
+    assert syntax.error.contains("SyntaxError: invalid syntax")
+    let limit = "9".repeat(4300)
+    let zeros = "0".repeat(5000)
+    let hex = "f".repeat(4301)
+    let ok = machine_run(source_text("print($limit)\nprint($zeros)\nprint(bool(0x$hex))")?,
+        "<string>", true, false, false, false)?
+    assert !ok.raised && ok.output == "$limit\n0\nTrue\n"
+}
+
+test "machine refuses stale stack and malformed constant payloads" {
+    let code = machine_verify(fixture_code([1,2,0]))?
+    let stale = machine_frame(code, false)
+    stale.next = 1
+    assert (try restore_machine(code, move stale)) is .Err(.Unsupported)
+    let malformed: Vec<coral.ast.Literal> = [
+        .RadixInt(""), .Float(""), .Imaginary(""),
+        .Int("oops"), .Int(""), .Int("05"), .RadixInt("0xg"), .Float("nan"),
+        .Imaginary("2j"), .CodePoints([1114112])
+    ]
+    for bad in malformed {
+        let raw = fixture_code([1,259,2,257,2,0])
+        raw.constants.push(bad.clone())
+        assert (try machine_verify(move raw)) is .Err(.Unsupported)
+    }
+}
+
+test "machine preserves typed raised arguments through cause and context" {
+    let s = "print(87)\ntry:\n 1/0\nexcept:\n raise KeyError('p', None, 18, False, -0.0, 3j, b'x', ...) from ValueError(-3)"
+    let expected = "('p', None, 18, False, -0.0, 3j, b'x', Ellipsis)"
+    machine_check(s, "87\n", expected)?
+    let run = machine_run(source_text(s)?, "test.py", false, true, true, false)?
+    assert run.escaped == .Some(2) && run.faults.len() == 3
+    let cause = run.faults[1]
+    assert !cause.has_trace && cause.arg_kinds[0] == "int" && cause.args[0] == "-3"
+    let fault = run.faults[2]
+    assert fault.context == .Some(0) && fault.cause == .Some(1) && fault.suppress_context
+    assert fault.message == expected && fault.category == "KeyError"
+    let kinds = ["str", "NoneType", "int", "bool", "float", "complex", "bytes", "ellipsis"]
+    let args = ["p", "None", "18", "False", "-0.0", "3j", "b'x'", "Ellipsis"]
+    assert fault.args.len() == args.len() && fault.arg_kinds.len() == kinds.len()
+    for i in 0..args.len() {
+        assert fault.args[i] == args[i] && fault.arg_kinds[i] == kinds[i]
+    }
+    machine_check("raise TypeError(None)", "", "TypeError: None")?
+    machine_check("raise ValueError(-1-2j)", "", "ValueError: (-1-2j)")?
+    machine_check("raise KeyError('')", "", "KeyError: ''")?
+    machine_check("try:\n raise KeyError(0)\nexcept:\n raise TypeError(False)", "", "During handling")?
+}
+
+test "machine declines constructors outside the static exception subset" {
+    for s in ["raise ValueError(print(1))", "raise ValueError(a=1)", "raise OSError(2, 'x')",
+              "raise UnicodeDecodeError(1)", "raise LookupError('\\ud800', '\\ud801')"] {
+        let text = source_text(s)?
+        assert (try machine_run(move text, "<string>", true, false, false, false)) is .Err(.Unsupported)
+    }
+}
+
+test "machine preserves raw stdout, committed prefixes and encoding error boundaries" {
+    let s = "print('π')\nprint('a\\udc80b', '\\udcff')\nprint(6, 'x\\udc80\\udfff\\udc81', 9)"
+    let direct = machine_run(source_text(s)?, "<string>", true, true, false, true)?
+    let paused = machine_run(source_text(s)?, "<string>", true, true, true, true)?
+    assert std.json.encode(direct) == std.json.encode(paused)
+    let bytes: Vec<u8> = [207,128,10,97,128,98,32,255,10,54,32]
+    assert direct.output.is_empty() && direct.output_raw.len() == bytes.len()
+    for i in 0..bytes.len() { assert direct.output_raw[i] == bytes[i] }
+    assert direct.events[direct.events.len()-1].output_bytes == bytes.len()
+    assert direct.escaped == .Some(0) && direct.error.contains("characters in position 2-3")
+    let failure = direct.faults[0]
+    assert failure.category == "UnicodeEncodeError"
+    assert failure.arg_units[1] == 0xdc80 && failure.arg_units[3] == 0xdc81
+    assert failure.args[2] == "2" && failure.args[3] == "4"
+    let recovered = "try:\n print('\\udc80', 'bad\\ud800')\nexcept UnicodeEncodeError:\n print('ok')"
+    let trace = machine_transcript(recovered, "<string>", true, true, false)?
+    assert trace.contains("\"output_raw\":[128,32,111,107,10]")
+}
+
+test "machine escapes stderr but retains the original exception argument" {
+    let s = "print(6)\nraise ValueError('π\\udfff🌊') from KeyError('\\udc80')"
+    machine_check(s, "6\n", "ValueError: π\\udfff🌊")?
+    let run = machine_run(source_text(s)?, "example.py", false, true, true, true)?
+    assert run.output_raw.is_empty() && run.error.contains("KeyError: '\\udc80'")
+    let fault = run.faults[1]
+    assert fault.arg_kinds[0] == "codepoints" && fault.arg_units.len() == 3
+    assert fault.arg_units[1] == 0xdfff && fault.cause == .Some(0)
+}

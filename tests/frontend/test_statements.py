@@ -234,7 +234,11 @@ def cli_check(stage):
         path.write_text(raw)
         for args in (("-c", raw), (path,)):
             expected = FAILURE
-            if suffix in ("def f(x=1,y): pass", "import a,", "a =", "if x:\n pass\nelse:", "return 1", "def g(x,x): pass",
+            if suffix == "pass":
+                expected = run(sys.executable, "-I", *args)
+                if expected != (0, b"1\n", b""):
+                    raise ValueError(expected)
+            elif suffix in ("def f(x=1,y): pass", "import a,", "a =", "if x:\n pass\nelse:", "return 1", "def g(x,x): pass",
                           "try: pass\nexcept: pass\nexcept E: pass", "match s:\n case [x,x]: pass",
                           "match s:\n case A(x=1,y): pass",
                           "from __future__ import annotations", "from __future__ import barry_as_FLUFL; a<>b"):
@@ -284,7 +288,7 @@ if __name__ == "__main__":
                       definitions=check(stage, adapter, definitions(), groups, names),
                       imports=check(stage, adapter, imports(), groups, names),
                       patterns=check(stage, adapter, patterns(), groups, names),
-                      cli_refused=cli_check(stage))
+                      cli_checked=cli_check(stage))
         counts["modes"], rows = check_modes(stage, adapter, names, reject_changes)
         counts["asdl"] = check_nodes(names)
         # Extra native field combination, outside the existing VM groups.

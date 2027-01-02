@@ -222,7 +222,7 @@ def statements():
         definitions=dict(matched=342, refused=83, compile_only=157, controls=7),
         imports=dict(matched=254, refused=92, compile_only=97, flags=157, controls=6),
         patterns=dict(matched=595, refused=106, compile_only=207, controls=9),
-        cli_refused=56, vm=2181, asdl=111, field_case=dict(matched=1),
+        cli_checked=56, vm=2181, asdl=111, field_case=dict(matched=1),
         members={"class": 111, "fields": 188, "attributes": 280,
                  "observed_states": 655, "unobserved_states": 152},
         modes=dict(inputs=648, unsupported=2, parse=452, ast=432, code=402,
@@ -381,7 +381,7 @@ def diagnostics():
                      unsupported=40, trees=213, controls=6, context_controls=10),
         alias=dict(decode=370, file=370, tracebacks=93, controls=3),
         retry=dict(decode=444, file=444, tracebacks=180, controls=3),
-        deferred=dict(parsed=12, refusals=8, stream=9, complex_parsed=16, value_error_refusals=4),
+        deferred=dict(parsed=12, refusals=4, executed=4, stream=9, complex_parsed=16, value_error_refusals=4),
         competing=dict(scan=104, parse=96, decode=48, file=248, command=144, controls=6),
         ranges=dict(parse=270, accepted=30, file=300, file_refused=278, file_accepted=22,
                     command=72, controls=6), vm=4391,
@@ -391,11 +391,24 @@ def diagnostics():
     return report
 
 
+def execution_core():
+    report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", "tests/execution/check.py",
+                               timeout=420))
+    expected = dict(programs=287, command=287, file=287, transcripts=2296,
+                    digest="0b7c5362c9399716b2db8348b82783e234ae60723c08b42fa4668e45855fc787",
+                    mapped=3620, graphs=136, controls=11, different=0, unsupported=0, skipped=0,
+                    bounded_refusals=54, slot_unsupported=4, bootstrap_matched=5,
+                    bootstrap_unsupported=1)
+    if report != expected:
+        raise ValueError(f"incomplete execution core verification: {report}")
+    return report
+
+
 def native_parser():
     report = json.loads(output(sys.executable, "-I", "tests/frontend/test_parser.py", timeout=420))
     expected = dict(ast=dict(matched=131, different=0, unsupported=4, skipped=8),
-                    command=dict(matched=135, different=0, unsupported=6, skipped=0),
-                    file=dict(matched=137, different=0, unsupported=6, skipped=0),
+                    command=dict(matched=140, different=0, unsupported=1, skipped=0),
+                    file=dict(matched=142, different=0, unsupported=1, skipped=0),
                     negative_controls=["native identity ast.fields.body[0].fields.value.fields.func.attributes.end_col_offset: expected 7, got 5"])
     if report != expected:
         raise ValueError(f"incomplete native parser verification: {report}")
@@ -497,6 +510,7 @@ def steps(command):
         yield "qualification-western", western_qualification
         yield "qualification-nesting", nested_qualification
         yield "qualification-warnings", warning_qualification
+        yield "execution-core", execution_core
     if command == "qualify":
         yield "qualification-stdlib", lambda: qualification(True)
         yield "stack-limits", stack_limits

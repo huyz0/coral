@@ -1,0 +1,17 @@
+namespace coral
+
+// Decimal zero padding forces the generic parse without changing the
+// integer. Test both paths at the operation boundary before display.
+test "M2 integer fast operations match forced generic misses" {
+    let ops: Vec<coral.ast.Binary> = [.Add, .Sub, .Mult, .FloorDiv, .Mod, .Pow,
+        .LShift, .RShift, .BitAnd, .BitOr, .BitXor]
+    for op in ops {
+        for left in ["7", "-7", "0"] {
+            let large = if left == "-7" { "-000000000000000000007" } else { "000000000000000000000$left" }
+            let fast = integer_binary(op, left, "3")?
+            assert fast == integer_binary(op, large, "3")?
+        }
+    }
+    assert integer_invert("12")? == integer_invert("0000000000000000000012")?
+    assert integer_ratio("7","3")? == integer_ratio("00000000000000000007","3")?
+}

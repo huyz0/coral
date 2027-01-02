@@ -1,0 +1,46 @@
+namespace coral
+
+// Overflow is a request to promote. Never expose the host width as
+// a Python integer limit, including MIN / -1.
+fn integer_small(op: coral.ast.Binary, a: i64, b: i64) -> Option<i64> {
+    let n = match op {
+        .Add => std.i64.checked_add(a, b) ?? return .None,
+        .Sub => std.i64.checked_sub(a, b) ?? return .None,
+        .Mult => std.i64.checked_mul(a, b) ?? return .None,
+        .BitAnd => a & b,
+        .BitOr => a | b,
+        .BitXor => a ^ b,
+        .FloorDiv | .Mod => {
+            let r = std.i64.checked_rem(a, b) ?? return .None
+            let adjust = r != 0 && (a < 0) != (b < 0)
+            if op == .Mod { if adjust { r+b } else { r } }
+            else {
+                let q = std.i64.checked_div(a, b) ?? return .None
+                if adjust { q-1 } else { q }
+            }
+        }
+        .LShift => {
+            if b < 0 || b >= 63 { return .None }
+            std.i64.checked_mul(a, 1 << b) ?? return .None
+        }
+        .RShift => {
+            if b < 0 { return .None }
+            if b >= 63 { return .Some(if a < 0 { -1 } else { 0 }) }
+            a >> b
+        }
+        .Pow => {
+            if b < 0 || b > 63 { return .None }
+            let result: i64 = 1
+            let factor = a
+            let power = b
+            while power > 0 {
+                if power & 1 != 0 { result = std.i64.checked_mul(result, factor) ?? return .None }
+                power >>= 1
+                if power > 0 { factor = std.i64.checked_mul(factor, factor) ?? return .None }
+            }
+            result
+        }
+        .MatMult | .Div => return .None,
+    }
+    .Some(n)
+}
