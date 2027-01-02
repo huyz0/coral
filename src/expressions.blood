@@ -488,10 +488,26 @@ fn slice_item(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError }
 
 fn subscription(mut p: Parser, depth: u64, start: Mark, value: coral.ast.ExprId)
     -> coral.ast.ExprId fails { EvalError } {
+    let opening = p.cursor
+    let end = p.end
+    let line = p.line
+    let line_start = p.line_start
     p.advance()?
     let first = p.start()
     let star = p.at("STAR")
-    let slice = slice_item(mut p, depth)?
+    let empty = p.retry_list && p.at("RSQB")
+    let slice = if empty { value } else { slice_item(mut p, depth)? }
+    // [] and [item for ...] cannot extend a primary. In diagnostic
+    // replay leave the list opener available to invalid_expression and
+    // preserve the ordinary slice failure token as the fallback.
+    if empty || (p.retry_list && p.for_clause()) {
+        p.slice_error = p.cursor.index
+        p.cursor = opening
+        p.line = line
+        p.line_start = line_start
+        p.end = end
+        return value
+    }
     if star || p.at("COMMA") {
         let elts: Vec<coral.ast.ExprId> = [slice]
         while p.at("COMMA") {
@@ -533,7 +549,9 @@ fn primary(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { E
         } else if p.at("LPAR") {
             value = trailer_call(mut p, depth+1, start, value)?
         } else if p.at("LSQB") {
+            let opening = p.cursor.index
             value = subscription(mut p, depth+1, start, value)?
+            if p.cursor.index == opening { break }
         } else { break }
     }
     value

@@ -15,6 +15,10 @@ struct Parser {
     failure: Failure = .Other,
     failed_key: Option<u64> = .None,
     delete_item: Option<u64> = .None,
+    // Only the complete diagnostic replay may leave a list for a second
+    // expression. The ordinary parser still requires a slice.
+    retry_list: bool = false,
+    slice_error: u64 = 0,
     disjunction: Option<CompletedDisjunction> = .None,
     scanner: Scanner,
     scan_error: Option<ScanError> = .None,
