@@ -1,0 +1,40 @@
+namespace coral
+
+// Keep decoded literal values distinct from source bytes. In particular
+// an encoding cookie in decoded text cannot select a different codec.
+pub fn upstream_report(raw: [u8], input: str, lane: str, mode: str, filename: str)
+    -> str fails { SourceError, EvalError } {
+    let entry: InputMode = match mode {
+        "exec" => .Exec, "eval" => .Eval, "single" => .Single, "func_type" => .FuncType,
+        _ => fail .Unsupported
+    }
+    if lane == "syntax" || lane == "diagnostic" {
+        let compile = lane == "diagnostic"
+        if input == "bytes" {
+            let .Some(d) = input_issue(raw, filename, entry, compile) else { return "null" }
+            return d.diagnostic_json()
+        }
+        let text = std.text.from_utf8_slice(raw) catch { _ => fail .InvalidUtf8 }
+        let source = source_text(text) catch { SourceError.NullByte => return nul_input_issue().diagnostic_json(), _ => ? }
+        let .Some(d) = grammar_issue(source, filename, entry, compile) else { return "null" }
+        return d.diagnostic_json()
+    }
+    if lane != "ast" && lane != "code" { fail .Unsupported }
+    let source = if input == "bytes" { compilation_source(raw)? } else {
+        let text = std.text.from_utf8_slice(raw) catch { _ => fail .InvalidUtf8 }
+        source_text(text)?
+    }
+    frontend_json(move source, mode, "12", if lane == "ast" { "1024" } else { "0" })?
+}
+
+namespace coral.upstream_test
+
+pub fn main() fails { coral.EvalError, coral.SourceError, std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 5 { fail .Unsupported }
+        let raw = std.sys.Fs.read(args[0])?
+        let report = coral.upstream_report(raw, args[2], args[1], args[3], args[4])?
+        std.sys.Stdio.write_out(std.bytes.of_str(report))?
+    }
+}
