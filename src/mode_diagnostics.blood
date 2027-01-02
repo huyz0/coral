@@ -236,6 +236,42 @@ fn feature_issue(p: Parser, file: str, mode: InputMode) -> Option<Diagnostic> fa
     .Some(syntax_span(s, file, t.start, t.end, msg, mode)?)
 }
 
+// A single-input margin without a terminator participates in the
+// indent comparison. Public tokenization already drained the stack at
+// EOF. Probe layout with a non-whitespace sentinel, never passed to the
+// parser or used in the displayed diagnostic text.
+fn single_margin_issue(source: Source, file: str, required: u64) -> Option<Diagnostic> fails { SourceError } {
+    let end = source.normalized.len()
+    let text = source.normalized.clone()
+    text.push("x")
+    let scanner = Scanner { layout: new_layout() }
+    let tokens: Vec<Token> = []
+    let result = try scanner.fill(text, mut tokens, std.u64.MAX)
+    if result is .Err(error) {
+        if (error is .Unindent || error is .Tabs) && scanner.layout.error_at == end {
+            return lexical_issue(source, tokens, scanner, error, file, .Single)?
+        }
+        return .None
+    }
+    let actual: u64 = 0
+    for t in tokens {
+        if t.kind == "DEDENT" && t.end == end { actual += 1 }
+        if required > 0 && t.kind == "INDENT" && t.end == end {
+            let d = syntax_span(source, file, end, end, "unexpected indent", .Single)?
+            d.category = "IndentationError"
+            d.offset -= 1
+            d.end_offset = .Some(-1)
+            return .Some(move d)
+        }
+    }
+    if actual < required {
+        let d = syntax_span(source, file, end, end, "invalid syntax", .Single)?
+        d.offset = 0; d.end_offset = .Some(0)
+        return .Some(move d)
+    }
+    .None
+}
+
 fn mode_failure(source: Source, file: str, mode: InputMode, options: ParseOptions, incomplete: bool,
     prior: Option<Diagnostic>) -> Option<Diagnostic> fails { SourceError } {
     let p = input_parser(source.clone(), options) catch { _ => return .None }
@@ -260,7 +296,17 @@ fn mode_failure(source: Source, file: str, mode: InputMode, options: ParseOption
     if incomplete && (p.at("ENDMARKER") || (mode != .Exec && p.at("NEWLINE") && t.start == t.end)) {
         return .Some(mode_end(source, file, mode, "incomplete input")?)
     }
+    // Once the configured parser has finished the protected suite,
+    // invalid_try_stmt owns EOF. A real unfinished margin can still
+    // prevent that dedent, so use the replay's failure, not the prior.
+    if mode == .Single && p.at("ENDMARKER") && p.failure is .Handler {
+        return handler_issue(p, source, file, mode)?
+    }
     if p.at("ENDMARKER") && mode == .Single && i > 0 && tokens[i-1].kind == "DEDENT" {
+        if p.scanner.layout.unfinished_margin {
+            let issue = single_margin_issue(source, file, 1)?
+            if issue.is_some() { return issue }
+        }
         let d = syntax_span(source, file, t.start, t.end, "invalid syntax", mode)?
         d.offset = 0; d.end_offset = .Some(0)
         return .Some(move d)

@@ -172,14 +172,16 @@ fn lexical_issue(s: Source, tokens: Vec<Token>, scanner: Scanner, error: ScanErr
     let at = scanner.layout.error_at
     match error {
         .Tabs => {
-            let d = scan_point(s, file, at, "inconsistent use of tabs and spaces in indentation", true)?
+            let newline = mode != .Single || s.at_normalized(at)?.line < s.lines.len()
+            let d = scan_point(s, file, at, "inconsistent use of tabs and spaces in indentation", newline)?
             d.category = "TabError"
             d.offset = 1
             d.end_offset = .Some(0)
             .Some(move d)
         }
         .Unindent => {
-            let d = scan_point(s, file, at, "unindent does not match any outer indentation level", true)?
+            let newline = mode != .Single || s.at_normalized(at)?.line < s.lines.len()
+            let d = scan_point(s, file, at, "unindent does not match any outer indentation level", newline)?
             d.category = "IndentationError"
             if d.text is .Some(line) { d.offset = std.text.char_count(line).to_i64() }
             d.end_offset = .Some(-1)
