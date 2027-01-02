@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "scripts"))
 import frontend_oracle as oracle
-from source import VALID, DEBT, COMMENT_DEBT, compile_case, runner
+from source import VALID, DEBT, COMMENTS, compile_case, runner
 
 CASES = {
     **oracle.SOURCES,
@@ -71,6 +71,9 @@ GAPS = {
 }
 for key in ("suite", "continued", "backslash", "hex", "float", "text", "formatted"):
     CASES[key] = GAPS.pop(key)[0]
+CASES["bare-cr"] = GAPS.pop("bare-cr")[0]
+CASES["comment-declared"] = COMMENTS["comment-declared"]
+UNAVAILABLE = {k: raw for k, raw in COMMENTS.items() if k not in CASES}
 REJECTED = {"leading-zero", "return-scope", "invalid-char"}
 
 HELPER = """
@@ -78,7 +81,7 @@ namespace coral
 
 fn token_check(raw: [u8], rows: [u64], bytes: [u8])
     fails { SourceError, ScanError, std.Malformed, NotFound } {
-    let s = scan(source_bytes(raw)?)?
+    let s = scan(token_source(raw)?)?
     assert s.tokens.len()*10 == rows.len()
     let p: u64 = 0
     for i in 0..s.tokens.len() {
@@ -134,12 +137,22 @@ def generate(mutate):
                 data.extend(unicodedata.normalize("NFKC", t["text"]).encode())
             rows.extend((int(name), len(data)))
         suite.append(f'test "tokens-v1 {key}" {{ token_check({list(raw)}, {rows}, {list(data)})? }}')
-    if operators != set(token.EXACT_TOKEN_TYPES) - {"!"}:
+    if operators != (set(token.EXACT_TOKEN_TYPES) - {"!"}) | {"\ry"}:
         raise ValueError("operator coverage changed")
     for key, (raw, error) in GAPS.items():
         compile_case(raw)
         suite.append(f'test "tokens-v1 {key}" {{ assert (try scan(source_bytes({list(raw)})?)) is .Err(.{error}) }}')
-    for group, error in ((DEBT, "UnsupportedEncoding"), (COMMENT_DEBT, "InvalidUtf8")):
+    for key, raw in UNAVAILABLE.items():
+        compile_case(raw)
+        try:
+            oracle.case(key, raw)
+        except SyntaxError as error:
+            if error.msg != "invalid or missing encoding declaration":
+                raise
+        else:
+            raise ValueError(f"unexpected public token stream for {key}")
+        suite.append(f'test "tokens-v1 {key}" {{ assert (try token_source({list(raw)})) is .Err(.InvalidUtf8) }}')
+    for group, error in ((DEBT, "UnsupportedEncoding"),):
         for key, raw in group.items():
             compile_case(raw)
             suite.append(f'test "tokens-v1 {key}" {{ assert (try source_bytes({list(raw)})) is .Err(.{error}) }}')
@@ -156,8 +169,8 @@ def main():
     os.environ.update(runner.environment())
     runner.tools(native=not opts.vm)
     suite, records = generate(opts.mutate)
-    debt = len(GAPS) + len(DEBT) + len(COMMENT_DEBT)
-    total = len(CASES) + debt
+    debt = len(GAPS) + len(DEBT)
+    total = len(CASES) + debt + len(UNAVAILABLE)
     checked = total - len(REJECTED)
     path = ROOT / "src/tokens_generated_tests.blood"
     report = {}
@@ -185,7 +198,8 @@ def main():
                 output = runner.output(runner.BLOOD, "test", "--engine", engine,
                                        "-k", "tokens-v1", "--json", timeout=180)
                 runner.blood_counts(json.loads(output), engine, expected=checked)
-                report[engine] = dict(total=total, matched=checked-debt, records=records,
+                report[engine] = dict(total=total, matched=checked-debt-len(UNAVAILABLE), records=records,
+                                      unavailable=len(UNAVAILABLE),
                                       unsupported=debt, skipped=len(REJECTED), different=0, untested=0)
         finally:
             path.unlink()

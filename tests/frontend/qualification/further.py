@@ -91,7 +91,7 @@ test "public records {n}" {{
     for i in 0..{len(group)} {{
         let mid = ends[2*i]
         let end = ends[2*i+1]
-        let wire = records_json(source_bytes(data[start..mid])?)?
+        let wire = records_json(token_source(data[start..mid])?)?
         assert std.bytes.of_str(wire) == data[mid..end]
         start = end
     }}

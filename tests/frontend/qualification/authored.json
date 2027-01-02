@@ -28,14 +28,13 @@
           "func_type": 4,
           "single": 33
         },
-        "records": 571,
+        "records": 735,
         "syntax": {
           "match": 283
         },
         "tokens": {
-          "match": 63,
-          "oracle-SyntaxError": 1,
-          "refused": 9
+          "match": 72,
+          "oracle-SyntaxError": 1
         }
       },
       "executions": {
@@ -65,23 +64,21 @@
           "func_type": 4,
           "single": 33
         },
-        "records": 571,
+        "records": 735,
         "syntax": {
           "match": 284
         },
         "tokens": {
-          "match": 63,
-          "oracle-SyntaxError": 1,
-          "refused": 9
+          "match": 72,
+          "oracle-SyntaxError": 1
         }
       },
       "token_sources": {
         "inputs": 51,
-        "records": 379,
+        "records": 543,
         "results": {
-          "match": 41,
-          "oracle-SyntaxError": 1,
-          "refused": 9
+          "match": 50,
+          "oracle-SyntaxError": 1
         }
       }
     },
@@ -100,7 +97,7 @@
     "vm_distinct_requests": 736
   },
   "cases": 371,
-  "digest": "c043c622875aad68d5655cdc66d67270ade63b1ad97df927b0d4ba6217ccb015",
+  "digest": "4a18bb680e4c906f199851bfe050b9da445434392a6f60310f7bcf5dd8c647c1",
   "grammar": {
     "diagnostic": 126,
     "inline-error": 3,
@@ -157,8 +154,7 @@
       },
       "tokens": {
         "different": 1,
-        "match": 4,
-        "refused": 1
+        "match": 5
       },
       "total": 8,
       "warnings": 2
@@ -210,7 +206,7 @@
         "match": 100
       },
       "tokens": {
-        "refused": 8
+        "match": 8
       },
       "total": 100,
       "warnings": 0
@@ -314,7 +310,7 @@
     "STAR",
     "STRING"
   ],
-  "records": 571,
+  "records": 735,
   "unobserved": [
     "AMPER",
     "AMPEREQUAL",
@@ -405,8 +401,7 @@
       },
       "tokens": {
         "different": 1,
-        "match": 4,
-        "refused": 1
+        "match": 5
       },
       "total": 8,
       "warnings": 2
@@ -458,7 +453,7 @@
         "match": 100
       },
       "tokens": {
-        "refused": 8
+        "match": 8
       },
       "total": 100,
       "warnings": 0
