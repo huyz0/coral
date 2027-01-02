@@ -301,7 +301,7 @@ pub fn token_source(raw: [u8]) -> Source fails { SourceError } {
         if s.repairs[0].raw < stop { fail .InvalidUtf8 }
     }
     if s.decoded.count("\r") != s.decoded.count("\r\n") {
-        s = index_lines(s.original, s.decoded, s.encoding, start, true)
+        s = index_lines(s.original, s.decoded, s.encoding, start, true, move s.ends)
     }
     s.public_tokens = true
     s
