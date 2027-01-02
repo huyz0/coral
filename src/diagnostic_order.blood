@@ -460,6 +460,28 @@ fn spec_close(s: Source, tokens: Vec<Token>, scanner: Scanner, file: str, mode: 
     .None
 }
 
+// An empty string-input root reports EOF on the last physical line.
+// A nonzero trailing margin would emit INDENT in this parser mode.
+// Interactive sessions use a separate prompt entry point.
+fn empty_root_issue(source: Source, file: str, mode: InputMode, margin: bool)
+    -> Diagnostic fails { SourceError } {
+    let at = source.normalized.len()
+    if at > 0 && source.normalized.byte(at-1) == 10 { at -= 1 }
+    let d = syntax_span(source, file, at, at, "invalid syntax", mode)?
+    if margin {
+        d.category = "IndentationError"
+        d.msg = "unexpected indent"
+        d.offset -= 1
+        d.end_offset = .Some(-1)
+    } else {
+        if source.normalized.is_empty() { d.lineno = 0; d.end_lineno = .Some(0) }
+        d.offset = 0
+        d.end_offset = .Some(0)
+    }
+    d.requires_eof = true
+    d
+}
+
 priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.ast.Traversal, streaming: bool) -> Option<Diagnostic> {
     let scanner = Scanner { layout: new_layout() }
     let tokens: Vec<Token> = []
@@ -627,6 +649,16 @@ priv fn grammar_window(source: Source, file: str, mode: InputMode, walk: coral.a
         return parse_issue(source, move tokens, file, mode, move prior, .Objects, false, false) ?? .None
     }
     if result is .Ok(_) && field.is_none() {
+        if mode != .Exec && !streaming {
+            for t in tokens {
+                if t.kind == "NL" || t.kind == "COMMENT" || t.kind == "ENCODING" { continue }
+                if t.kind == "ENDMARKER" {
+                    let d = empty_root_issue(source, file, mode, scanner.layout.unfinished_margin) ?? return .None
+                    return .Some(move d)
+                }
+                break
+            }
+        }
         return parse_issue(source, move tokens, file, mode, move prior, walk, !streaming, false) ?? .None
     }
     if !streaming && source.repairs.is_empty() && (prior.is_none() ||
