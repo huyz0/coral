@@ -138,6 +138,8 @@ def main(path):
     packed = "".join(f"{pos:06x}{point:06x}" for pos, point in ranges)
     print('fn gb_ranges() -> str { "'+packed+'" }')
     pairs = []
+    packed_cells = []
+    overflow = {}
     for i, name in enumerate(NAMES):
         table = mapping(name)
         cells = []
@@ -149,10 +151,21 @@ def main(path):
                 code = 0x110000+pairs.index(value)
             else:
                 code = ord(value) if value else 0
-            cells.append(f"{code:06x}")
+            # Surrogates cannot be decoder results. Use their slots for
+            # supplementary scalars and two-scalar combination indices.
+            if 0xd800 <= code <= 0xdfff:
+                raise ValueError("surrogate in source mapping")
+            if code > 0xffff:
+                code = overflow.setdefault(code, 0xd800 + len(overflow))
+                if code > 0xdfff:
+                    raise ValueError("CJK overflow table exhausted")
+            cells.append(f"{code:04x}")
         if table:
             raise ValueError((name, table))
-        print('fn cjk_'+name+'() -> str { "'+"".join(cells)+'" }')
+        print(f"fn cjk_{name}() -> u64 {{ {len(packed_cells)} }}")
+        packed_cells.extend(cells)
+    print('fn cjk_cells() -> str { "'+"".join(packed_cells)+'" }')
+    print('fn cjk_overflow() -> str { "'+"".join(f"{n:06x}" for n in overflow)+'" }')
     print('fn cjk_combinations() -> str { "'+"".join(f"{ord(c):06x}" for pair in pairs for c in pair)+'" }')
 
 

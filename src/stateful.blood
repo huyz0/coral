@@ -62,7 +62,7 @@ fn hz_source(raw: [u8], mut ends: Vec<u64>, mut fault: ShiftFault) -> str fails 
                 i = shift_error(i, fault, mut text, mut ends)?
                 continue
             }
-            let point = cjk_cell(table, 256+a.to_u64()*192+raw[i+1].to_u64()+64)
+            let point = mapped_cell(table, 256+a.to_u64()*192+raw[i+1].to_u64()+64)
             if point == 0 {
                 i = shift_error(i, fault, mut text, mut ends)?
                 continue
@@ -100,28 +100,28 @@ fn iso_mark(code: u64, key: u64) -> bool {
     }
 }
 
-fn iso_table(key: u64) -> str {
+fn iso_table(key: u64) -> u64 {
     match key {
         192 | 194 | 196 => cjk_euc_jp(),
         193 => cjk_gb2312(),
         195 => cjk_euc_kr(),
         207 => cjk_euc_jisx0213(),
         208 | 209 => cjk_euc_jis_2004(),
-        _ => ""
+        _ => 0
     }
 }
 
-fn iso_pair(table: str, key: u64, x: u64, y: u64) -> u64 {
+fn iso_pair(table: u64, key: u64, x: u64, y: u64) -> u64 {
     if x < 33 || x > 126 || y < 33 || y > 126 { return 0 }
     if key == 208 {
         let row = x-32
         if row != 1 && row != 3 && row != 4 && row != 5 && row != 8 &&
             (row < 12 || row > 15) && row < 78 { return 0 }
     }
-    if key == 196 || key == 208 { return cjk_cell(table, 24832+(x-33)*94+y-33) }
+    if key == 196 || key == 208 { return mapped_cell(table, 24832+(x-33)*94+y-33) }
     if key == 195 && x == 36 && y == 84 { return 0x3164 }
     if (key == 207 || key == 209) && x == 34 && y == 50 { return 126 }
-    cjk_cell(table, 256+x*192+y+64)
+    mapped_cell(table, 256+x*192+y+64)
 }
 
 fn iso_second(key: u64, b: u64) -> Option<u64> {
@@ -163,7 +163,7 @@ fn decode_shift(raw: [u8], code: u64, mut ends: Vec<u64>, mut fault: ShiftFault)
     let passthrough = false
     let text = ""
     let i: u64 = 0
-    let table = ""
+    let table: u64 = 0
     let loaded: u64 = 0
     let combinations = cjk_combinations()
     while i < raw.len() {

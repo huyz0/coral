@@ -40,7 +40,7 @@ fn variable_label(code: u64) -> str {
     }
 }
 
-fn variable_table(code: u64) -> str {
+fn variable_table(code: u64) -> u64 {
     match code {
         0 => cjk_big5hkscs(),
         1 => cjk_cp932(),
@@ -56,12 +56,24 @@ fn variable_table(code: u64) -> str {
         11 => cjk_johab(),
         12 => cjk_shift_jis_2004(),
         13 => cjk_shift_jisx0213(),
-        _ => ""
+        _ => 0
     }
 }
 
-// Each six-digit cell stores a Unicode scalar or an index above U+10FFFF
-// for one of the defined two-scalar combinations.
+// One contiguous literal keeps cold decoder data out of the small
+// strings used by ordinary source files. Table bases count cells.
+fn mapped_cell(base: u64, i: u64) -> u64 {
+    let data = cjk_cells()
+    let start = 4*(base+i)
+    let point: u64 = 0
+    for j in 0..4 { point = point*16 + lit_digit(data.byte(start+j)) }
+    if point >= 0xd800 && point <= 0xdfff {
+        return cjk_cell(cjk_overflow(), point-0xd800)
+    }
+    point
+}
+
+// Ranges, overflow values and combination pairs retain six digits.
 fn cjk_cell(table: str, i: u64) -> u64 {
     let point: u64 = 0
     let start = 6*i
@@ -111,7 +123,7 @@ fn decode_variable(raw: [u8], code: u64, mut ends: Vec<u64>) -> str fails { Sour
     while i < raw.len() {
         let first = i
         let a = raw[i].to_u64()
-        let point = cjk_cell(table, a)
+        let point = mapped_cell(table, a)
         i += 1
         if point == 0 && a != 0 {
             if a < 128 || i == raw.len() { fail .InvalidSequence(first) }
@@ -128,14 +140,14 @@ fn decode_variable(raw: [u8], code: u64, mut ends: Vec<u64>) -> str fails { Sour
                 if i == raw.len() { fail .InvalidSequence(first) }
                 let c = raw[i].to_u64()
                 if b >= 161 && b <= 254 && c >= 161 && c <= 254 {
-                    point = cjk_cell(table, 24832+(b-161)*94+c-161)
+                    point = mapped_cell(table, 24832+(b-161)*94+c-161)
                 }
                 i += 1
             } else if code == 7 && a == 164 && b == 212 {
                 point = hangul_point(raw[first..raw.len()])
                 i += 6
             } else if b >= 64 {
-                point = cjk_cell(table, 256+(a-128)*192+b-64)
+                point = mapped_cell(table, 256+(a-128)*192+b-64)
             }
             if point == 0 { fail .InvalidSequence(first) }
         }
