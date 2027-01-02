@@ -25,11 +25,11 @@ fn numeric_kind(kind: str) -> bool {
     kind == "int" || kind == "bool" || kind == "float" || kind == "complex"
 }
 
-// Bounded arithmetic here only decides whether a compiler fold is safe.
-// Preserve the literal digits in the AST for later execution.
-fn Arena.small_integer(a: Arena, id: ExprId) -> Option<i64> {
+// Never convert an integer subtree to binary64 before evaluating its
+// operands. A small nonzero difference may disappear during conversion.
+fn Arena.fold_integer(a: Arena, id: ExprId) -> Option<std.bigint.BigInt> {
     let work: Vec<FoldStep> = [FoldStep { id }]
-    let values: Vec<i64> = []
+    let values: Vec<std.bigint.BigInt> = []
     while !work.is_empty() {
         let .Some(step) = work.try_pop() else { return .None }
         match a.expressions[step.id.index].node {
@@ -40,24 +40,23 @@ fn Arena.small_integer(a: Arena, id: ExprId) -> Option<i64> {
                     continue
                 }
                 let .Some(n) = values.try_pop() else { return .None }
-                if op == .USub { values.push(-n) }
-                else if op == .UAdd { values.push(n) }
-                else if op == .Not { values.push(if n == 0 { 1 } else { 0 }) }
-                else { return .None }
+                if op == .USub { values.push(n.neg()) }
+                else if op == .UAdd { values.push(move n) }
+                else if op == .Not { values.push(std.bigint.BigInt.from_u64(if n.is_zero() { 1 } else { 0 })) }
+                else { values.push(n.bit_not()) }
             }
             .Constant { value, .. } => {
-                if value is .Bool(b) { values.push(if b { 1 } else { 0 }); continue }
-                let digits = match value {
-                    .Int(text) => text.clone(),
-                    .RadixInt(text) => {
-                        if text.len() > 132 { return .None }
-                        radix_decimal(text)
-                    }
-                    _ => return .None
-                }
-                let n = std.num.parse_u64(digits) catch { _ => return .None }
-                if n > 9223372036854775807 { return .None }
-                values.push(n.to_i64())
+                if value is .Bool(b) {
+                    values.push(std.bigint.BigInt.from_u64(if b { 1 } else { 0 }))
+                } else if value is .Int(text) {
+                    let n = std.bigint.BigInt.parse(text) catch { _ => return .None }
+                    values.push(move n)
+                } else if value is .RadixInt(text) {
+                    let c = text.byte(1)
+                    let radix: u32 = if c == 98 || c == 66 { 2 } else if c == 111 || c == 79 { 8 } else { 16 }
+                    let n = std.bigint.BigInt.parse_radix(text[2..].clone().replace("_", ""), radix) catch { _ => return .None }
+                    values.push(move n)
+                } else { return .None }
             }
             .BinOp { left, right, op } => {
                 if !step.finish {
@@ -68,18 +67,41 @@ fn Arena.small_integer(a: Arena, id: ExprId) -> Option<i64> {
                 }
                 let .Some(y) = values.try_pop() else { return .None }
                 let .Some(x) = values.try_pop() else { return .None }
-                if x < -2147483647 || x > 2147483647 || y < -2147483647 || y > 2147483647 {
-                    return .None
-                }
-                if op == .Add { values.push(x+y) }
-                else if op == .Sub { values.push(x-y) }
-                else if op == .Mult { values.push(x*y) }
-                else { return .None }
+                if op == .Add { values.push(x.add(y)) }
+                else if op == .Sub { values.push(x.sub(y)) }
+                else if op == .Mult {
+                    if !x.is_zero() && !y.is_zero() && x.bit_len()+y.bit_len() > 128 { return .None }
+                    values.push(x.mul(y))
+                } else if op == .BitAnd { values.push(x.bit_and(y)) }
+                else if op == .BitOr { values.push(x.bit_or(y)) }
+                else if op == .BitXor { values.push(x.bit_xor(y)) }
+                else if op == .FloorDiv || op == .Mod {
+                    let (q, r) = x.div_rem(y) catch { _ => return .None }
+                    let adjust = x.is_neg() != y.is_neg() && !r.is_zero()
+                    if op == .Mod { values.push(if adjust { r.add(y) } else { move r }) }
+                    else { values.push(if adjust { q.sub(std.bigint.BigInt.one()) } else { move q }) }
+                } else if op == .Pow || op == .LShift || op == .RShift {
+                    let n = y.to_u64_checked() catch { _ => return .None }
+                    if op == .Pow {
+                        if n > 0 && x.bit_len() > 128/n { return .None }
+                        if x.is_zero() && n > 0 { values.push(move x) }
+                        else { values.push(x.pow(n.to_u32())) }
+                    } else if op == .RShift { values.push(x.shr(n)) }
+                    else if x.is_zero() || n == 0 { values.push(move x) }
+                    else if n <= 128 && x.bit_len() <= 128-n { values.push(x.shl(n)) }
+                    else { return .None }
+                } else { return .None }
             }
             _ => return .None
         }
     }
     values.try_pop()
+}
+
+fn Arena.small_integer(a: Arena, id: ExprId) -> Option<i64> {
+    let .Some(n) = a.fold_integer(id) else { return .None }
+    let value = n.to_i64_checked() catch { _ => return .None }
+    .Some(value)
 }
 
 fn Arena.nonzero_literal(a: Arena, id: ExprId) -> bool {
@@ -100,6 +122,7 @@ fn Arena.nonzero_literal(a: Arena, id: ExprId) -> bool {
             return n != 0.0
         }
     }
+    if a.fold_integer(id) is .Some(n) { return !n.is_zero() }
     let .Some(n) = a.real_operand(id) else { return false }
     n != 0.0
 }
@@ -155,13 +178,6 @@ fn Arena.real_operand(a: Arena, root: ExprId) -> Option<f64> {
         }
     }
     values.try_pop()
-}
-
-fn magnitude_bits(n: i64) -> u64 {
-    let value = if n < 0 { -n } else { n }
-    let bits: u64 = 0
-    while value > 0 { bits += 1; value = value/2 }
-    bits
 }
 
 fn Arena.sequence_size(a: Arena, id: ExprId) -> Option<u64> {
@@ -223,7 +239,11 @@ fn Arena.folded_binary(a: Arena, op: Binary, x: ExprId, y: ExprId, left: str, ri
     if op == .Add || op == .Sub || op == .Mult {
         if complex { return "complex" }
         if floating { return "float" }
-        if op == .Mult && (a.small_integer(x).is_none() || a.small_integer(y).is_none()) { return "" }
+        if op == .Mult {
+            let .Some(lhs) = a.fold_integer(x) else { return "" }
+            let .Some(rhs) = a.fold_integer(y) else { return "" }
+            if !lhs.is_zero() && !rhs.is_zero() && lhs.bit_len()+rhs.bit_len() > 128 { return "" }
+        }
         return "int"
     }
     if op == .Pow && left == "float" {
@@ -242,15 +262,15 @@ fn Arena.folded_binary(a: Arena, op: Binary, x: ExprId, y: ExprId, left: str, ri
         return if left == "bool" && right == "bool" { "bool" } else { "int" }
     }
     let .Some(n) = a.small_integer(y) else { return "" }
-    let .Some(base) = a.small_integer(x) else { return "" }
+    let .Some(base) = a.fold_integer(x) else { return "" }
     if op == .Pow {
-        if n < 0 { return if base == 0 { "" } else { "float" } }
-        if n > 0 && magnitude_bits(base) > 128/n.to_u64() { return "" }
+        if n < 0 { return if base.is_zero() { "" } else { "float" } }
+        if n > 0 && base.bit_len() > 128/n.to_u64() { return "" }
         return "int"
     }
     if n < 0 { return "" }
     if op == .RShift { return "int" }
-    if op == .LShift && (base == 0 || n.to_u64() <= 128-magnitude_bits(base)) { return "int" }
+    if op == .LShift && (base.is_zero() || n == 0 || (n.to_u64() <= 128 && base.bit_len() <= 128-n.to_u64())) { return "int" }
     ""
 }
 
