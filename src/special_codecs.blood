@@ -1,0 +1,149 @@
+namespace coral
+
+fn special_name(key: str) -> Option<u64> {
+    let alias = key.replace(".", "_")
+    if key == " utf_7 " || " u7 unicode_1_1_utf_7 utf7 ".contains(alias) { return .Some(0) }
+    if key == " raw_unicode_escape " { return .Some(1) }
+    if key == " unicode_escape " { return .Some(2) }
+    if key == " idna " { return .Some(3) }
+    if key == " utf_16_be " || " unicodebigunmarked utf_16be ".contains(alias) { return .Some(4) }
+    if key == " utf_16_le " || " unicodelittleunmarked utf_16le ".contains(alias) { return .Some(5) }
+    if key == " utf_16 " || " u16 utf16 ".contains(alias) { return .Some(6) }
+    if key == " punycode " { return .Some(7) }
+    if key == " utf_32_be " || " utf_32be ".contains(alias) { return .Some(8) }
+    if key == " utf_32_le " || " utf_32le ".contains(alias) { return .Some(9) }
+    if key == " utf_32 " || " u32 utf32 ".contains(alias) { return .Some(10) }
+    if key == " undefined " { return .Some(11) }
+    if key == " cp037 " || " 037 csibm037 ebcdic_cp_ca ebcdic_cp_nl ebcdic_cp_us ebcdic_cp_wt ibm037 ibm039 ".contains(alias) { return .Some(12) }
+    if key == " cp1026 " || " 1026 csibm1026 ibm1026 ".contains(alias) { return .Some(13) }
+    if key == " cp1140 " || " 1140 ibm1140 ".contains(alias) { return .Some(14) }
+    if key == " cp273 " || " 273 csibm273 ibm273 ".contains(alias) { return .Some(15) }
+    if key == " cp424 " || " 424 csibm424 ebcdic_cp_he ibm424 ".contains(alias) { return .Some(16) }
+    if key == " cp500 " || " 500 csibm500 ebcdic_cp_be ebcdic_cp_ch ibm500 ".contains(alias) { return .Some(17) }
+    if key == " cp875 " { return .Some(18) }
+    .None
+}
+
+fn special_label(code: u64) -> str {
+    match code {
+        0 => "utf-7",
+        1 => "raw-unicode-escape",
+        2 => "unicode-escape",
+        3 => "idna",
+        4 => "utf-16-be",
+        5 => "utf-16-le",
+        6 => "utf-16",
+        7 => "punycode",
+        8 => "utf-32-be",
+        9 => "utf-32-le",
+        10 => "utf-32",
+        11 => "undefined",
+        12 => "cp037",
+        13 => "cp1026",
+        14 => "cp1140",
+        15 => "cp273",
+        16 => "cp424",
+        17 => "cp500",
+        18 => "cp875",
+        _ => "",
+    }
+}
+
+// Ends are exclusive offsets into raw. A transform that reorders
+// scalars (Punycode) maps the reordered label as an indivisible unit.
+struct SpecialBuffer {
+    text: str = "",
+    ends: Vec<u64> = [],
+    at: u64 = 0,
+    stop: u64 = 0,
+    detail: str = "",
+    label: str = "",
+}
+
+fn SpecialBuffer.issue(mut b: SpecialBuffer, at: u64, stop: u64, detail: str) -> bool {
+    b.at = at
+    b.stop = stop
+    b.detail = detail.clone()
+    false
+}
+
+fn SpecialBuffer.put(mut b: SpecialBuffer, point: u64, end: u64) {
+    b.text.push_char(std.text.Char(point.to_u32()))
+    b.ends.push(end)
+}
+
+fn special_run(raw: [u8], code: u64, mut b: SpecialBuffer) -> bool {
+    if raw.is_empty() { return true }
+    if code == 0 { return special_seven(raw, mut b) }
+    if code == 1 || code == 2 { return special_escape(raw, code == 1, mut b) }
+    if code == 3 || code == 7 { return special_domain(raw, code == 3, mut b) }
+    if code < 11 { return special_wide(raw, code, mut b) }
+    if code == 11 { return b.issue(0, 0, "undefined encoding") }
+    let table = ebcdic_table(code)
+    if table.is_empty() { return b.issue(0, 0, "unknown encoding") }
+    b.label = "charmap"
+    for i in 0..raw.len() {
+        let start = raw[i].to_u64()*4
+        let point: u64 = 0
+        for j in start..start+4 { point = point*16 + lit_digit(table.byte(j)) }
+        if point == 65535 { return b.issue(i, i+1, "character maps to <undefined>") }
+        b.put(point, i+1)
+    }
+    true
+}
+
+fn decode_special(raw: [u8], code: u64, mut ends: Vec<u64>) -> str fails { SourceError } {
+    let b = SpecialBuffer {}
+    if !special_run(raw, code, mut b) { fail .InvalidSequence(b.at) }
+    for end in b.ends { ends.push(end) }
+    b.text
+}
+
+fn special_reason(raw: [u8], code: u64, at: u64) -> str {
+    let b = SpecialBuffer {}
+    if special_run(raw, code, mut b) || b.at != at { return "" }
+    if b.label.is_empty() { return b.detail }
+    if b.stop == at+1 {
+        let byte = std.text.fmt_hex_u64(raw[at].to_u64(), 2)
+        return "'${b.label}' codec can't decode byte 0x$byte in position $at: ${b.detail}"
+    }
+    "'${b.label}' codec can't decode bytes in position $at-${b.stop-1}: ${b.detail}"
+}
+
+fn special_unit(raw: [u8], i: u64, width: u64, big: bool) -> u64 {
+    let point: u64 = 0
+    for j in 0..width {
+        let index = if big { i+j } else { i+width-1-j }
+        point = point*256+raw[index].to_u64()
+    }
+    point
+}
+
+fn special_wide(raw: [u8], code: u64, mut b: SpecialBuffer) -> bool {
+    let width: u64 = if code >= 8 { 4 } else { 2 }
+    let big = code == 4 || code == 8
+    let i: u64 = 0
+    if (code == 6 || code == 10) && raw.len() >= width {
+        big = special_unit(raw, 0, width, true) == 65279
+        if big || special_unit(raw, 0, width, false) == 65279 { i = width }
+    }
+    b.label = if width == 4 { if big { "utf-32-be" } else { "utf-32-le" } }
+              else { if big { "utf-16-be" } else { "utf-16-le" } }
+    while i < raw.len() {
+        if i+width > raw.len() { return b.issue(i, raw.len(), "truncated data") }
+        let point = special_unit(raw, i, width, big)
+        if point >= 1114112 { return b.issue(i, i+width, "code point not in range(0x110000)") }
+        if point >= 55296 && point < 57344 {
+            if width == 4 { return b.issue(i, i+4, "code point in surrogate code point range(0xd800, 0xe000)") }
+            if point >= 56320 { return b.issue(i, i+2, "illegal encoding") }
+            if i+4 > raw.len() { return b.issue(i, raw.len(), "unexpected end of data") }
+            let low = special_unit(raw, i+2, width, big)
+            if low < 56320 || low >= 57344 { return b.issue(i, i+2, "illegal UTF-16 surrogate") }
+            point = 65536+(point-55296)*1024+(low-56320)
+            i += 2
+        }
+        i += width
+        b.put(point, i)
+    }
+    true
+}
