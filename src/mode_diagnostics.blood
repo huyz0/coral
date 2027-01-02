@@ -56,6 +56,7 @@ fn mode_issue(text: str, file: str, mode: InputMode, selector: FeatureSelector, 
             else { fail .Unsupported }
         return .Some(move d)
     }
+    if result is .Err(.ParserDepth) { return .Some(parser_depth_issue()) }
     if result is .Err(.ObjectDepth) { return .Some(recursion_issue(true)) }
     if result is .Err(.CompilerDepth) { return .Some(recursion_issue(false)) }
     if !(result is .Err(.Unsupported)) { fail .Unsupported }

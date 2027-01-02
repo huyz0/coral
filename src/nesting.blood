@@ -170,6 +170,7 @@ fn enclosed_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
 struct Prefix { start: Mark, op: coral.ast.Unary }
 
 fn prefix_run(mut p: Parser, depth: u64, negate: bool) -> coral.ast.ExprId fails { EvalError } {
+    let outer = prefix_frames(p)
     let pending: Vec<Prefix> = []
     loop {
         let op: coral.ast.Unary = .Not
@@ -179,9 +180,14 @@ fn prefix_run(mut p: Parser, depth: u64, negate: bool) -> coral.ast.ExprId fails
         else if p.at("MINUS") { op = .USub }
         else if p.at("TILDE") { op = .Invert }
         else { break }
+        if outer+pending.len() >= 6000 { fail .ParserDepth }
         pending.push(Prefix { start: p.start(), op })
         p.advance()?
     }
+    // NUMBER uses one additional helper. Strings descend through
+    // strings, loop, alternative and fstring before accepting STRING.
+    let extra: u64 = if p.at("NUMBER") { 1 } else if p.at("STRING") { 4 } else { 0 }
+    if outer+pending.len()+extra > 6000 { fail .ParserDepth }
     // not encloses comparisons. Arithmetic prefixes enclose power but
     // must stop before multiplication and every lower precedence tier.
     let value = if negate { inversion(mut p, depth+1)? } else { eval_binary(mut p, depth+1, 7)? }

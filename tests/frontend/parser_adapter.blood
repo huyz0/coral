@@ -55,6 +55,7 @@ pub fn frontend_json(move source: Source, mode: str, version: str, mask: str) ->
     let minor = std.num.parse_u64(version) catch { _ => fail .Unsupported }
     let flags = std.num.parse_u64(mask) catch { _ => fail .Unsupported }
     let result = try frontend(move source, entry, minor, flags)
+    if result is .Err(.ParserDepth) { return parser_depth_issue().diagnostic_json() }
     if result is .Err(.ObjectDepth) { return recursion_issue(true).diagnostic_json() }
     if result is .Err(.CompilerDepth) { return recursion_issue(false).diagnostic_json() }
     if result is .Err(reason) { fail reason }

@@ -1,0 +1,57 @@
+namespace coral
+
+fn parser_depth_issue() -> Diagnostic {
+    Diagnostic { stage: "resource", category: "MemoryError", filename: "",
+        lineno: 0, offset: 0, msg: "Parser stack overflowed - Python source too complex to parse" }
+}
+
+// The generated 3.12 parser increments level before each rule, even
+// for a failed alternative. Count the active path, never total tokens.
+// Returning zero charges only the pending prefix run when the outer
+// path cannot be proved from the retained window.
+fn prefix_frames(p: Parser) -> u64 {
+    if p.stream.tokens[0].start != 0 { return 0 }
+    let c = p.stream.cursor()
+    // File has file/statements/loop/statement, single has interactive/
+    // statement_newline. Both use simple_stmts/simple_stmt followed by
+    // star_expressions/star_expression. Eval uses eval/expressions.
+    let base: u64 = match p.entry {
+        .Exec => 8, .Single => 6, .Eval => 2, .FuncType => 1,
+    }
+    if p.entry == .FuncType {
+        while c.index < p.cursor.index && p.stream.tokens[c.index].exact != "RARROW" { c.bump(p.stream) }
+        if c.index == p.cursor.index { return 0 }
+        c.bump(p.stream)
+    }
+    if c.index < p.cursor.index && p.stream.tokens[c.index].kind == "NAME" {
+        let next = c
+        next.bump(p.stream)
+        let op = p.stream.tokens[next.index].exact
+        if op == "EQUAL" && (p.entry == .Exec || p.entry == .Single) {
+            // assignment and its RHS helper precede star_expressions.
+            base += 2
+            c = next
+            c.bump(p.stream)
+        } else if op == "LPAR" && (p.entry == .Exec || p.entry == .Single) {
+            // A possible target enters the generator lookahead via
+            // assignment, helper, target, t_primary/raw, genexp, helper.
+            base += 5
+            c = next
+            c.bump(p.stream)
+        }
+    }
+    // Account for prefixes consumed before switching to the explicit
+    // stack. A binary operator or unrelated expression disqualifies
+    // this path. Trivia does not spend a grammar frame.
+    while c.index < p.cursor.index {
+        let t = p.stream.tokens[c.index]
+        if t.exact != "PLUS" && t.exact != "MINUS" && t.exact != "TILDE" &&
+            !(t.kind == "NAME" && p.stream.source.normalized[t.start..t.end] == "not") { return 0 }
+        base += 1
+        c.bump(p.stream)
+    }
+    // expression through comparison (5), six left-recursive bitwise
+    // and arithmetic tiers with raw bodies (12), factor/power/
+    // await_primary/primary/raw and recursive primary probe (6).
+    base + 5 + 12 + 6
+}
