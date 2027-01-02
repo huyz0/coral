@@ -165,11 +165,54 @@ fn machine_join(c: MachineCode, mut incoming: Vec<Option<MachineDepth>>, target:
 // The sealed value owns its code. No execution API accepts a raw vector.
 struct VerifiedCode { priv code: MachineCode, priv peak: u64 }
 
+// Validate even unused constants before any effect. The literal tags
+// carry source spellings, with signs represented by unary operations.
+fn verify_constant(value: coral.ast.Literal) fails { EvalError } {
+    match value {
+        .Int(s) => {
+            if s.is_empty() || (s.len() > 4300 && s.byte(0) != 48) { fail .Unsupported }
+            for i in 0..s.len() {
+                if !std.text.is_ascii_digit(s.byte(i)) || (s.byte(0) == 48 && s.byte(i) != 48) {
+                    fail .Unsupported
+                }
+            }
+        }
+        .RadixInt(s) => {
+            let token = literal_extent(s, 0)
+            if token.kind != "NUMBER" || token.radix == 10 || token.form != "int" ||
+                token.end != s.len() || token.message != "" { fail .Unsupported }
+        }
+        .Float(s) | .Imaginary(s) => {
+            let text = if value is .Imaginary(_) { "${s}j" } else { s.clone() }
+            let token = literal_extent(text, 0)
+            if token.kind != "NUMBER" || token.message != "" || token.end != text.len() ||
+                (token.form != "float" && token.form != "imaginary") ||
+                (try std.num.parse_f64(s)) is .Err(_) { fail .Unsupported }
+        }
+        .CodePoints(units) => {
+            for n in units { if n > 1114111 { fail .Unsupported } }
+        }
+        _ => {}
+    }
+}
+
 fn machine_verify(move c: MachineCode) -> VerifiedCode fails { EvalError } {
+    for constant in c.constants { verify_constant(constant)? }
+    let incoming: Vec<Option<MachineDepth>> = []
+    let identity = false
+    let peak = machine_depths(c, mut incoming, mut identity)?
+    c.identity = identity
+    VerifiedCode { code: move c, peak }
+}
+
+// Recreate these temporary maps only for forced recovery. The production
+// loop does not retain per-instruction verifier state.
+fn machine_depths(c: MachineCode, mut incoming: Vec<Option<MachineDepth>>, mut identity: bool)
+    -> u64 fails { EvalError } {
     let n = c.words.len()
     if c.version == 0 || n == 0 || c.ranges.len() != n || c.locals > n ||
         (!c.public_offsets.is_empty() && c.public_offsets.len() != n) { fail .Unsupported }
-    let incoming: Vec<Option<MachineDepth>> = Vec.with_capacity(n)
+    incoming.reserve(n)
     for _ in 0..n { incoming.push(.None) }
     machine_join(c, mut incoming, 0, MachineDepth { stack: 0, level: 0 }, false)?
     let peak: u64 = 0
@@ -182,7 +225,7 @@ fn machine_verify(move c: MachineCode) -> VerifiedCode fails { EvalError } {
         }
         let .Some(before) = incoming[i] else { fail .Unsupported }
         let op = operation(c.words[i])?
-        if op == .Compare(.Is) || op == .Compare(.IsNot) { c.identity = true }
+        if op == .Compare(.Is) || op == .Compare(.IsNot) { identity = true }
         let arg = c.words[i]/256
         let effect = c.effect(op, arg)?
         if before.stack < effect.pop { fail .Unsupported }
@@ -227,5 +270,5 @@ fn machine_verify(move c: MachineCode) -> VerifiedCode fails { EvalError } {
         machine_join(c, mut incoming, i+1, after, false)?
     }
     if next != c.handlers.len() { fail .Unsupported }
-    VerifiedCode { code: move c, peak }
+    peak
 }

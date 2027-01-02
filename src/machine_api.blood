@@ -138,6 +138,7 @@ fn machine_stats(verified: VerifiedCode, sites: MachineSites) -> MachineStats {
 // in a raise statement has an origin site but no traceback of its own.
 @derive(std.Json)
 struct FaultEvent {
+    arg_kinds: Vec<str>, arg_units: Vec<u64>,
     category: str, message: str, args: Vec<str>, context: Option<u64>, cause: Option<u64>,
     suppress_context: bool, has_trace: bool, site: u64
 }
@@ -146,7 +147,8 @@ fn fault_event(error: MachineFault) -> FaultEvent {
     let args: Vec<str> = []
     if error.issue.args is .Some(explicit) { args = explicit.clone() }
     else if !error.issue.message.is_empty() { args.push(error.issue.message.clone()) }
-    FaultEvent { category: error.issue.category.clone(), message: error.issue.message.clone(),
+    FaultEvent { arg_kinds: error.issue.arg_kinds.clone(), arg_units: error.issue.arg_units.clone(),
+        category: error.issue.category.clone(), message: error.issue.message.clone(),
         args: move args, context: error.context, cause: error.cause,
         suppress_context: error.suppress_context, has_trace: error.has_trace, site: error.site }
 }

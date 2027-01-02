@@ -167,3 +167,48 @@ test "machine exception graph includes suppressed context and raw arguments" {
     let noargs = machine_run(move empty, "<string>", true, true, false, false)?
     assert noargs.faults[0].args.is_empty()
 }
+
+test "machine decimal limit precedes all effects and compiler checks" {
+    let large = "9".repeat(4301)
+    let grouped = "9_".repeat(4300)
+    for expr in [large.clone(), "-$large", "1+$large", "${grouped}9", "False and $large"] {
+        let text = "print(77)\nprint($expr)"
+        for command in [true, false] {
+            let file = if command { "<string>" } else { "case.py" }
+            let run = machine_run(source_text(text)?, file, command, true, true, true)?
+            assert run.raised && run.output.is_empty() && run.faults.is_empty()
+            assert run.events.is_empty() && run.stats.is_none()
+            assert run.error.contains("SyntaxError: Exceeds the limit (4300 digits)")
+            assert run.error.contains("value has 4301 digits")
+            if command { assert run.error.contains(expr) }
+            else { assert run.error.contains("${expr[0..993]}\nSyntaxError:") }
+        }
+    }
+    let earlier = machine_run(source_text("return\nprint($large)")?, "<string>", true, true, false, false)?
+    assert earlier.error.contains("value has 4301 digits")
+    let syntax = machine_run(source_text("print(+)\nprint($large)")?, "<string>", true, true, false, false)?
+    assert syntax.error.contains("SyntaxError: invalid syntax")
+    let limit = "9".repeat(4300)
+    let zeros = "0".repeat(5000)
+    let hex = "f".repeat(4301)
+    let ok = machine_run(source_text("print($limit)\nprint($zeros)\nprint(bool(0x$hex))")?,
+        "<string>", true, false, false, false)?
+    assert !ok.raised && ok.output == "$limit\n0\nTrue\n"
+}
+
+test "machine refuses stale stack and malformed constant payloads" {
+    let code = machine_verify(fixture_code([1,2,0]))?
+    let stale = machine_frame(code, false)
+    stale.next = 1
+    assert (try restore_machine(code, move stale)) is .Err(.Unsupported)
+    let malformed: Vec<coral.ast.Literal> = [
+        .RadixInt(""), .Float(""), .Imaginary(""),
+        .Int("oops"), .Int(""), .Int("05"), .RadixInt("0xg"), .Float("nan"),
+        .Imaginary("2j"), .CodePoints([1114112])
+    ]
+    for bad in malformed {
+        let raw = fixture_code([1,259,2,257,2,0])
+        raw.constants.push(bad.clone())
+        assert (try machine_verify(move raw)) is .Err(.Unsupported)
+    }
+}

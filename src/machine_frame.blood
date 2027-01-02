@@ -61,9 +61,28 @@ fn MachineFrame.snapshot(f: MachineFrame) -> MachineFrame {
 }
 
 fn restore_machine(code: VerifiedCode, move saved: MachineFrame) -> MachineFrame fails { EvalError } {
+    let incoming: Vec<Option<MachineDepth>> = []
+    let identity = false
+    let _ = machine_depths(code.code, mut incoming, mut identity)?
+    restore_boundary(code, incoming, move saved)?
+}
+
+priv fn restore_boundary(code: VerifiedCode, incoming: Vec<Option<MachineDepth>>,
+                         move saved: MachineFrame) -> MachineFrame fails { EvalError } {
     if saved.version != code.code.version || saved.next > code.code.words.len() ||
         (!saved.done && saved.next == code.code.words.len()) ||
         saved.slots.len() != code.code.locals || saved.stack.len() > code.peak { fail .Unsupported }
+    if !saved.done {
+        let .Some(depth) = incoming[saved.next] else { fail .Unsupported }
+        if depth.stack != saved.stack.len() || depth.level != saved.active.len() { fail .Unsupported }
+    } else if !saved.stack.is_empty() || !saved.active.is_empty() ||
+        (saved.escaped.is_none() && saved.next != code.code.words.len()) { fail .Unsupported }
+    for i in 0..saved.faults.len() {
+        let fault = saved.faults[i]
+        if fault.site >= code.code.words.len() { fail .Unsupported }
+        if fault.context is .Some(parent) && parent >= i { fail .Unsupported }
+        if fault.cause is .Some(parent) && parent >= i { fail .Unsupported }
+    }
     for h in saved.roots() {
         if h.index >= saved.pool.objects.len() { fail .Unsupported }
     }
@@ -245,10 +264,15 @@ priv fn dispatch(code: VerifiedCode, mut frame: MachineFrame, mut sites: Machine
     let counting = !sites.counts.is_empty()
     if frame.version != c.version || sites.version != c.version ||
         (counting && sites.counts.len() != c.words.len()) { fail .Unsupported }
+    let incoming: Vec<Option<MachineDepth>> = []
+    if pause {
+        let identity = false
+        let _ = machine_depths(c, mut incoming, mut identity)?
+    }
     loop {
         if pause {
             let saved = frame.snapshot()
-            frame = restore_machine(code, move saved)?
+            frame = restore_boundary(code, incoming, move saved)?
         }
         if frame.done { break }
         let i = frame.next

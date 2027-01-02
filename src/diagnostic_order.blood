@@ -130,6 +130,15 @@ fn retry_allowed(scanner: Scanner, text: str, error: ScanError) -> bool {
 
 fn module_issue(source: Source, file: str) -> Option<Diagnostic> {
     let issue = grammar_window(source, file, .Exec, .Command, false)
+    // A file parse error without a marked range (decimal literal
+    // overflow) rereads the physical source line into a 1000-byte
+    // buffer. Keep the entire line for command and API diagnostics.
+    if file != "<string>" && issue is .Some(d) && d.offset == 0 && d.end_offset == .Some(0) &&
+        d.stage == "parse" && d.text is .Some(line) && line.len() > 999 {
+        let rendered = d.clone()
+        rendered.text = .Some(stream_excerpt(source, d.lineno) ?? return issue)
+        return .Some(move rendered)
+    }
     if issue is .Some(d) && d.contextual() && file != "<string>" {
         let pos = source.at_utf8_column(d.lineno, 0) ?? return issue
         let rendered = d.clone()
