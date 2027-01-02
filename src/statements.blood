@@ -28,6 +28,7 @@ fn parse_options(move source: Source, mode: InputMode, options: ParseOptions) ->
 
 fn parse_observed(move source: Source, mode: InputMode, options: ParseOptions,
     mut notices: Vec<coral.ast.Notice>) -> ParsedModule fails { EvalError } {
+    if hz_unterminated(source, mode) { fail .Unsupported }
     let p = input_parser(move source, options)?
     p.implied_newline = mode == .Exec
     let ignores: Vec<coral.ast.TypeIgnore> = []

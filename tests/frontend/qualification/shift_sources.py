@@ -50,8 +50,20 @@ def run(stage, exe):
                 require(row["ast"] == row.get("code", "rejected") == "rejected", row)
                 counts["terminal"] += 1
                 rows.append((requests, wires))
+    for body in (b"#", b"x=42 #"):
+        for tail in (b"", b"\r\n", b"\n"):
+            for marker in (b"~", b"~~", b"~{!", b"~x"):
+                raw = b"# coding: hz\r\n"+body+marker+tail
+                row, requests, wires = observe(exe, stage/"case.py", "hz", str(counts["hz"]), "exec", raw)
+                require(row["syntax"] == row["diagnostic"] == "match", row)
+                require(row["ast"] == row["code"] == ("match" if row["parsed"] else "rejected"), row)
+                require(row.get("tokens", "match") == "match", row)
+                counts["hz"] += 1
+                rows.append((requests, wires))
     single_tables.run_tables(suite)
     counts["vm"] = sum(engine.vm(rows[i:i+64], 4) for i in range(0, len(rows), 64))
+    require(counts == dict(records=360, aliases=27, maps=8, negative_files=28, invalid=20,
+                           incomplete=8, extended=10, positive_files=8, terminal=36, hz=24, vm=257), counts)
     return counts
 
 

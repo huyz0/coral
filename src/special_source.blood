@@ -34,7 +34,12 @@ fn special_input(raw: [u8], exec: bool) -> Vec<u8> {
 }
 
 fn buffer_source(raw: [u8], exec: bool) -> Source fails { SourceError } {
-    if special_selection(raw).is_none() { return source_bytes(raw)? }
+    let cookie = declaration(raw, 0)
+    if cookie.is_empty() { return source_bytes(raw)? }
+    let encoding = encoding_of(cookie, false)?
+    if !(encoding is .Special(_)) && !(encoding is .Variable(code) && code >= 14) {
+        return source_bytes(raw)?
+    }
     if std.bytes.find_byte(raw, 0, raw.len(), 0) < raw.len() { fail .NullByte }
     let bytes = special_input(raw, exec)
     source_bytes(bytes)?
@@ -69,8 +74,8 @@ fn file_source(raw: [u8]) -> Source fails { SourceError } {
 // Public tokenize decodes each readline independently with errors=replace.
 // A physical chunk lacking a decoded LF gets a virtual newline; retain
 // that distinction for record.line and record.text.
-fn special_tokens(raw: [u8], code: u64) -> Source fails { SourceError } {
-    if code == 3 || code == 11 { fail .InvalidSequence(0) }
+fn special_tokens(raw: [u8], code: u64, shift: bool) -> Source fails { SourceError } {
+    if !shift && (code == 3 || code == 11) { fail .InvalidSequence(0) }
     let start: u64 = 0
     let checking = true
     let text = ""
@@ -86,7 +91,11 @@ fn special_tokens(raw: [u8], code: u64) -> Source fails { SourceError } {
         let before = text.len()
         while start < end {
             let part = SpecialBuffer {}
-            let ok = special_run(raw[start..end], code, mut part)
+            let ok = true
+            if shift {
+                let fault = ShiftFault { width: 1, pending: false, replace: true }
+                part.text = decode_shift(raw[start..end], code, mut part.ends, mut fault)?
+            } else { ok = special_run(raw[start..end], code, mut part) }
             text.push(part.text)
             for offset in part.ends { ends.push(start+offset) }
             if ok || code == 7 { start = end; break }
@@ -109,7 +118,8 @@ fn special_tokens(raw: [u8], code: u64) -> Source fails { SourceError } {
     if text.contains("\0") { fail .NullByte }
     let original: Vec<u8> = Vec.with_capacity(raw.len())
     for byte in raw { original.push(byte) }
-    let s = index_lines(move original, move text, .Special(code), 0, true, move ends)
+    let encoding: SourceEncoding = if shift { .Variable(code) } else { .Special(code) }
+    let s = index_lines(move original, move text, encoding, 0, true, move ends)
     s.public_tokens = true
     s.virtual_lines = move virtual
     s

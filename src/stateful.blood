@@ -24,7 +24,16 @@ fn shift_label(code: u64) -> str {
     }
 }
 
-struct ShiftFault { width: u64, pending: bool }
+struct ShiftFault { width: u64, pending: bool, replace: bool = false }
+
+// Replacement is local to public readline decoding. A malformed unit
+// consumes its own bytes and leaves any active designation in force.
+fn shift_error(at: u64, fault: ShiftFault, mut text: str, mut ends: Vec<u64>) -> u64 fails { SourceError } {
+    if !fault.replace { fail .InvalidSequence(at) }
+    text.push("�")
+    ends.push(at+fault.width)
+    at+fault.width
+}
 
 fn hz_source(raw: [u8], mut ends: Vec<u64>, mut fault: ShiftFault) -> str fails { SourceError } {
     let text = ""
@@ -35,24 +44,37 @@ fn hz_source(raw: [u8], mut ends: Vec<u64>, mut fault: ShiftFault) -> str fails 
         let a = raw[i]
         fault.pending = (shifted || a == 126) && i+1 == raw.len()
         if a == 126 {
-            if i+1 == raw.len() { fail .InvalidSequence(i) }
+            if i+1 == raw.len() {
+                i = shift_error(i, fault, mut text, mut ends)?
+                continue
+            }
             let b = raw[i+1]
             if !shifted && b == 123 { shifted = true }
             else if shifted && b == 125 { shifted = false }
             else if !shifted && b == 126 { text.push("~"); ends.push(i+2) }
-            else if shifted || b != 10 { fail .InvalidSequence(i) }
+            else if shifted || b != 10 {
+                i = shift_error(i, fault, mut text, mut ends)?
+                continue
+            }
             i += 2
         } else if shifted {
             if i+1 == raw.len() || a < 33 || a > 126 || raw[i+1] < 33 || raw[i+1] > 126 {
-                fail .InvalidSequence(i)
+                i = shift_error(i, fault, mut text, mut ends)?
+                continue
             }
             let point = cjk_cell(table, 256+a.to_u64()*192+raw[i+1].to_u64()+64)
-            if point == 0 { fail .InvalidSequence(i) }
+            if point == 0 {
+                i = shift_error(i, fault, mut text, mut ends)?
+                continue
+            }
             text.push_char(std.text.Char(point.to_u32()))
             i += 2
             ends.push(i)
         } else {
-            if a >= 128 { fail .InvalidSequence(i) }
+            if a >= 128 {
+                i = shift_error(i, fault, mut text, mut ends)?
+                continue
+            }
             text.push_char(std.text.Char(a.to_u32()))
             i += 1
             ends.push(i)
@@ -153,13 +175,20 @@ fn decode_shift(raw: [u8], code: u64, mut ends: Vec<u64>, mut fault: ShiftFault)
         if passthrough {
             if a >= 64 && a <= 90 { passthrough = false }
         } else if a == 27 {
-            if i+1 == raw.len() { fault.pending = true; fail .InvalidSequence(i) }
+            if i+1 == raw.len() {
+                fault.pending = true
+                i = shift_error(i, fault, mut text, mut ends)?
+                continue
+            }
             let b = raw[i+1]
             if iso_prefix(b) {
                 let size = iso_size(raw[i..raw.len()], code)
                 fault.pending = size == 0
                 fault.width = if fault.pending { raw.len()-i } else { size }
-                if size < 3 { fail .InvalidSequence(i) }
+                if size < 3 {
+                    i = shift_error(i, fault, mut text, mut ends)?
+                    continue
+                }
                 let mark = raw[i+size-1].to_u64()
                 let group: u8 = 40
                 if size == 3 {
@@ -169,18 +198,36 @@ fn decode_shift(raw: [u8], code: u64, mut ends: Vec<u64>, mut fault: ShiftFault)
                     mark += 128
                 } else if size == 6 && code != 21 && raw[i+3] == 27 && raw[i+4] == 36 && mark == 66 {
                     mark += 128
-                } else { fail .InvalidSequence(i) }
-                if !iso_mark(code, mark) { fail .InvalidSequence(i) }
+                } else {
+                    i = shift_error(i, fault, mut text, mut ends)?
+                    continue
+                }
+                if !iso_mark(code, mark) {
+                    i = shift_error(i, fault, mut text, mut ends)?
+                    continue
+                }
                 if group == 40 { main = mark }
                 else if group == 41 { alternate = mark }
                 else if group == 46 && code == 17 { second = mark }
-                else { fail .InvalidSequence(i) }
+                else {
+                    i = shift_error(i, fault, mut text, mut ends)?
+                    continue
+                }
                 i += size
                 continue
             } else if code == 17 && b == 78 {
                 fault.width = 3
-                if i+2 >= raw.len() { fault.pending = true; fault.width = raw.len()-i; fail .InvalidSequence(i) }
-                point = iso_second(second, raw[i+2].to_u64()) ?? fail .InvalidSequence(i)
+                if i+2 >= raw.len() {
+                    fault.pending = true
+                    fault.width = raw.len()-i
+                    i = shift_error(i, fault, mut text, mut ends)?
+                    continue
+                }
+                let .Some(value) = iso_second(second, raw[i+2].to_u64()) else {
+                    i = shift_error(i, fault, mut text, mut ends)?
+                    continue
+                }
+                point = value
                 i += 2
             } else { passthrough = true }
         } else if code == 21 && (a == 14 || a == 15) {
@@ -188,19 +235,32 @@ fn decode_shift(raw: [u8], code: u64, mut ends: Vec<u64>, mut fault: ShiftFault)
             i += 1
             continue
         } else if a == 10 { shifted = false }
-        else if a >= 128 { fail .InvalidSequence(i) }
+        else if a >= 128 {
+            i = shift_error(i, fault, mut text, mut ends)?
+            continue
+        }
         else if a >= 32 && key != 66 {
             if key == 74 {
                 if a == 92 { point = 165 } else if a == 126 { point = 0x203e }
             } else if key == 73 && a >= 33 && a <= 95 { point += 0xff40 }
             else if key >= 128 {
-                if i+1 == raw.len() { fault.pending = true; fail .InvalidSequence(i) }
+                if i+1 == raw.len() {
+                    fault.pending = true
+                    i = shift_error(i, fault, mut text, mut ends)?
+                    continue
+                }
                 fault.width = 2
                 if loaded != key { table = iso_table(key); loaded = key }
                 point = iso_pair(table, key, point, raw[i+1].to_u64())
-                if point == 0 { fail .InvalidSequence(i) }
+                if point == 0 {
+                    i = shift_error(i, fault, mut text, mut ends)?
+                    continue
+                }
                 i += 1
-            } else { fail .InvalidSequence(i) }
+            } else {
+                i = shift_error(i, fault, mut text, mut ends)?
+                continue
+            }
         }
         i += 1
         if point >= 0x110000 {
@@ -213,4 +273,15 @@ fn decode_shift(raw: [u8], code: u64, mut ends: Vec<u64>, mut fault: ShiftFault)
         ends.push(i)
     }
     text
+}
+
+// HZ line continuation can consume even the newline supplied by file_input.
+// An active statement then ends without a NEWLINE token. A blank or
+// comment-only final line does not need one.
+fn hz_unterminated(s: Source, mode: InputMode) -> bool {
+    if mode != .Exec || !(s.encoding is .Variable(14)) || s.normalized.ends_with("\n") { return false }
+    let i = s.normalized.len()
+    while i > 0 && s.normalized.byte(i-1) != 10 { i -= 1 }
+    while i < s.normalized.len() && horizontal(s.normalized.byte(i)) { i += 1 }
+    i < s.normalized.len() && s.normalized.byte(i) != 35
 }
