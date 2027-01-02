@@ -262,7 +262,7 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native qualification tokens | public records for accepted inputs | 41 / 51 | 0 | 9 | 1 | 0 |
 | Native qualification syntax | AST-only exceptions | 283 / 283 | 0 | 0 | 0 | 0 |
 | Native qualification compile | ordinary exceptions | 295 / 295 | 0 | 0 | 0 | 0 |
-| File qualification | selected authored diagnostics and eight runtime gaps | 251 / 259 | 0 | 8 | 0 | 0 |
+| File qualification | selected authored diagnostics and eight inert files | 259 / 259 | 0 | 0 | 0 | 0 |
 | Command qualification | eligible authored diagnostics | 120 / 120 | 0 | 0 | 0 | 0 |
 | Native qualification depth | acceptance only, two stack sizes and two flags | 84 / 84 | 0 | 0 | 0 | 0 |
 | Native and VM [nested AST](findings/m1-12-nesting.md) | whole trees per engine, valid 257-step refusal and five malformed controls | 27 / 33 | 0 | 1 | 5 | 0 |
@@ -282,20 +282,21 @@ compiler lane, and include stack and flag settings for depth. Path counts,
 repeat runs, independent review and cross-suite overlaps are separate.
 The [frozen diagnostics replay](findings/m1-12-frozen-diagnostics.md)
 covers all 475 distinct invalid edits and all 96 distinct reduction results.
-The eight successful try/pass files remain unsupported at runtime.
+The eight successful try/pass files now match on the file execution path.
 The [adverse diagnostic replay](findings/m1-12-adverse-diagnostics.md)
 tracks earlier studies outside the frozen corpus separately. The
 [extended diagnostic comparison](findings/m1-12-zero-diagnostics.md)
 matched every available result in the recorded studies, including
 2,967 independent API observations and 120 independent NUL files.
-Oracle memory failures remain uncredited. Three valid nested keys
-remain refused. General diagnostic parity remains unproven.
+Oracle memory failures remain uncredited. The [valid-input replay](findings/m1-12-valid-inputs.md)
+restores three nested keys, with 57/57 valid trees and 357/357 invalid
+cases at each stack budget. General diagnostic parity remains unproven.
 
 The 115 cases are shared across two execution paths. Count them once per path. The original two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python with a statement AST, still unsupported by the evaluator. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
 
 The AST inventory lists 111 concrete classes. The seven hand-built samples and the production parser comparisons are separate native lanes. VM tests exercise the arena and parser without structured JSON comparison. Parser inventories overlap M0. The eight invalid print cases match both CLI lanes. The AST-only adapter still returns a generic refusal for those cases. F-string scanning does not establish AST or execution support.
 
-Compilation can now consume malformed UTF-8 confined to scanner-confirmed comments under direct UTF-8. The strict source-map and byte-token lanes retain their separate unsupported counts. The restricted evaluator accepts pass-only modules with empty output. Mixed pass and print modules remain unsupported in both orders. The diagnostic order inventory overlaps other suites.
+Compilation can now consume malformed UTF-8 confined to scanner-confirmed comments under direct UTF-8. The strict source-map and byte-token lanes retain their separate unsupported counts. The restricted evaluator accepts pass-only modules and inert top-level try suites with empty output. Mixed pass and print modules remain unsupported in both orders. The diagnostic order inventory overlaps other suites.
 
 ## Planned Blood module coverage
 
