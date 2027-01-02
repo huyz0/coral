@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Compare Coral to the pinned CPython oracle, never use it in the runtime."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
 from pathlib import Path
 import random
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 ORACLE_VERSION = (3, 12, 16)
@@ -60,6 +64,8 @@ def main():
     expected = ["cpython", ".".join(map(str, ORACLE_VERSION))]
     if ident.returncode or ident.stdout.splitlines() != expected:
         raise SystemExit(f"Expected {expected}, got {ident.stdout!r}")
+    if os.sep in args.blood:
+        args.blood = str((ROOT / args.blood).absolute())
     compiler = run([args.blood, "--version"], capture_output=True, text=True)
     if compiler.returncode or not compiler.stdout.startswith(f"blood {BLOOD_VERSION} "):
         raise SystemExit(f"Wrong Blood compiler: {compiler.stdout!r}")
@@ -79,7 +85,7 @@ def main():
             if "$" in s or not s.isascii():
                 raise ValueError("Fixture outside initial string-literal domain")
             return json.dumps(s)
-        generated.append(f'test "oracle case {i:03}" {{ assert execute({literal(source)})? == {literal(expected_run.stdout.decode("utf-8"))} }}')
+        generated.append(f'test "oracle case {i%2}-{i:03}" {{ assert execute({literal(source)})? == {literal(expected_run.stdout.decode("utf-8"))} }}')
         if args.native:
             actual = run([str(args.native.resolve()), "-c", source], capture_output=True)
             if (actual.returncode, actual.stdout, actual.stderr) != (expected_run.returncode, expected_run.stdout, expected_run.stderr):
@@ -91,17 +97,35 @@ def main():
         try:
             stream.write("\n".join(generated) + "\n")
             stream.flush()
-            result = run([args.blood, "test", "--engine", "vm", "-k", "oracle case", "--json"],
-                         capture_output=True, text=True, env=dict(os.environ, BLOOD_NO_VERDICT_CACHE="1"))
+            # Both partitions share the original 60-second VM deadline.
+            deadline = time.monotonic() + 60
+
+            def partition(index):
+                with tempfile.TemporaryDirectory() as folder:
+                    for name in ("package.blood", "workspace.blood"):
+                        shutil.copyfile(ROOT / name, Path(folder) / name)
+                    shutil.copytree(ROOT / "src", Path(folder) / "src")
+                    return run_partition(index, folder)
+
+            def run_partition(index, folder):
+                result = subprocess.run(
+                    [args.blood, "test", str(fixture.relative_to(ROOT)), "--engine", "vm",
+                     "-k", f"oracle case {index}-", "--json"],
+                    cwd=folder, capture_output=True, text=True,
+                    env=dict(os.environ, BLOOD_NO_VERDICT_CACHE="1"),
+                    timeout=max(0, deadline - time.monotonic()))
+                if result.returncode:
+                    raise SystemExit(result.stderr + result.stdout[-3000:])
+                return blood_counts(json.loads(result.stdout), "vm", len(programs[index::2]))
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                left, right = pool.map(partition, range(2))
+            vm = {key: left[key] + right[key] for key in left}
         finally:
             fixture.unlink(missing_ok=True)
     for mismatch in failures:
         print("Native mismatch:", mismatch, file=sys.stderr)
-    if result.returncode:
-        print(result.stderr, result.stdout[-3000:], file=sys.stderr)
-        raise SystemExit(1)
     n = len(programs)
-    vm = blood_counts(json.loads(result.stdout), "vm", expected=n)
     if args.native and native_passed != n:
         raise SystemExit(f"CLI: {native_passed} of {n} passed, {len(failures)} differ")
     if args.json:
