@@ -101,7 +101,7 @@ pub fn main() fails { coral.EvalError, coral.SourceError, std.sys.IoError } {
             return
         }
         if args.len() == 2 && args[1] == "records" {
-            let records = coral.records_json(coral.source_bytes(raw)?)?
+            let records = coral.records_json(coral.token_source(raw)?)?
             std.sys.Stdio.write_out(std.bytes.of_str(records))?
             return
         }

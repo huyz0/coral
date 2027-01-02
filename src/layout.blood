@@ -93,7 +93,7 @@ fn Layout.before_token(mut l: Layout, text: str, from: u64, mut tokens: Vec<Toke
             i += 2
         } else if c == 35 {
             let comment = i
-            while i < text.len() && text.byte(i) != 10 { i += 1 }
+            while i < text.len() && text.byte(i) != 10 && text.byte(i) != 13 { i += 1 }
             emit(mut tokens, "COMMENT", comment, i)
         } else if c == 10 {
             let logical = l.code && l.closers.len() == 0
