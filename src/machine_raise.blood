@@ -1,0 +1,64 @@
+namespace coral
+
+fn machine_exception_class(name: str) -> bool {
+    match name {
+        "BaseException" | "Exception" | "ArithmeticError" | "ValueError" | "TypeError" |
+        "RuntimeError" | "ZeroDivisionError" | "FloatingPointError" | "OverflowError" |
+        "LookupError" | "KeyError" | "IndexError" | "UnicodeError" | "UnicodeEncodeError" |
+        "UnicodeDecodeError" | "UnicodeTranslateError" | "NameError" | "UnboundLocalError" |
+        "AssertionError" | "RecursionError" | "MemoryError" | "OSError" => true,
+        _ => false
+    }
+}
+
+// Before general object construction, admit only built-in exceptions
+// with the default constructor or a single text argument.
+fn raise_value(arena: coral.ast.Arena, id: Option<coral.ast.ExprId>, cause: bool)
+    -> Option<PyFault> fails { EvalError } {
+    let .Some(expr) = id else { return .None }
+    let .Some(node) = arena.expression(expr) else { fail .Unsupported }
+    if cause && node.node is .Constant { value: .Null, .. } { return .None }
+    let arg: Option<coral.ast.ExprId> = .None
+    let target = expr
+    if node.node is .Call { func, args, keywords } {
+        if args.len() > 1 || !keywords.is_empty() { fail .Unsupported }
+        target = func
+        if !args.is_empty() { arg = .Some(args[0]) }
+    }
+    let .Some(name) = arena.expression(target) else { fail .Unsupported }
+    let .Name { id: category, ctx: .Load } = name.node else { fail .Unsupported }
+    if !machine_exception_class(category) || category == "UnicodeEncodeError" ||
+        category == "UnicodeDecodeError" || category == "UnicodeTranslateError" { fail .Unsupported }
+    let message = ""
+    let args: Vec<str> = []
+    if arg is .Some(value) {
+        let .Some(text) = arena.expression(value) else { fail .Unsupported }
+        let .Constant { value: .Text(s), .. } = text.node else { fail .Unsupported }
+        args.push(s.clone())
+        message = if category == "KeyError" { quoted_units(text_scalar(s)) } else { s.clone() }
+    }
+    .Some(PyFault { category: category.clone(), message: move message, args: .Some(move args) })
+}
+
+fn MachineFrame.raise_at(mut f: MachineFrame, c: MachineCode, site: u64, spec: RaiseSite)
+    fails { EvalError } {
+    let .Some(issue) = spec.exception else {
+        if f.active.is_empty() {
+            f.unwind(c, site, PyFault { category: "RuntimeError", message: "No active exception to reraise" })?
+        } else {
+            let prior = f.active[f.active.len()-1]
+            f.transfer(c, site, prior)?
+        }
+        return
+    }
+    let cause: Option<u64> = .None
+    if spec.cause is .Some(error) {
+        cause = .Some(f.faults.len())
+        f.faults.push(MachineFault { issue: error.clone(), context: .None, site, has_trace: false })
+    }
+    let context: Option<u64> = if f.active.is_empty() { .None } else { .Some(f.active[f.active.len()-1]) }
+    let id = f.faults.len()
+    f.faults.push(MachineFault { issue: issue.clone(), context, cause, site,
+        suppress_context: spec.explicit })
+    f.transfer(c, site, id)?
+}

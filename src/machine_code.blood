@@ -1,0 +1,231 @@
+namespace coral
+
+// A word is eight bytes. The low byte is an internal opcode, the high
+// 56 bits its unsigned operand. IDs are indices, branch operands are
+// byte addresses. They are never CPython bytecode offsets.
+@derive(Copy, Eq)
+enum Operation {
+    Halt, Constant, Drop, Print, Call, Jump, Branch, KeepTrue, KeepFalse,
+    Load, Store, Catch, Leave, Nop, Raise, Unary(coral.ast.Unary), Binary(coral.ast.Binary),
+    Compare(coral.ast.Comparison)
+}
+
+fn opcode(op: Operation) -> u64 {
+    match op {
+        .Halt => 0, .Constant => 1, .Drop => 2, .Print => 3, .Call => 4,
+        .Jump => 5, .Branch => 6, .KeepTrue => 7, .KeepFalse => 8,
+        .Load => 9, .Store => 10, .Catch => 11, .Leave => 12, .Nop => 13, .Raise => 14,
+        .Compare(k) => match k {
+            .Eq => 33, .NotEq => 34, .Lt => 35, .LtE => 36, .Gt => 37,
+            .GtE => 38, .Is => 39, .IsNot => 40, .In => 41, .NotIn => 42
+        },
+        .Unary(u) => match u {
+            .Invert => 16, .Not => 17, .UAdd => 18, .USub => 19
+        },
+        .Binary(b) => match b {
+            .Add => 20, .Sub => 21, .Mult => 22, .MatMult => 23, .Div => 24,
+            .Mod => 25, .Pow => 26, .LShift => 27, .RShift => 28, .BitOr => 29,
+            .BitXor => 30, .BitAnd => 31, .FloorDiv => 32
+        }
+    }
+}
+
+fn operation(word: u64) -> Operation fails { EvalError } {
+    match word & 255 {
+        0 => .Halt, 1 => .Constant, 2 => .Drop, 3 => .Print, 4 => .Call,
+        5 => .Jump, 6 => .Branch, 7 => .KeepTrue, 8 => .KeepFalse,
+        9 => .Load, 10 => .Store, 11 => .Catch, 12 => .Leave, 13 => .Nop, 14 => .Raise,
+        16 => .Unary(.Invert), 17 => .Unary(.Not), 18 => .Unary(.UAdd), 19 => .Unary(.USub),
+        20 => .Binary(.Add), 21 => .Binary(.Sub), 22 => .Binary(.Mult), 23 => .Binary(.MatMult),
+        24 => .Binary(.Div), 25 => .Binary(.Mod), 26 => .Binary(.Pow), 27 => .Binary(.LShift),
+        28 => .Binary(.RShift), 29 => .Binary(.BitOr), 30 => .Binary(.BitXor),
+        31 => .Binary(.BitAnd), 32 => .Binary(.FloorDiv),
+        33 => .Compare(.Eq), 34 => .Compare(.NotEq), 35 => .Compare(.Lt), 36 => .Compare(.LtE),
+        37 => .Compare(.Gt), 38 => .Compare(.GtE), 39 => .Compare(.Is), 40 => .Compare(.IsNot),
+        41 => .Compare(.In), 42 => .Compare(.NotIn),
+        _ => fail .Unsupported
+    }
+}
+
+@derive(Copy, std.Json)
+struct MachineRange { line: u32, column: u32, end_line: u32, end_column: u32 }
+
+fn machine_range(span: coral.ast.Span) -> MachineRange fails { EvalError } {
+    let .Some(line) = span.end_lineno else { fail .Unsupported }
+    let .Some(col) = span.end_col_offset else { fail .Unsupported }
+    if line > 4294967295 || span.lineno > line || col > 4294967295 ||
+        span.col_offset > 4294967295 { fail .Limit }
+    MachineRange { line: span.lineno.to_u32(), column: span.col_offset.to_u32(),
+        end_line: line.to_u32(), end_column: col.to_u32() }
+}
+
+fn MachineRange.span(m: MachineRange) -> coral.ast.Span {
+    coral.ast.Span { lineno: m.line.to_u64(), col_offset: m.column.to_u64(),
+        end_lineno: .Some(m.end_line.to_u64()), end_col_offset: .Some(m.end_column.to_u64()) }
+}
+
+struct MachineHandler {
+    start: u64, limit: u64, target: u64, stack: u64, level: u64, category: str
+}
+struct BuiltinSite { name: str, argc: u64 }
+struct RaiseSite {
+    exception: Option<PyFault>, cause: Option<PyFault>, explicit: bool
+}
+struct MachineCode {
+    version: u64, identity: bool = false, words: Vec<u64> = [], ranges: Vec<MachineRange> = [],
+    constants: Vec<coral.ast.Literal> = [], calls: Vec<BuiltinSite> = [],
+    handlers: Vec<MachineHandler> = [], raises: Vec<RaiseSite> = [], locals: u64 = 0,
+    // Optional public disassembly map. No speculative public offsets.
+    public_offsets: Vec<u64> = []
+}
+
+fn MachineCode.emit(mut c: MachineCode, op: Operation, arg: u64, span: coral.ast.Span)
+    fails { EvalError } {
+    if arg > std.u64.MAX/256 { fail .Limit }
+    c.words.push(arg*256 + opcode(op))
+    c.ranges.push(machine_range(span)?)
+}
+
+fn machine_builtin(name: str) -> bool {
+    match name {
+        "type" | "repr" | "str" | "int" | "float" | "complex" | "abs" | "bool" |
+        "len" | "bytes" | "chr" | "ord" => true,
+        _ => false
+    }
+}
+
+// Effects describe a completed normal edge. A short-circuit branch
+// retains the tested object on its taken edge. Exception edges discard
+// operands above the protected prefix and activate one exception.
+@derive(Copy, std.Json)
+struct MachineEffect {
+    pop: u64 = 0, push: u64 = 0, allocate: bool = false, call: bool = false,
+    raises: bool = false, commits: bool = false, exits: bool = false
+}
+
+fn MachineCode.effect(c: MachineCode, op: Operation, arg: u64) -> MachineEffect fails { EvalError } {
+    match op {
+        .Halt => {
+            if arg != 0 { fail .Unsupported }
+            return MachineEffect { exits: true }
+        }
+        .Raise => {
+            if arg >= c.raises.len() { fail .Unsupported }
+            return MachineEffect { allocate: true, raises: true, commits: true, exits: true }
+        }
+        .Compare(_) => {
+            if arg%8 != 0 || arg/8 >= c.words.len() { fail .Unsupported }
+            return MachineEffect { pop: 2, push: 1, raises: true, allocate: true, call: true }
+        }
+        .Constant => {
+            if arg >= c.constants.len() { fail .Unsupported }
+            return MachineEffect { push: 1, allocate: true, raises: true }
+        }
+        .Print => return MachineEffect { pop: arg, push: 1, allocate: true, call: true,
+            raises: true, commits: true },
+        .Call => {
+            if arg >= c.calls.len() || !machine_builtin(c.calls[arg].name) { fail .Unsupported }
+            return MachineEffect { pop: c.calls[arg].argc, push: 1, allocate: true, call: true,
+                raises: true, commits: true }
+        }
+        .Jump | .Branch | .KeepFalse | .KeepTrue => {
+            if arg%8 != 0 || arg/8 >= c.words.len() { fail .Unsupported }
+            return MachineEffect { pop: if op == .Jump { 0 } else { 1 } }
+        }
+        .Load | .Store => {
+            if arg >= c.locals { fail .Unsupported }
+            if op == .Load { return MachineEffect { push: 1, raises: true } }
+            return MachineEffect { pop: 1, commits: true }
+        }
+        _ => if arg != 0 { fail .Unsupported }
+    }
+    match op {
+        .Unary(_) => MachineEffect { pop: 1, push: 1, raises: true, allocate: true, call: true },
+        .Binary(_) => MachineEffect { pop: 2, push: 1, raises: true, allocate: true, call: true },
+        .Drop => MachineEffect { pop: 1 },
+        .Catch | .Leave => MachineEffect { commits: true },
+        _ => MachineEffect {}
+    }
+}
+
+@derive(Copy, Eq)
+struct MachineDepth { stack: u64, level: u64 }
+
+fn machine_join(c: MachineCode, mut incoming: Vec<Option<MachineDepth>>, target: u64,
+                depth: MachineDepth, exceptional: bool) fails { EvalError } {
+    if target >= c.words.len() || (operation(c.words[target])? == .Catch) != exceptional {
+        fail .Unsupported
+    }
+    if incoming[target] is .Some(prior) && prior != depth { fail .Unsupported }
+    incoming[target] = .Some(depth)
+}
+
+// The initial expression language has only forward branches. Every
+// destination is visited after its predecessors, including handler entries.
+// The sealed value owns its code. No execution API accepts a raw vector.
+struct VerifiedCode { priv code: MachineCode, priv peak: u64 }
+
+fn machine_verify(move c: MachineCode) -> VerifiedCode fails { EvalError } {
+    let n = c.words.len()
+    if c.version == 0 || n == 0 || c.ranges.len() != n || c.locals > n ||
+        (!c.public_offsets.is_empty() && c.public_offsets.len() != n) { fail .Unsupported }
+    let incoming: Vec<Option<MachineDepth>> = Vec.with_capacity(n)
+    for _ in 0..n { incoming.push(.None) }
+    machine_join(c, mut incoming, 0, MachineDepth { stack: 0, level: 0 }, false)?
+    let peak: u64 = 0
+    let active: Vec<u64> = []
+    let next: u64 = 0
+    for i in 0..n {
+        let r = c.ranges[i]
+        if r.line == 0 || r.end_line < r.line || (r.line == r.end_line && r.end_column < r.column) {
+            fail .Unsupported
+        }
+        let .Some(before) = incoming[i] else { fail .Unsupported }
+        let op = operation(c.words[i])?
+        if op == .Compare(.Is) || op == .Compare(.IsNot) { c.identity = true }
+        let arg = c.words[i]/256
+        let effect = c.effect(op, arg)?
+        if before.stack < effect.pop { fail .Unsupported }
+        let after = MachineDepth { stack: before.stack - effect.pop + effect.push, level: before.level }
+        if after.stack > peak { peak = after.stack }
+        while !active.is_empty() && c.handlers[active[active.len()-1]].limit == i {
+            let _ = active.pop() catch { _ => fail .Unsupported }
+        }
+        while next < c.handlers.len() && c.handlers[next].start == i {
+            let h = c.handlers[next]
+            if i >= h.limit || h.limit > h.target || h.target >= n ||
+                h.level != before.level || h.stack != before.stack ||
+                (!active.is_empty() && h.limit > c.handlers[active[active.len()-1]].limit) {
+                fail .Unsupported
+            }
+            machine_join(c, mut incoming, h.target, MachineDepth { stack: h.stack, level: h.level+1 }, true)?
+            active.push(next)
+            next += 1
+        }
+        if !active.is_empty() {
+            let h = c.handlers[active[active.len()-1]]
+            if before.stack-effect.pop < h.stack || before.level < h.level { fail .Unsupported }
+        }
+        if op == .Halt {
+            if i+1 != n || before.stack != 0 || before.level != 0 { fail .Unsupported }
+            continue
+        }
+        if op == .Leave {
+            if before.level == 0 { fail .Unsupported }
+            after.level -= 1
+        }
+        if op == .Jump || op == .Branch || op == .KeepTrue || op == .KeepFalse ||
+            (op is .Compare(_) && arg != 0) {
+            let target = arg/8
+            if target <= i { fail .Unsupported }
+            let taken = if op == .KeepTrue || op == .KeepFalse { before } else { after }
+            machine_join(c, mut incoming, target, taken, false)?
+            if op == .Jump { continue }
+        }
+        // Verify even the dead continuation after an unconditional
+        // raise. Dispatch never falls through that instruction.
+        machine_join(c, mut incoming, i+1, after, false)?
+    }
+    if next != c.handlers.len() { fail .Unsupported }
+    VerifiedCode { code: move c, peak }
+}

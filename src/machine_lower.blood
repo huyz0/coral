@@ -1,0 +1,245 @@
+namespace coral.ast
+
+pub fn Arena.machine_compound(a: Arena, i: u64) -> Option<view Compound> {
+    a.compounds.get_view(i)
+}
+
+pub fn Arena.machine_simple(a: Arena, i: u64) -> Option<view SimpleStmt> {
+    a.simple.get_view(i)
+}
+
+namespace coral
+
+// Work items are consumed in reverse push order. Even a flat expression
+// chain uses no recursive evaluator or lowering calls.
+@derive(Copy)
+enum LowerItem {
+    Statement { id: coral.ast.StmtId, level: u64 }, Expr(coral.ast.ExprId),
+    Emit { op: Operation, arg: u64, span: coral.ast.Span },
+    Label(u64)
+}
+
+struct Lowering {
+    code: MachineCode, pending: Vec<LowerItem> = [], labels: Vec<u64> = [],
+    bounded: bool = false
+}
+
+fn Lowering.label(mut b: Lowering) -> u64 {
+    let id = b.labels.len()
+    b.labels.push(std.u64.MAX)
+    id
+}
+
+fn Lowering.defer_op(mut b: Lowering, op: Operation, arg: u64, span: coral.ast.Span) {
+    b.pending.push(.Emit { op, arg, span })
+}
+
+fn Lowering.sequence(mut b: Lowering, statements: Vec<coral.ast.StmtId>, level: u64) {
+    let n = statements.len()
+    while n > 0 {
+        n -= 1
+        b.pending.push(.Statement { id: statements[n], level })
+    }
+}
+
+fn Lowering.branch(mut b: Lowering, condition: coral.ast.ExprId, yes: coral.ast.ExprId,
+                   no: coral.ast.ExprId, span: coral.ast.Span) {
+    let other = b.label()
+    let done = b.label()
+    b.pending.push(.Label(done))
+    b.pending.push(.Expr(no))
+    b.pending.push(.Label(other))
+    b.defer_op(.Jump, done, span)
+    b.pending.push(.Expr(yes))
+    b.defer_op(.Branch, other, span)
+    b.pending.push(.Expr(condition))
+}
+
+fn Lowering.expr(mut b: Lowering, arena: coral.ast.Arena, id: coral.ast.ExprId) fails { EvalError } {
+    let .Some(e) = arena.expression(id) else { fail .Unsupported }
+    let span = e.span
+    match e.node {
+        .Constant { value, kind } => {
+            if b.bounded {
+                let .Int(digits) = value else { fail .Unsupported }
+                if kind.is_some() || digits.is_empty() { fail .Unsupported }
+                for i in 0..digits.len() {
+                    if !std.text.is_ascii_digit(digits.byte(i)) { fail .Unsupported }
+                }
+            }
+            b.code.emit(.Constant, b.code.constants.len(), span)?
+            b.code.constants.push(value.clone())
+        }
+        .UnaryOp { op, operand } => {
+            if b.bounded && op != .UAdd && op != .USub { fail .Unsupported }
+            b.defer_op(.Unary(op), 0, span)
+            b.pending.push(.Expr(operand))
+        }
+        .BinOp { left, op, right } => {
+            if b.bounded && op != .Add && op != .Mult && op != .Sub { fail .Unsupported }
+            b.defer_op(.Binary(op), 0, span)
+            b.pending.push(.Expr(right))
+            b.pending.push(.Expr(left))
+        }
+        .Compare { left, ops, comparators } => {
+            if b.bounded || ops.is_empty() || ops.len() != comparators.len() { fail .Unsupported }
+            let done = b.label()
+            b.pending.push(.Label(done))
+            let i = ops.len()
+            while i > 0 {
+                i -= 1
+                // Zero means terminal comparison. Other operands refer
+                // to a label plus one until the final fixup pass.
+                let target: u64 = if i+1 == ops.len() { 0 } else { done+1 }
+                b.defer_op(.Compare(ops[i]), target, span)
+                b.pending.push(.Expr(comparators[i]))
+            }
+            b.pending.push(.Expr(left))
+        }
+        .BoolOp { op, values } => {
+            if b.bounded || values.len() < 2 { fail .Unsupported }
+            let done = b.label()
+            b.pending.push(.Label(done))
+            let i = values.len()
+            while i > 0 {
+                i -= 1
+                b.pending.push(.Expr(values[i]))
+                if i > 0 { b.defer_op(if op == .Or { .KeepTrue } else { .KeepFalse }, done, span) }
+            }
+        }
+        .IfExp { r#test: condition, body, orelse } => {
+            if b.bounded { fail .Unsupported }
+            b.branch(condition, body, orelse, span)
+        }
+        .Call { func, args, keywords } => {
+            let .Some(f) = arena.expression(func) else { fail .Unsupported }
+            let .Name { id: name, ctx: .Load } = f.node else { fail .Unsupported }
+            if b.bounded || !keywords.is_empty() { fail .Unsupported }
+            if name == "print" {
+                b.defer_op(.Print, args.len(), span)
+            } else {
+                b.defer_op(.Call, b.code.calls.len(), span)
+                b.code.calls.push(BuiltinSite { name: name.clone(), argc: args.len() })
+            }
+            let i = args.len()
+            while i > 0 { i -= 1; b.pending.push(.Expr(args[i])) }
+        }
+        _ => fail .Unsupported
+    }
+}
+
+// An ordinary catch suite starts with no operands. The surrounding
+// handler depth is restored on transfer. Attempts to bind handler names
+// or suspend cleanup require the later control-flow implementation.
+fn Lowering.protected(mut b: Lowering, arena: coral.ast.Arena, index: u64,
+                      level: u64, span: coral.ast.Span) fails { EvalError } {
+    let .Some(node) = arena.machine_compound(index) else { fail .Unsupported }
+    let .Try { body, handlers, orelse, finalbody } = node else { fail .Unsupported }
+    if !finalbody.is_empty() || handlers.is_empty() { fail .Unsupported }
+    let done = b.label()
+    let limit = b.label()
+    b.pending.push(.Label(done))
+    let i = handlers.len()
+    while i > 0 {
+        i -= 1
+        let h = handlers[i]
+        if h.name.is_some() { fail .Unsupported }
+        let category = if h.r#type is .Some(expr) {
+            let .Some(name) = arena.expression(expr) else { fail .Unsupported }
+            let .Name { id, ctx: .Load } = name.node else { fail .Unsupported }
+            if !machine_exception_class(id) { fail .Unsupported }
+            id.clone()
+        } else { "" }
+        let target = b.label()
+        // Reverse storage lets a backwards unwind try clauses in source
+        // order after inspecting all lexically inner protected regions.
+        b.code.handlers.push(MachineHandler { start: b.code.words.len(), limit,
+            target, stack: 0, level, category: move category })
+        b.defer_op(.Jump, done, h.span)
+        b.defer_op(.Leave, 0, h.span)
+        b.sequence(h.body, level+1)
+        b.defer_op(.Catch, 0, h.span)
+        b.pending.push(.Label(target))
+    }
+    b.defer_op(.Jump, done, span)
+    b.sequence(orelse, level)
+    b.pending.push(.Label(limit))
+    b.sequence(body, level)
+}
+
+fn Lowering.statement(mut b: Lowering, arena: coral.ast.Arena,
+                      stmt: coral.ast.StmtId, level: u64) fails { EvalError } {
+    let .Some(s) = arena.statement(stmt) else { fail .Unsupported }
+    match s.node {
+        .Expr(expr) => {
+            b.defer_op(.Drop, 0, s.span)
+            if b.bounded {
+                let .Some(e) = arena.expression(expr) else { fail .Unsupported }
+                let .Call { func, args, keywords } = e.node else { fail .Unsupported }
+                let .Some(f) = arena.expression(func) else { fail .Unsupported }
+                let .Name { id, ctx: .Load } = f.node else { fail .Unsupported }
+                if id != "print" || args.len() != 1 || !keywords.is_empty() { fail .Unsupported }
+                b.defer_op(.Print, 1, e.span)
+                b.pending.push(.Expr(args[0]))
+            } else { b.pending.push(.Expr(expr)) }
+        }
+        .Simple(i) => {
+            let .Some(node) = arena.machine_simple(i) else { fail .Unsupported }
+            match node {
+                .Pass => b.code.emit(.Nop, 0, s.span)?,
+                .Raise { exc, cause } => {
+                    if b.bounded { fail .Unsupported }
+                    let site = RaiseSite { exception: raise_value(arena, exc, false)?,
+                        cause: raise_value(arena, cause, true)?, explicit: cause.is_some() }
+                    b.code.emit(.Raise, b.code.raises.len(), s.span)?
+                    b.code.raises.push(move site)
+                }
+                _ => fail .Unsupported
+            }
+        }
+        .Compound(index) => {
+            if b.bounded { fail .Unsupported }
+            b.protected(arena, index, level, s.span)?
+        }
+    }
+}
+
+fn finish_lowering(move b: Lowering, arena: coral.ast.Arena) -> VerifiedCode fails { EvalError } {
+    while !b.pending.is_empty() {
+        let item = b.pending.pop() catch { _ => fail .Unsupported }
+        match item {
+            .Statement { id, level } => b.statement(arena, id, level)?,
+            .Expr(id) => b.expr(arena, id)?,
+            .Emit { op, arg, span } => b.code.emit(op, arg, span)?,
+            .Label(id) => b.labels[id] = b.code.words.len()
+        }
+    }
+    // HALT has an empty synthetic range and no public offset.
+    b.code.emit(.Halt, 0, coral.ast.Span { lineno: 1, col_offset: 0,
+        end_lineno: .Some(1), end_col_offset: .Some(0) })?
+    if !b.labels.is_empty() {
+        for word in mut b.code.words {
+            let op = operation(word)?
+            let comparison = op is .Compare(_) && word/256 != 0
+            if op == .Jump || op == .Branch || op == .KeepFalse || op == .KeepTrue || comparison {
+                let label = if comparison { word/256-1 } else { word/256 }
+                let target = b.labels[label]
+                if target > std.u64.MAX/2048 { fail .Limit }
+                word = target*2048 + opcode(op)
+            }
+        }
+        for h in mut b.code.handlers {
+            h.target = b.labels[h.target]
+            h.limit = b.labels[h.limit]
+        }
+    }
+    machine_verify(move b.code)?
+}
+
+fn machine_lower(module: ParsedModule, bounded: bool, version: u64) -> VerifiedCode fails { EvalError } {
+    let .Module { body, type_ignores } = module.root else { fail .Unsupported }
+    if !type_ignores.is_empty() { fail .Unsupported }
+    let b = Lowering { code: MachineCode { version }, bounded }
+    if !module.arena.inert_module(body) { b.sequence(body, 0) }
+    finish_lowering(move b, module.arena)?
+}

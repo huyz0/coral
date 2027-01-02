@@ -1,0 +1,270 @@
+namespace coral
+
+// Counters are owned by a single invocation of a specific code version.
+// No instruction or constant is rewritten. Drop all counts when switching
+// versions or disabling profiling. A later execution starts independently.
+struct MachineSites { version: u64, counts: Vec<u64> = [] }
+
+fn machine_sites(code: VerifiedCode, enabled: bool) -> MachineSites {
+    let sites = MachineSites { version: code.code.version }
+    if enabled {
+        sites.counts.reserve(code.code.words.len())
+        for _ in 0..code.code.words.len() { sites.counts.push(0) }
+    }
+    sites
+}
+
+struct MachineFault {
+    issue: PyFault, site: u64, context: Option<u64>, cause: Option<u64> = .None,
+    suppress_context: bool = false, has_trace: bool = true
+}
+
+// Exceptions are records in the frame, not pool handles. Slots carry an
+// explicit initialization bit. The pool owns all scalar bytes. A root is
+// an index into this exact pool, never a pointer into a growing vector.
+struct MachineFrame {
+    version: u64, next: u64 = 0, pool: ValuePool,
+    stack: Vec<Handle> = [], slots: Vec<Option<Handle>> = [],
+    active: Vec<u64> = [], faults: Vec<MachineFault> = [],
+    escaped: Option<u64> = .None, output: str = "", done: bool = false,
+    constants: Map<str, Handle> = Map.new<str, Handle>(),
+    bounded: bool = false, last: i64 = 0
+}
+
+fn machine_frame(code: VerifiedCode, bounded: bool) -> MachineFrame {
+    let frame = MachineFrame { version: code.code.version, pool: value_pool(), bounded }
+    frame.stack.reserve(code.peak)
+    for _ in 0..code.code.locals { frame.slots.push(.None) }
+    frame
+}
+
+fn MachineFrame.roots(f: MachineFrame) -> Vec<Handle> {
+    let roots = f.stack.clone()
+    for key in f.constants.keys_view() {
+        if f.constants.lookup(key) is .Some(h) { roots.push(h) }
+    }
+    for slot in f.slots {
+        if slot is .Some(h) { roots.push(h) }
+    }
+    roots
+}
+
+// A pause can occur only at a dispatch boundary. The saved PC is already
+// the next operation, including after writes and exception transfers.
+// Snapshot the pool with the frame so that identity is preserved.
+fn MachineFrame.snapshot(f: MachineFrame) -> MachineFrame {
+    MachineFrame { version: f.version, next: f.next, pool: pool_snapshot(f.pool),
+        constants: f.constants.clone(),
+        stack: f.stack.clone(), slots: f.slots.clone(), active: f.active.clone(),
+        faults: f.faults.clone(), escaped: f.escaped, output: f.output.clone(),
+        done: f.done, bounded: f.bounded, last: f.last }
+}
+
+fn restore_machine(code: VerifiedCode, move saved: MachineFrame) -> MachineFrame fails { EvalError } {
+    if saved.version != code.code.version || saved.next > code.code.words.len() ||
+        (!saved.done && saved.next == code.code.words.len()) ||
+        saved.slots.len() != code.code.locals || saved.stack.len() > code.peak { fail .Unsupported }
+    for h in saved.roots() {
+        if h.index >= saved.pool.objects.len() { fail .Unsupported }
+    }
+    for index in saved.active {
+        if index >= saved.faults.len() { fail .Unsupported }
+    }
+    if saved.escaped is .Some(index) && (!saved.done || index >= saved.faults.len()) { fail .Unsupported }
+    saved
+}
+
+fn machine_matches(category: str, pattern: str) -> bool {
+    if pattern == "" || pattern == category || pattern == "BaseException" { return true }
+    if pattern == "Exception" {
+        return category != "SystemExit" && category != "KeyboardInterrupt" && category != "GeneratorExit"
+    }
+    if pattern == "ArithmeticError" {
+        return category == "ZeroDivisionError" || category == "OverflowError" || category == "FloatingPointError"
+    }
+    if pattern == "ValueError" || pattern == "UnicodeError" {
+        return category == "UnicodeEncodeError" || category == "UnicodeDecodeError" ||
+            category == "UnicodeTranslateError" || category == "UnicodeError"
+    }
+    if pattern == "LookupError" { return category == "IndexError" || category == "KeyError" }
+    if pattern == "RuntimeError" { return category == "RecursionError" }
+    if pattern == "NameError" { return category == "UnboundLocalError" }
+    false
+}
+
+fn MachineFrame.unwind(mut f: MachineFrame, c: MachineCode, site: u64, move issue: PyFault)
+    fails { EvalError } {
+    let context: Option<u64> = if f.active.is_empty() { .None } else { .Some(f.active[f.active.len()-1]) }
+    let id = f.faults.len()
+    f.faults.push(MachineFault { issue: move issue, site, context })
+    f.transfer(c, site, id)?
+}
+
+fn MachineFrame.transfer(mut f: MachineFrame, c: MachineCode, site: u64, id: u64)
+    fails { EvalError } {
+    let i = c.handlers.len()
+    while i > 0 {
+        i -= 1
+        let h = c.handlers[i]
+        if site < h.start || site >= h.limit || !machine_matches(f.faults[id].issue.category, h.category) {
+            continue
+        }
+        if h.stack > f.stack.len() || h.level > f.active.len() { fail .Unsupported }
+        f.stack.truncate(h.stack)
+        f.active.truncate(h.level)
+        f.active.push(id)
+        f.next = h.target
+        return
+    }
+    f.escaped = .Some(id)
+    f.stack.clear()
+    f.active.clear()
+    f.done = true
+}
+
+fn MachineFrame.print_args(mut f: MachineFrame, argc: u64) -> Outcome fails { EvalError } {
+    let start = f.stack.len()-argc
+    for i in start..f.stack.len() {
+        if f.output.len() > 134217728 { fail .Limit }
+        if i != start { f.output.push(" ") }
+        // print writes each separator and argument independently. A
+        // later encoding failure cannot roll back a committed prefix.
+        if value_print(f.pool, f.stack[i], mut f.output)? is .Some(issue) {
+            f.stack.truncate(start)
+            return .Raise(move issue)
+        }
+    }
+    f.output.push("\n")
+    f.stack.truncate(start)
+    .Ok(Handle { index: 0 })
+}
+
+fn MachineFrame.pop(mut f: MachineFrame) -> Handle fails { EvalError } {
+    f.stack.pop() catch { _ => fail .Unsupported }
+}
+
+// Share compiler constants only when identity can be observed. Preserve
+// type, signed zero and both complex components in the key.
+fn MachineFrame.constant(mut f: MachineFrame, c: MachineCode, arg: u64) -> Outcome fails { EvalError } {
+    let result = value_literal(mut f.pool, c.constants[arg])?
+    if c.identity && result is .Ok(h) && h.index >= 4 {
+        let v: view Scalar = f.pool.objects[h.index]
+        let key = "${scalar_name(v)}:${v.digits}:${std.f64.to_bits(v.real)}:${std.f64.to_bits(v.imag)}:${std.json.encode(v.units)}"
+        if f.constants.lookup(key) is .Some(previous) { return .Ok(previous) }
+        f.constants.insert(move key, h)
+    }
+    move result
+}
+
+// No handler, callback or observer may resume in the middle of a word.
+// Python faults and unsupported implementation paths are separate exits.
+priv fn MachineFrame.step(mut f: MachineFrame, c: MachineCode, op: Operation, arg: u64)
+    fails { EvalError } {
+    let site = f.next
+    f.next += 1
+    let result: Outcome = match op {
+        .Raise => {
+            f.raise_at(c, site, c.raises[arg])?
+            return
+        }
+        .Compare(k) => {
+            let right = f.pop()?
+            let left = f.pop()?
+            let comparison = value_compare(f.pool, k, left, right)?
+            if arg != 0 && comparison is .Ok(h) {
+                if value_truth(f.pool, h) { f.stack.push(right) }
+                else { f.stack.push(h); f.next = arg/8 }
+                return
+            }
+            move comparison
+        }
+        .Halt => { f.done = true; return }
+        .Jump => { f.next = arg/8; return }
+        .Drop => { let _ = f.pop()?; return }
+        .Catch | .Nop => return,
+        .Leave => { let _ = f.active.pop() catch { _ => fail .Unsupported }; return }
+        .Branch | .KeepTrue | .KeepFalse => {
+            let h = f.pop()?
+            let truth = value_truth(f.pool, h)
+            if truth == (op == .KeepTrue) {
+                if op != .Branch { f.stack.push(h) }
+                f.next = arg/8
+            }
+            return
+        }
+        .Load => {
+            if f.slots[arg] is .Some(h) { .Ok(h) }
+            else { fault("UnboundLocalError", "local variable referenced before assignment") }
+        }
+        .Store => {
+            let h = f.pop()?
+            f.slots[arg] = .Some(h)
+            return
+        }
+        .Constant => f.constant(c, arg)?,
+        .Unary(u) => {
+            let x = f.pop()?
+            value_unary(mut f.pool, u, x)?
+        }
+        .Binary(b) => {
+            let right = f.pop()?
+            let left = f.pop()?
+            value_binary(mut f.pool, b, left, right)?
+        }
+        .Print => f.print_args(arg)?,
+        .Call => {
+            let call = c.calls[arg]
+            let start = f.stack.len()-call.argc
+            let args: Vec<Handle> = Vec.with_capacity(call.argc)
+            for i in start..f.stack.len() { args.push(f.stack[i]) }
+            f.stack.truncate(start)
+            value_call(mut f.pool, call.name, args)?
+        }
+    }
+    match move result {
+        .Ok(h) => {
+            if f.bounded && op != .Print { f.last = value_bounded(f.pool, h)? }
+            f.stack.push(h)
+        }
+        .Raise(issue) => f.unwind(c, site, move issue)?
+    }
+}
+
+@derive(std.Json)
+struct MachineEvent {
+    site: u64, opcode: u64, operand: u64, range: MachineRange, effect: MachineEffect,
+    before: u64, after: u64, roots: u64, level: u64, next: u64, output_bytes: u64,
+    raised: bool, done: bool
+}
+
+struct MachineTrace { events: Vec<MachineEvent> = [], enabled: bool = false }
+
+priv fn dispatch(code: VerifiedCode, mut frame: MachineFrame, mut sites: MachineSites,
+            mut trace: MachineTrace, pause: bool) fails { EvalError } {
+    let c = code.code
+    let counting = !sites.counts.is_empty()
+    if frame.version != c.version || sites.version != c.version ||
+        (counting && sites.counts.len() != c.words.len()) { fail .Unsupported }
+    loop {
+        if pause {
+            let saved = frame.snapshot()
+            frame = restore_machine(code, move saved)?
+        }
+        if frame.done { break }
+        let i = frame.next
+        if i >= c.words.len() { fail .Unsupported }
+        let word = c.words[i]
+        let op = operation(word)?
+        if counting && sites.counts[i] != std.u64.MAX { sites.counts[i] += 1 }
+        let before = frame.stack.len()
+        let raised = frame.faults.len()
+        frame.step(c, op, word/256)?
+        if op == .Print && frame.output.len() > 134217728 { fail .Limit }
+        if trace.enabled {
+            trace.events.push(MachineEvent { site: i, opcode: opcode(op), operand: word/256,
+                range: c.ranges[i], effect: c.effect(op, word/256)?, before, after: frame.stack.len(),
+                roots: frame.roots().len(), level: frame.active.len(), next: frame.next,
+                output_bytes: frame.output.len(), raised: frame.faults.len() != raised, done: frame.done })
+        }
+    }
+}
