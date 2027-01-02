@@ -144,6 +144,8 @@ def main(path):
         cells = []
         for key in slots(name):
             value = table.pop(key, "")
+            if any(0xd800 <= ord(c) <= 0xdfff for c in value):
+                raise ValueError("surrogate in source mapping")
             if len(value) == 2:
                 if value not in pairs:
                     pairs.append(value)
