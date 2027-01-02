@@ -12,11 +12,54 @@ fn float_integer(x: f64) -> OutcomeData {
     .Value(decimal_scalar(n.to_str()))
 }
 
+fn float_component(s: str) -> f64 fails { EvalError } {
+    let lower = std.text.ascii_lower_str(s)
+    if lower == "inf" || lower == "+inf" || lower == "infinity" || lower == "+infinity" { return std.f64.INFINITY }
+    if lower == "-inf" || lower == "-infinity" { return std.f64.NEG_INFINITY }
+    if lower == "nan" || lower == "+nan" || lower == "-nan" { return std.f64.NAN }
+    std.num.parse_f64(s) catch { _ => fail .Unsupported }
+}
+
+fn complex_string(input: str) -> OutcomeData fails { EvalError } {
+    let s = if input.starts_with("(") && input.ends_with(")") {
+        input[1..input.len()-1].clone().trim()
+    } else { input.clone() }
+    if s.is_empty() { fail .Unsupported }
+    for i in 0..s.len() { if s.byte(i) <= 32 { fail .Unsupported } }
+    if !s.ends_with("j") && !s.ends_with("J") { return complex_result(float_component(s)?, 0.0) }
+    let cut: u64 = 0
+    for i in 1..s.len() {
+        if (s.byte(i) == 43 || s.byte(i) == 45) && s.byte(i-1) != 101 && s.byte(i-1) != 69 {
+            cut = i
+            break
+        }
+    }
+    let x: f64 = if cut == 0 { 0.0 } else { float_component(s[0..cut].clone())? }
+    let part = s[cut..s.len()-1].clone()
+    let y: f64 = if part.is_empty() || part == "+" { 1.0 }
+        else if part == "-" { -1.0 } else { float_component(part)? }
+    complex_result(x, y)
+}
+
 fn parse_conversion(v: Scalar, name: str) -> OutcomeData fails { EvalError } {
     let raw = ""
     for n in v.units {
-        if n > 127 { fail .Unsupported }
-        raw.push_scalar(std.arena.narrow_u32(n))
+        if n < 128 { raw.push_scalar(std.arena.narrow_u32(n)); continue }
+        if v.family == .Text {
+            let data = decimal_blocks()
+            let at = row_at(data, n)
+            let start = field_at(data, at)
+            if n >= start && n < start+10 {
+                raw.push_scalar(std.arena.narrow_u32(48+n-start))
+                continue
+            }
+            if n == 0x85 || n == 0xa0 || n == 0x1680 || (n >= 0x2000 && n <= 0x200a) ||
+                n == 0x2028 || n == 0x2029 || n == 0x202f || n == 0x205f || n == 0x3000 {
+                raw.push(" ")
+                continue
+            }
+        }
+        raw.push("?")
     }
     let s = raw.trim()
     let valid = true
@@ -41,13 +84,11 @@ fn parse_conversion(v: Scalar, name: str) -> OutcomeData fails { EvalError } {
         if clean.starts_with("-") { return .Value(decimal_scalar(n.neg().to_str())) }
         return .Value(decimal_scalar(n.to_str()))
     }
-    if valid {
-        let lower = std.text.ascii_lower_str(clean)
-        if lower == "inf" || lower == "+inf" || lower == "infinity" || lower == "+infinity" { return real_result(std.f64.INFINITY) }
-        if lower == "-inf" || lower == "-infinity" { return real_result(std.f64.NEG_INFINITY) }
-        if lower == "nan" || lower == "+nan" || lower == "-nan" { return real_result(std.f64.NAN) }
-        if (try std.num.parse_f64(clean)) is .Ok(n) { return real_result(n) }
+    if name == "complex" {
+        if valid && (try complex_string(clean)) is .Ok(value) { return move value }
+        return .Error("ValueError", "complex() arg is a malformed string")
     }
+    if valid && (try float_component(clean)) is .Ok(n) { return real_result(n) }
     .Error("ValueError", "could not convert string to float: ${quoted_units(v)}")
 }
 
@@ -72,8 +113,14 @@ fn scalar_builtin(name: str, v: Scalar) -> OutcomeData fails { EvalError } {
     }
     if name == "chr" || name == "bytes" {
         if integral(v) {
-            let n = std.num.parse_i64(v.digits) catch { _ => fail .Limit }
+            let n = std.num.parse_i64(v.digits) catch { _ => {
+                if name == "chr" { return .Error("OverflowError", "Python int too large to convert to C int") }
+                return .Error("OverflowError", "cannot fit 'int' into an index-sized integer")
+            } }
             if name == "chr" {
+                if n < -2147483648 || n > 2147483647 {
+                    return .Error("OverflowError", "Python int too large to convert to C int")
+                }
                 if n < 0 || n >= 1114112 { return .Error("ValueError", "chr() arg not in range(0x110000)") }
                 return .Value(Scalar { family: .Text, units: [n.to_u64()] })
             }
@@ -93,7 +140,13 @@ fn scalar_builtin(name: str, v: Scalar) -> OutcomeData fails { EvalError } {
             return .Value(decimal_scalar(v.digits))
         }
         if v.family == .Float { return real_result(std.f64.abs(v.real)) }
-        if v.family == .Complex { return real_result(std.f64.hypot(v.real, v.imag)) }
+        if v.family == .Complex {
+            let magnitude = std.f64.hypot(v.real, v.imag)
+            if std.f64.is_infinite(magnitude) && std.f64.is_finite(v.real) && std.f64.is_finite(v.imag) {
+                return .Error("OverflowError", "absolute value too large")
+            }
+            return real_result(magnitude)
+        }
         return .Error("TypeError", "bad operand type for abs(): '${kind}'")
     }
     if name == "int" || name == "float" {
@@ -110,7 +163,7 @@ fn scalar_builtin(name: str, v: Scalar) -> OutcomeData fails { EvalError } {
         return real_result(n)
     }
     if name == "complex" {
-        if v.family == .Text { fail .Unsupported }
+        if v.family == .Text { return parse_conversion(v, name)? }
         if !numeric(v) { return .Error("TypeError", "complex() first argument must be a string or a number, not '${kind}'") }
         let n = as_real(v) catch { _ => return .Error("OverflowError", "int too large to convert to float") }
         return complex_result(n, v.imag)
@@ -159,4 +212,21 @@ test "M2 scalar conversions" {
     let out = ""
     assert value_print(p,t,mut out)? is .None
     assert out == "<class 'int'>"
+}
+
+test "M2 scalar conversion checks type before size" {
+    let p = value_pool()
+    let .Ok(x) = value_literal(mut p, .Int("1"))? else { fail EvalError.Unsupported }
+    let .Ok(n) = value_literal(mut p, .Int("1100"))? else { fail EvalError.Unsupported }
+    let .Ok(y) = value_binary(mut p, .LShift, x, n)? else { fail EvalError.Unsupported }
+    let .Ok(z) = value_literal(mut p, .Float("0.5"))? else { fail EvalError.Unsupported }
+    let .Raise(issue) = value_binary(mut p, .BitAnd, y, z)? else { fail EvalError.Unsupported }
+    assert issue.category == "TypeError"
+    for name in ["chr", "bytes"] {
+        let .Raise(error) = value_call(mut p, name, [y])? else { fail EvalError.Unsupported }
+        assert error.category == "OverflowError"
+    }
+    let .Ok(s) = value_literal(mut p, .Text("١٢٣"))? else { fail EvalError.Unsupported }
+    let .Ok(k) = value_call(mut p, "int", [s])? else { fail EvalError.Unsupported }
+    assert value_bounded(p,k)? == 123
 }

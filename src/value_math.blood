@@ -122,7 +122,12 @@ fn scalar_binary(op: coral.ast.Binary, a: Scalar, b: Scalar) -> OutcomeData fail
     if integral(a) && integral(b) && op != .MatMult && !(op == .Pow && b.digits.starts_with("-")) {
         return integer_op(op, a, b)?
     }
-    if numeric(a) && numeric(b) {
+    // Resolve unsupported slots before numeric conversion. Coercing a
+    // huge integer for an unavailable bitwise operation masks TypeError.
+    let real_pair = a.family != .Complex && b.family != .Complex
+    let arithmetic = op == .Add || op == .Sub || op == .Mult || op == .Div || op == .Pow ||
+        (real_pair && (op == .Mod || op == .FloorDiv))
+    if arithmetic && numeric(a) && numeric(b) {
         let x = as_real(a) catch { _ => return .Error("OverflowError", "int too large to convert to float") }
         let y = as_real(b) catch { _ => return .Error("OverflowError", "int too large to convert to float") }
         if a.family == .Complex || b.family == .Complex {
@@ -165,13 +170,12 @@ fn scalar_binary(op: coral.ast.Binary, a: Scalar, b: Scalar) -> OutcomeData fail
 }
 
 fn complex_power(a: f64, b: f64, c: f64, d: f64) -> OutcomeData fails { EvalError } {
-    if d != 0.0 { fail .Unsupported }
-    if c == 0.0 { return complex_result(1.0, 0.0) }
+    if c == 0.0 && d == 0.0 { return complex_result(1.0, 0.0) }
     if a == 0.0 && b == 0.0 {
-        if c < 0.0 { return .Error("ZeroDivisionError", "0.0 to a negative or complex power") }
+        if c < 0.0 || d != 0.0 { return .Error("ZeroDivisionError", "0.0 to a negative or complex power") }
         return complex_result(0.0, 0.0)
     }
-    if std.f64.abs(c) <= 100.0 && std.f64.floor(c) == c {
+    if d == 0.0 && std.f64.abs(c) <= 100.0 && std.f64.floor(c) == c {
         let x = a
         let y = b
         let u: f64 = 1.0
@@ -189,11 +193,19 @@ fn complex_power(a: f64, b: f64, c: f64, d: f64) -> OutcomeData fails { EvalErro
             y = 2.0*old*y
             n = next
         }
+        if std.f64.is_infinite(u) || std.f64.is_infinite(v) { return .Error("OverflowError", "complex exponentiation") }
         if c < 0.0 { return complex_divide(1.0,0.0,u,v) }
         return complex_result(u,v)
     }
-    let r = std.f64.pow(std.f64.hypot(a,b), c)
-    let theta = std.f64.atan2(b,a)*c
+    let magnitude = std.f64.hypot(a,b)
+    let angle = std.f64.atan2(b,a)
+    let r = std.f64.pow(magnitude, c)
+    let theta = angle*c
+    if d != 0.0 {
+        r /= std.f64.exp(angle*d)
+        theta += d*std.f64.ln(magnitude)
+    }
+    if std.f64.is_infinite(r) { return .Error("OverflowError", "complex exponentiation") }
     complex_result(r*std.f64.cos(theta), r*std.f64.sin(theta))
 }
 
@@ -202,7 +214,13 @@ fn value_binary(mut pool: ValuePool, op: coral.ast.Binary, a: Handle, b: Handle)
     match result {
         .Value(v) => pool.store(v.clone())?,
         .Boolean(t) => truth_result(t),
-        .Error(category, message) => fault(category, message)
+        .Error(category, message) => {
+            if category == "OverflowError" && op == .Pow && message.starts_with("(34,") {
+                return .Raise(PyFault { category: category.clone(), message: message.clone(),
+                    args: .Some(["34", "Numerical result out of range"]), arg_kinds: ["int","str"] })
+            }
+            fault(category, message)
+        }
     }
 }
 

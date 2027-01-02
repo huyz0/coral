@@ -16,7 +16,12 @@ struct Scalar {
 struct ValuePool {
     objects: Vec<Scalar> = [], small: Vec<u64> = [], payload: u64 = 0
 }
-struct PyFault { category: str, message: str, args: Option<Vec<str>> = .None }
+// Most exceptions have one string argument. Non-text fields use tagged
+// decimal or code point payloads so no host conversion loses precision.
+struct PyFault {
+    category: str, message: str, args: Option<Vec<str>> = .None,
+    arg_kinds: Vec<str> = [], arg_units: Vec<u64> = []
+}
 enum Outcome { Ok(Handle), Raise(PyFault) }
 
 fn pool_snapshot(pool: ValuePool) -> ValuePool { pool.clone() }

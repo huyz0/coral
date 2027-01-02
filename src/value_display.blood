@@ -85,6 +85,8 @@ fn show_scalar(v: Scalar, quote: bool, mut output: str) -> Option<PyFault> {
                         let detail = if end > i+1 { "characters in position ${i}-${end-1}" }
                             else { "character '\\u${std.text.fmt_hex_u64(n, 4)}' in position ${i}" }
                         return .Some(PyFault { category: "UnicodeEncodeError",
+                            args: .Some(["utf-8", "", "$i", "$end", "surrogates not allowed"]),
+                            arg_kinds: ["str", "codepoints", "int", "int", "str"], arg_units: v.units.clone(),
                             message: "'utf-8' codec can't encode ${detail}: surrogates not allowed" })
                     }
                     s.push_scalar(std.arena.narrow_u32(n))
