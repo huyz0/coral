@@ -507,7 +507,8 @@ fn decode_issue_mode(raw: [u8], error: SourceError, file: str, cli: bool, mode: 
                 if raw[i] > 127 {
                     let byte = std.text.fmt_hex_u64(raw[i].to_u64(), 2)
                     if error is .UndefinedByte {
-                        if (encoding is .Windows1251 && (try cyrillic_scalar(raw[i])) is .Err(_)) ||
+                        if (encoding is .Single(code) && (try single_scalar(code, single_table(code), raw[i])) is .Err(_)) ||
+                            (encoding is .Windows1251 && (try cyrillic_scalar(raw[i])) is .Err(_)) ||
                             (encoding is .Windows1252 && (try western_scalar(raw[i])) is .Err(_)) {
                             return .Some(decode_failure(file, "'charmap' codec can't decode byte 0x$byte in position $position: character maps to <undefined>"))
                         }

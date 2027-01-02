@@ -7,7 +7,7 @@ pub enum SourceError {
 }
 
 @derive(Copy)
-pub enum SourceEncoding { Text, Utf8, Latin1, Windows1252, Ascii, Windows1251, Latin9, ShiftJis, Big5 }
+pub enum SourceEncoding { Text, Utf8, Latin1, Windows1252, Ascii, Windows1251, Latin9, ShiftJis, Big5, Single(u64) }
 
 // All offsets are zero-based. decoded counts UTF-8 bytes before universal
 // newline translation. original includes any skipped signature. Lines start
@@ -182,6 +182,7 @@ fn encoding_of(cookie: str, bom: bool) -> SourceEncoding fails { SourceError } {
         key == " csshiftjis " || key == " s_jis " || key == " x_mac_japanese " { return .ShiftJis }
     if key == " big5 " || key == " big5_tw " || key == " big5.tw " ||
         key == " csbig5 " || key == " x_mac_trad_chinese " { return .Big5 }
+    if single_name(key) is .Some(code) { return .Single(code) }
     if is_deferred_name(key) { fail .UnsupportedEncoding }
     fail .UnknownEncoding
 }
@@ -234,7 +235,7 @@ fn latin9_scalar(c: u8) -> u32 {
 
 fn single_byte(encoding: SourceEncoding) -> bool {
     encoding is .Latin1 || encoding is .Windows1252 ||
-        encoding is .Windows1251 || encoding is .Latin9
+        encoding is .Windows1251 || encoding is .Latin9 || encoding is .Single(_)
 }
 
 pub fn source_bytes(raw: [u8]) -> Source fails { SourceError } {
@@ -255,6 +256,8 @@ fn decode_body(raw: [u8], start: u64, encoding: SourceEncoding) -> str fails { S
     let decoded = ""
     if multibyte(encoding) {
         decoded = decode_pairs(raw, encoding is .ShiftJis)?
+    } else if encoding is .Single(code) {
+        decoded = decode_single(raw, code)?
     } else if encoding is .Windows1252 {
         for c in raw { decoded.push_char(std.text.Char(western_scalar(c)?)) }
     } else if encoding is .Windows1251 {

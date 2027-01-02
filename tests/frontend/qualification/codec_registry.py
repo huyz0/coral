@@ -27,6 +27,7 @@ from test_parser import build_adapter
 BASIC = {"utf-8": "λ", "utf-8-sig": "λ", "iso8859-1": "é", "ascii": "A",
          "cp1252": "€", "cp1251": "Я", "iso8859-15": "€", "shift_jis": "あ", "big5": "中"}
 REGISTRY = HERE/"codec_registry.tsv"
+SINGLE = {line.split("\t")[0] for line in (ROOT/"scripts/single_byte_maps.tsv").read_text().splitlines()[1:]}
 
 
 def codec(label):
@@ -88,7 +89,7 @@ def registry_test(rows, first):
     checks = []
     for label, _, _, name, *_ in rows:
         raw = list(f"# coding:{label}\nx=1\n".encode())
-        if name in BASIC:
+        if name in BASIC or name in SINGLE:
             checks.append(f"assert (try source_bytes({raw})).is_ok()")
         else:
             error = "UnknownEncoding" if name in {"nontext", "unavailable"} else "UnsupportedEncoding"
