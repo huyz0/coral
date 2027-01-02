@@ -77,3 +77,115 @@ Bootstrap with `scripts/setup-blood.sh`. Run `scripts/coral doctor`,
 sources. Keep the [upstream discovery](m1-12-upstream.md) and reachability
 replays in the isolated workspace with the pinned source distribution.
 The oracle never supplies execution services to Coral.
+
+## Independent challenge and corrections
+
+The implementation under review is `36a049d9fdf34d0c8d6af443c0105102a21ebfcd`.
+The [codec audit](m1-codecs.md) records the registry, all 551 tokenizer
+observations per engine and the remaining service boundaries. The
+[upstream replay](m1-12-upstream.md) retains the 1,052 modules. Of these,
+1,043 produced trees and 1,035 compiled. Nine failed syntax checks and
+eight more failed contextual checks. The test compiles without executing
+the modules.
+
+The reviewer froze two batches of 40 modules and 40 single deletions.
+The first originals overlapped the expanded discovery inventory, so
+the reviewer froze a disjoint second set. At `bff62bf` one of 160 inputs
+missed the comma hint and span in both compiler modes. In `(x[])` the
+oracle highlights `x[]`. Revision `27ff64d` corrected the diagnostic.
+The reviewer accepted all 160, then 12 fresh modules and their 12 edits
+and 80 comma controls. Of 92 deletions, 14 + 8 + 5 remained legal.
+Only 52 originals and their 52 edits count as disjoint from discovery.
+The [regression suite](../../tests/frontend/qualification/list_adjacency.py)
+keeps 70 inputs, 140 mode comparisons per engine and 120 CLI checks.
+
+The [mixed depth replay](../../tests/frontend/qualification/prefix_context.py)
+retains 120 paths including 52 prior differences and adds 60 compositions
+at each of 4 and 8 MiB. Keep the 90 unary and 292 display cases per
+budget separate. Unknown grammar paths use conservative stack accounting.
+The [type list controls](../../tests/frontend/qualification/type_defaults.py)
+cover 128 inputs with two masks. Independent review accepted 307 checks
+including the four earlier type list failures.
+
+An earlier verification attempt exceeded the 60-second VM oracle limit.
+Two invocations in the same workspace also exceeded it. Each partition
+now uses its own copy of the source under one shared 60-second deadline.
+The oracle checks 58 and 57 executed cases separately, with the unchanged
+115-case digest and independent native comparison. The reviewer confirmed
+14 injected failures propagated. The superseded qualification preview
+was interrupted after the holdout failure. Neither attempt earns credit.
+
+## Shared-host measurements
+
+Linux 6.18.64, AMD EPYC 9V74, logical CPUs 0–4, glibc 2.41.
+The [protocol](../plans/performance.md) smoke gate and paired study
+measure fresh processes with warm caches. Three sessions used seeds
+1201 through 1203, randomized workload and engine order, three warmups
+and 100 measured rounds each. All 16 inputs passed preflight and all
+15,600 measured requests matched status and stream digests. No exclusions.
+The launcher times spawn through exit using a monotonic clock and wait4.
+Validation of bytes, output and files occurs outside the timed interval.
+
+The adapter includes input and JSON serialization. Nest wraps x in n pairs
+of parentheses, chain appends n additions of x, dense repeats
+`print((2+3)*4)` on n lines and bad appends `print(1+)` to dense.
+Rates divide public records or AST nodes including context and operator
+nodes by median seconds. Times are median/p95 milliseconds.
+
+| Input | Records/s | Nodes/s | Tokens ms | Tree ms | Diagnostic ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| bad-128 | – | – | – | – | 1.533/2.984 |
+| bad-16 | – | – | – | – | 1.147/2.479 |
+| bad-32 | – | – | – | – | 1.235/2.479 |
+| bad-64 | – | – | – | – | 1.342/3.047 |
+| chain-128 | 159651 | 437402 | 1.629/2.986 | 1.180/2.160 | – |
+| chain-16 | 35149 | 66120 | 1.024/2.278 | 1.028/2.050 | – |
+| chain-32 | 62650 | 122795 | 1.085/2.007 | 1.075/2.426 | – |
+| chain-64 | 108481 | 242536 | 1.217/2.453 | 1.072/2.065 | – |
+| dense-128 | 666587 | 714625 | 2.115/4.322 | 1.972/3.581 | – |
+| dense-16 | 158446 | 146799 | 1.123/2.026 | 1.206/2.948 | – |
+| dense-32 | 274525 | 263306 | 1.289/2.843 | 1.341/2.877 | – |
+| dense-64 | 425532 | 441255 | 1.659/3.475 | 1.598/3.455 | – |
+| nest-128 | 170472 | 3605 | 1.525/3.246 | 1.109/2.556 | – |
+| nest-16 | 35262 | 4009 | 1.021/1.999 | 0.998/2.389 | – |
+| nest-32 | 62723 | 3882 | 1.084/2.411 | 1.030/2.177 | – |
+| nest-64 | 110735 | 3774 | 1.192/2.228 | 1.060/2.178 | – |
+
+File launches compare previous release, candidate and isolated CPython
+on identical work. Ratios divide the named engine time by candidate time.
+Brackets show 95% bootstrap intervals from 2,000 resamples of paired
+log ratios within sessions. Each of the eight workloads has equal weight.
+
+| Input | Base ms | Candidate ms | Oracle ms | Base ratio | Oracle ratio | Candidate CPU median ms | Median RSS KiB base / candidate / oracle |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| bad-128 | 1.246/2.384 | 1.292/2.243 | 15.087/28.824 | 0.988 [0.953, 1.029] | 11.847 [11.438, 12.279] | 1.1995 | 1868 / 2356 / 8932 |
+| bad-16 | 1.078/2.591 | 1.127/2.454 | 12.391/27.062 | 0.966 [0.918, 1.012] | 10.807 [10.324, 11.282] | 1.0555 | 1732 / 2232 / 7908 |
+| bad-32 | 1.119/1.909 | 1.161/3.030 | 12.940/28.009 | 0.919 [0.878, 0.961] | 10.815 [10.375, 11.280] | 1.084 | 1724 / 2236 / 8164 |
+| bad-64 | 1.154/2.302 | 1.189/2.370 | 13.739/23.925 | 0.966 [0.922, 1.013] | 11.283 [10.892, 11.692] | 1.0975 | 1724 / 2236 / 8420 |
+| dense-128 | 1.237/2.665 | 1.288/3.215 | 13.962/26.385 | 0.956 [0.915, 0.999] | 10.388 [9.990, 10.796] | 1.2025 | 1804 / 2284 / 8292 |
+| dense-16 | 1.090/2.807 | 1.067/2.472 | 12.378/24.652 | 1.010 [0.962, 1.058] | 11.287 [10.798, 11.822] | 0.9895 | 1676 / 2136 / 7524 |
+| dense-32 | 1.110/2.628 | 1.155/2.558 | 12.660/23.873 | 0.974 [0.924, 1.025] | 11.094 [10.593, 11.587] | 1.0435 | 1676 / 2136 / 7652 |
+| dense-64 | 1.147/2.599 | 1.178/3.344 | 13.170/28.665 | 0.964 [0.919, 1.012] | 10.951 [10.477, 11.441] | 1.0905 | 1676 / 2100 / 7908 |
+
+Base geometric mean 0.968 [0.952, 0.984].
+Oracle geometric mean 11.052 [10.893, 11.211].
+
+The base is `30ae4fb`. The candidate took about 3.3% longer overall.
+Median peak RSS grew by 424–512 KiB. All eight workloads exceeded the
+5% investigation threshold for median and p95 RSS in all three sessions.
+GNU size reports 5,013,525 bytes of text and read-only data versus
+2,425,862 previously. Embedded codec tables account for much of the
+binary growth. The RSS measurements cannot isolate their contribution.
+
+For bad-32 the candidate/base p95 time ratios were 1.581, 1.729 and
+1.494. Three additional sessions pinned to CPU 2 with 500 measured
+pairs per input and three warmups produced base/candidate p95 times of
+2.240/2.634, 2.801/2.879 and 1.703/1.796 ms. The magnitude varied.
+Keep the tail latency and memory regressions open for dedicated-host
+qualification. No steady-state throughput conclusion follows.
+
+Both scaling runs retained 30 comparable and five unsupported observations
+out of 35. The deliberate mutation produced one failure and invalidated
+the entire comparison. Execution beyond the restricted evaluator, runtime
+caller and warning state, arbitrary resource limits and general codec
+services remain outside this frontend result.

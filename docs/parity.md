@@ -283,7 +283,7 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native and VM selector projections | wrapper argument exceptions | 2 / 2 | 0 | 0 | 0 | 0 |
 | Native and VM extended options | additional requests, boundaries and settings | 727 / 727 | 0 | 0 | 0 | 0 |
 | Native and VM warning events | two masks and six filters per engine | 1416 / 1416 | 0 | 0 | 0 | 0 |
-| Native and VM field scanner rejections | strict scanner only | 12 / 12 | 0 | 0 | 0 | 0 |
+| VM field scanner rejections | strict scanner only | 12 / 12 | 0 | 0 | 0 | 0 |
 | Native [upstream modules](findings/m1-12-upstream.md) | Lib/test isolated AST comparison | 1052 / 1052 | 0 | 0 | 0 | 0 |
 | Native upstream module compile | 1,035 successes, eight context failures, nine syntax errors | 1052 / 1052 | 0 | 0 | 0 | 0 |
 | Native upstream static fixtures | distinct raw inputs in their original modes | 1204 / 1204 | 0 | 0 | 0 | 0 |
@@ -300,6 +300,12 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native special source files | 128 originals and 42 decoded faults | 170 / 170 | 0 | 0 | 0 | 0 |
 | Native and VM tokenizer exceptions | 169 exception occurrences and 233 successful controls | 402 / 402 | 0 | 0 | 0 | 0 |
 | Native and VM tokenizer follow-up | 60 exceptions and 17 streams | 77 / 77 | 0 | 0 | 0 | 0 |
+| Native and VM tokenizer EOF | retained continuation buffer positions | 48 / 48 | 0 | 0 | 0 | 0 |
+| Native and VM malformed joins | misplaced continuation characters | 24 / 24 | 0 | 0 | 0 | 0 |
+| Native mixed unary depth | 120 previous paths and 60 compositions per stack budget | 180 / 180 | 0 | 0 | 0 | 0 |
+| Native and VM list adjacency | 70 inputs under two masks | 140 / 140 | 0 | 0 | 0 | 0 |
+| Native list adjacency CLI | file and command diagnostics | 120 / 120 | 0 | 0 | 0 | 0 |
+| Native independent source challenge | 92 modules and 92 deletions per compiler lane | 184 / 184 | 0 | 0 | 0 | 0 |
 | Native unary depth | direct and grouped prefixes, per stack budget | 90 / 90 | 0 | 0 | 0 | 0 |
 | Native nested display depth | 62 resource, 126 legal, 104 syntax per stack budget | 292 / 292 | 0 | 0 | 0 | 0 |
 | General syntax and diagnostics | partial, bounded expressions and statements | unknown | unknown | unknown | unknown | unknown |
@@ -340,7 +346,7 @@ The 115 cases are shared across two execution paths. Count them once per path. T
 
 The AST inventory lists 111 concrete classes. The seven hand-built samples and the production parser comparisons are separate native lanes. VM tests exercise the arena and parser without structured JSON comparison. Parser inventories overlap M0. The eight invalid print cases match both CLI lanes. The AST-only adapter still returns a generic refusal for those cases. F-string scanning does not establish AST or execution support.
 
-Compilation can now consume malformed UTF-8 confined to scanner-confirmed comments under direct UTF-8. The strict source-map and byte-token lanes retain their separate unsupported counts. The restricted evaluator accepts pass-only modules and inert top-level try suites with empty output. Mixed pass and print modules remain unsupported in both orders. The diagnostic order inventory overlaps other suites.
+Compilation can now consume malformed UTF-8 confined to scanner-confirmed comments under direct UTF-8. All 48 source maps match. The byte-token inventories retain two original and one authored reference exceptions separately from successful streams. The restricted evaluator accepts pass-only modules and inert top-level try suites with empty output. Mixed pass and print modules remain unsupported in both orders. The diagnostic order inventory overlaps other suites.
 
 ## Planned Blood module coverage
 

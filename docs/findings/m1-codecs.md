@@ -261,8 +261,21 @@ Independent review on `d052f8c` reproduced the 402 observations but
 found 18 gaps in 52 fresh controls (two backslash EOF columns and 16
 unclassified inputs), plus 12 refusals in 46 field controls. These
 follow-ups stay separate from the scanner record totals.
-The query makes no claim about every prefix emitted before a failure. These
-results do not close M1-12, M5 or performance qualification.
+The query makes no claim about every prefix emitted before a failure. See
+the [exit audit](m1-exit.md) for the subsequent M1 review. M5 and
+performance qualification remain separate.
+
+### Integrated follow-up
+
+The [exception replay](../../tests/frontend/qualification/token_exceptions.py)
+preserves all 402 original observations. Revisions `6ed4169` and
+`3feb4d7` address the 52 review controls and 25 neighbors, including
+empty conversion fields. The public tokenizer now follows its own field
+rules. All 36 public field streams have comparisons and the strict VM
+scanner separately checks its 12 rejections. Revisions `4acef12` and
+`35baf21` retain the buffer position for line continuations. The 48 EOF
+and 24 malformed join checks bring the native and VM exception inventory
+to 551 observations apiece, including successful controls.
 
 ## GB18030 range-index notice
 
