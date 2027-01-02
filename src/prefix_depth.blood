@@ -28,8 +28,63 @@ fn prefix_floor(p: Parser) -> u64 {
     n
 }
 
-// The generated 3.12 parser increments level before each rule, even
-// for a failed alternative. Count the active path, never total tokens.
+// The first primary of a statement or assignment RHS can be tried as
+// a store target before the expression alternative. In that probe the
+// first group can itself begin a single_target. Subsequent descents use
+// the ordinary expression path.
+@derive(Copy, Eq)
+enum PrefixRoute { Statement, Assigned, GroupedTarget, Expression }
+
+// Project the active level at the next nested expression. The
+// ordinary path uses 22 rules through primary_raw. The tuple probe
+// adds six, list and dictionary add seven, genexp or slices add two.
+fn PrefixRoute.descent(route: PrefixRoute, base: u64, group: bool, trailer: bool) -> u64 {
+    // A single_target inside parentheses re-enters the target probe.
+    // Replace the tentative nine-rule tuple path with single_target.
+    let parent = if route == .GroupedTarget { base-9+1 } else { base }
+    if trailer {
+        let call: u64 = match route {
+            .Statement | .GroupedTarget => 5, .Assigned => 6, .Expression => 24,
+        }
+        return parent + call
+    }
+    let tuple: u64 = match route {
+        .Statement | .GroupedTarget => 9, .Assigned => 10, .Expression => 28,
+    }
+    parent + tuple + (if group { 0 } else { 1 })
+}
+
+// Only count a suite after the real parser has passed its header.
+// An inline suite adds compound_stmt, the statement rule and block.
+// An indented suite also adds statements, its loop and statement.
+fn prefix_suite(p: Parser, mut c: TokenCursor) -> Option<u64> {
+    c.bump(p.stream)
+    let depth: u64 = 0
+    while c.index < p.cursor.index {
+        let t = p.stream.tokens[c.index]
+        c.bump(p.stream)
+        if t.exact == "COLON" && depth == 0 {
+            if p.stream.tokens[c.index].kind != "NEWLINE" { return .Some(3) }
+            c.bump(p.stream)
+            if c.index >= p.cursor.index || p.stream.tokens[c.index].kind != "INDENT" { return .None }
+            c.bump(p.stream)
+            return .Some(6)
+        }
+        if t.exact == "LPAR" || t.exact == "LSQB" || t.exact == "LBRACE" { depth += 1 }
+        if t.exact == "RPAR" || t.exact == "RSQB" || t.exact == "RBRACE" {
+            if depth == 0 { return .None }
+            depth -= 1
+        }
+        if depth == 0 && t.kind == "NAME" && p.stream.source.normalized[t.start..t.end] == "lambda" {
+            return .None
+        }
+    }
+    .None
+}
+
+// Project the already consumed token window onto active PEG rules.
+// An unproved path retains only its known suffix. Count no tokens
+// from completed siblings or previous statements.
 fn prefix_frames(p: Parser) -> u64 {
     if p.stream.tokens[0].start != 0 { return prefix_floor(p) }
     let c = p.stream.cursor()
@@ -44,54 +99,58 @@ fn prefix_frames(p: Parser) -> u64 {
         if c.index == p.cursor.index { return prefix_floor(p) }
         c.bump(p.stream)
     }
-    let target = p.entry == .Exec || p.entry == .Single
-    if c.index < p.cursor.index && p.stream.tokens[c.index].kind == "NAME" {
-        let next = c
-        next.bump(p.stream)
-        let op = p.stream.tokens[next.index].exact
-        if op == "EQUAL" && (p.entry == .Exec || p.entry == .Single) {
-            // assignment and its RHS helper precede star_expressions.
-            base += 2
-            target = false
-            c = next
-            c.bump(p.stream)
-        } else if op == "LPAR" && (p.entry == .Exec || p.entry == .Single) {
-            // A possible target enters the generator lookahead via
-            // assignment, helper, target, t_primary/raw, genexp, helper.
-            base += 5
-            target = false
-            c = next
-            c.bump(p.stream)
-        }
-    }
-    // A leading parenthesis in a statement enters the assignment
-    // target probe via t_primary and tuple. A second parenthesis
-    // enters single_target. Further groups, like groups inside eval,
-    // descend through expression to atom and the tuple's first item.
-    if target && c.index < p.cursor.index && p.stream.tokens[c.index].exact == "LPAR" {
-        base += 9
-        c.bump(p.stream)
-        if c.index < p.cursor.index && p.stream.tokens[c.index].exact == "LPAR" {
-            base += 1
-            c.bump(p.stream)
-        }
-    }
-    if target || p.entry == .Eval {
-        while c.index < p.cursor.index && p.stream.tokens[c.index].exact == "LPAR" {
-            base += 28
-            c.bump(p.stream)
-        }
-    }
-    // Account for prefixes consumed before switching to the explicit
-    // stack. A binary operator or unrelated expression disqualifies
-    // this path. Trivia does not spend a grammar frame.
+    let route: PrefixRoute = if p.entry == .Exec || p.entry == .Single { .Statement } else { .Expression }
+    let signs: u64 = 0
     while c.index < p.cursor.index {
-        if !prefix_operator(p, c.index) { return prefix_floor(p) }
-        base += 1
+        let token = p.stream.tokens[c.index]
+        if prefix_operator(p, c.index) {
+            signs += 1
+            route = .Expression
+            c.bump(p.stream)
+            continue
+        }
+        if token.exact == "LPAR" || token.exact == "LSQB" || token.exact == "LBRACE" {
+            let group = token.exact == "LPAR"
+            base = signs + route.descent(base, group, false)
+            signs = 0
+            route = if group && route == .Statement { .GroupedTarget } else { .Expression }
+            c.bump(p.stream)
+            continue
+        }
+        if token.kind == "NAME" {
+            let word = p.stream.source.normalized[token.start..token.end]
+            if route == .Statement && (word == "if" || word == "while") {
+                let .Some(cost) = prefix_suite(p, mut c) else { return prefix_floor(p) }
+                base += cost
+                continue
+            }
+            if hard_keyword(word) { return prefix_floor(p) }
+        } else if token.kind != "NUMBER" && token.kind != "STRING" {
+            return prefix_floor(p)
+        }
+        c.bump(p.stream)
+        if c.index > p.cursor.index { return prefix_floor(p) }
+        let op = p.stream.tokens[c.index].exact
+        if op == "EQUAL" && (route == .Statement || route == .Assigned) {
+            // Assignment and its RHS helper surround star_expressions.
+            // Chained targets are siblings in the same repetition.
+            if route == .Statement { base += 2 }
+            route = .Assigned
+        } else if op == "LPAR" || op == "LSQB" {
+            base = signs + route.descent(base, false, true)
+            route = .Expression
+        } else if infix(op).is_some() && op != "DOUBLESTAR" {
+            // A left-recursive arithmetic tier replaces its left child.
+            // Prefixes of that completed operand are no longer active.
+            route = .Expression
+        } else {
+            return prefix_floor(p)
+        }
+        signs = 0
         c.bump(p.stream)
     }
     // expression through comparison (5), six left-recursive bitwise
     // and arithmetic tiers with raw bodies (12), factor/power/
     // await_primary/primary/raw and recursive primary probe (6).
-    base + 5 + 12 + 6
+    base + signs + 5 + 12 + 6
 }

@@ -28,3 +28,14 @@ test "invalid-rule retry spends display frames only on syntax failure" {
     let close = std.text.repeat("}", 200)
     assert (try frontend(source_text("${dicts}y+${close}")?, .Exec, 12, 0)) is .Err(.ParserDepth)
 }
+
+test "a completed arithmetic sibling releases its prefix frames" {
+    let run = std.text.repeat("-", 5968)
+    let _ = frontend(source_text("---x + ${run}1")?, .Exec, 12, 1024)?
+    assert (try frontend(source_text("x + -${run}1")?, .Exec, 12, 1024)) is .Err(.ParserDepth)
+}
+
+test "nested suite, assignment and tuple probes compose before a prefix" {
+    let run = std.text.repeat("~", 5952)
+    assert (try frontend(source_text("if x:\n value = (${run}k)")?, .Exec, 12, 0)) is .Err(.ParserDepth)
+}
