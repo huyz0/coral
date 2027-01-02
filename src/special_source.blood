@@ -70,6 +70,11 @@ fn file_source(raw: [u8]) -> Source fails { SourceError } {
     let start: u64 = 0
     while start < content.len() && content.byte(start) != 10 { start += 1 }
     if start < content.len() { header.push(content[start+1..]) }
+    if header.contains("\0") && std.bytes.find_byte(raw, 0, raw.len(), 0) == raw.len() {
+        // No NUL in the physical file. Report its decoded line through
+        // the selected codec instead of using the raw byte scanner.
+        fail .InvalidSequence(0)
+    }
     source_text(header)?
 }
 
@@ -142,11 +147,25 @@ fn special_file_issue(raw: [u8], code: u64, file: str) -> Option<Diagnostic> {
     }
     let part = SpecialBuffer {}
     let body = raw[start..raw.len()]
-    if special_run(body, code, mut part) || part.stop != body.len() { return .None }
-    if !(part.detail == "unterminated shift sequence" || part.detail.starts_with("truncated ") ||
-         part.detail == "malformed \\N character escape" || part.detail == "\\ at end of string") { return .None }
+    let complete = special_run(body, code, mut part)
     let text = std.text.from_utf8_slice(raw[last..start]) ?? return .None
-    let decoded = part.text.replace("\r\n", "\n").replace("\r", "\n")
+    let reason = ""
+    let stop = part.text.len()
+    if complete {
+        let nul = std.bytes.find_byte(std.bytes.of_str(part.text), 0, stop, 0)
+        if nul == stop { return .None }
+        stop = nul
+    } else if part.surrogate != 0 && part.label.is_empty() {
+        let cursor: u64 = 0
+        for _ in 0..part.first { cursor += std.text.decode_char(part.text, cursor).len }
+        stop = cursor
+    } else {
+        if part.stop != body.len() || !(part.detail == "unterminated shift sequence" ||
+            part.detail.starts_with("truncated ") || part.detail == "malformed \\N character escape" ||
+            part.detail == "\\ at end of string") { return .None }
+        reason = special_reason(body[part.at..body.len()], code, 0)
+    }
+    let decoded = part.text[0..stop].clone().replace("\r\n", "\n").replace("\r", "\n")
     let first: u64 = 0
     for i in 0..decoded.len() {
         if decoded.byte(i) == 10 {
@@ -155,7 +174,15 @@ fn special_file_issue(raw: [u8], code: u64, file: str) -> Option<Diagnostic> {
             line += 1
         }
     }
-    let reason = special_reason(body[part.at..body.len()], code, 0)
+    if complete {
+        return .Some(Diagnostic { stage: "decode", filename: file.clone(), lineno: line+1,
+            text: .Some(decoded[first..].clone()), offset: -1, msg: "source code cannot contain null bytes" })
+    }
+    if part.surrogate != 0 && part.label.is_empty() {
+        let column: u64 = 0
+        for _ in std.text.chars(decoded[first..]) { column += 1 }
+        reason = surrogate_reason(part.surrogate, column, column+part.after-part.first)
+    }
     .Some(Diagnostic { stage: "decode", filename: file.clone(), lineno: line,
         text: .Some(text.replace("\r\n", "\n").replace("\r", "\n")), offset: -1,
         msg: "(unicode error) $reason" })

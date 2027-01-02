@@ -95,13 +95,16 @@ fn special_run(raw: [u8], code: u64, mut b: SpecialBuffer) -> bool {
     let ok = if code == 0 { special_seven(raw, mut b) } else { special_escape(raw, code == 1, mut b) }
     if !ok || b.surrogate == 0 { return ok }
     b.label = ""
-    let first = b.first
-    let last = b.after-1
-    let hex = std.text.fmt_hex_u64(b.surrogate, 4)
+    b.detail = surrogate_reason(b.surrogate, b.first, b.after)
+    false
+}
+
+fn surrogate_reason(point: u64, first: u64, after: u64) -> str {
+    let last = after-1
+    let hex = std.text.fmt_hex_u64(point, 4)
     let span = if first == last { "character '\\u$hex' in position $first" }
         else { "characters in position $first-$last" }
-    b.detail = "'utf-8' codec can't encode $span: surrogates not allowed"
-    false
+    "'utf-8' codec can't encode $span: surrogates not allowed"
 }
 
 fn special_other(raw: [u8], code: u64, mut b: SpecialBuffer) -> bool {
