@@ -78,6 +78,31 @@ fn token_null_error(raw: [u8]) -> Option<TokenException> fails { SourceError } {
     fail .NullByte
 }
 
+// tokenize keeps a UTF-8 buffer across explicit joins following code,
+// and across physical lines inside an open formatted string. For an EOF
+// in that buffer its column is the byte length including a virtual LF.
+fn token_eof_column(stream: TokenStream) -> u64 fails { SourceError } {
+    let first: Option<u64> = .None
+    let depth: u64 = 0
+    for i in 0..stream.tokens.len() {
+        let token = stream.tokens[i]
+        if token.kind == "ENCODING" { continue }
+        if depth == 0 && (token.kind == "NEWLINE" || token.kind == "NL") {
+            first = .None
+            continue
+        }
+        if first.is_none() { first = .Some(token.start) }
+        if token.kind == "FSTRING_START" { depth += 1 }
+        if token.kind == "FSTRING_END" && depth > 0 { depth -= 1 }
+    }
+    let .Some(start) = first else { return 0 }
+    let s = stream.source
+    let pos = s.at_normalized(start)?
+    let line = s.at_column(pos.line, 0)?
+    let virtual_lf: u64 = if s.decoded.ends_with("\n") { 0 } else { 1 }
+    s.decoded.len()-line.decoded+virtual_lf
+}
+
 fn token_scan_error(stream: TokenStream, scanner: Scanner, error: ScanError)
     -> Option<TokenException> fails { SourceError, ScanError } {
     let s = stream.source
@@ -143,13 +168,14 @@ fn token_scan_error(stream: TokenStream, scanner: Scanner, error: ScanError)
         }
         if i == s.normalized.len() && !scanner.layout.closers.is_empty() {
             let line = if s.normalized.ends_with("\n") { pos.line-1 } else { pos.line }
-            return token_fault("unexpected EOF in multi-line statement", line, 0)
+            let column: u64 = if scanner.modes.strings == 0 { 0 } else { token_eof_column(stream)? }
+            return token_fault("unexpected EOF in multi-line statement", line, column)
         }
         if lit_byte(s.normalized, i) == 92 {
             if i+1 == s.normalized.len() || s.normalized.byte(i+1) == 10 {
-                // A final join without LF gets the virtual terminator too.
-                let width: u64 = if s.decoded.ends_with("\n") { 0 } else { 1 }
-                let column: u64 = if scanner.layout.code { pos.column+s.decoded.len()-pos.decoded+width } else { 0 }
+                let column: u64 = if scanner.layout.code || scanner.modes.strings != 0 {
+                    token_eof_column(stream)?
+                } else { 0 }
                 return token_fault("unexpected EOF in multi-line statement", pos.line, column)
             }
             return token_fault("unexpected character after line continuation character", pos.line, pos.column+3)

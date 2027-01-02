@@ -214,11 +214,30 @@ def recheck(stage, exe):
     return tests+groups, counts
 
 
+def eof_checks():
+    cases = []
+    for prefix in ("", "# lead\r\n"):
+        for body in ("π=\\", "π=\\\n", "x\\\n  y\\", "x\\\n  y\\\r\n",
+                     "x\\\n\\\n", "(x\n  y\\", "\\\nx=\\", "if 1:\n x=\\",
+                     "(", "x=\\\n  (", 'f"{x}"+(', 'f"{x', 'f"{', 'f"{x + (',
+                     'π=f"{π', 'f"{x\r\n', 'f"{x\n  \\', 'f"{x\n# end',
+                     'f"""a\n{x', 'f"""a\n{x\n', 'f"{x}"+f"{x', '(\nf"{x',
+                     "x\\\n  f'{π", 'f"{f\'{x'):
+            raw = (prefix+body).encode()
+            issue = exception(raw)
+            require(issue and issue[:2] == ("TokenError", "unexpected EOF in multi-line statement"),
+                    (raw, issue))
+            cases.append((raw, issue))
+    require(len(cases) == 48, "EOF control count")
+    return [generate(i+2000, cases[i:i+6]) for i in range(0, len(cases), 6)], len(cases)
+
+
 if __name__ == "__main__":
     oracle.reference()
     suite, result = check()
     with tempfile.TemporaryDirectory(dir=single_tables.ROOT/"build") as folder:
         stage = Path(folder)
         extra, result["followup"] = recheck(stage, single_tables.build_adapter(stage))
-    single_tables.run_tables(suite+extra)
+    eof, result["eof"] = eof_checks()
+    single_tables.run_tables(suite+extra+eof)
     print(json.dumps(result))
