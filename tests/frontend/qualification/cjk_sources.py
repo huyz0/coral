@@ -65,7 +65,7 @@ def inventory():
             totals["cells"] += 1
             if value:
                 totals["assigned"] += 1
-            if len(value) == 2 or len(raw) == 3 or point > 65535:
+            if value and (len(value) == 2 or len(raw) == 3 or point > 65535):
                 specials.setdefault((len(raw), len(value), point > 65535), raw)
         examples[name] = list(specials.values())
     # Strict GB18030 includes a pointer gap and a final unassigned tail.
@@ -141,4 +141,7 @@ if __name__ == "__main__":
         rows, suite = check(stage, build_adapter(stage), counts, examples)
     single_tables.run_tables(suite)
     counts["vm"] = sum(engine.vm(rows[i:i+64], 4) for i in range(0, len(rows), 64))
+    require(counts == {"cells": 374156, "assigned": 208964, "pointers": 1587600, "mapped": 1087996,
+                       "records": 760, "aliases": 61, "extended": 20, "maps": 14, "negative_files": 19,
+                       "invalid": 14, "incomplete": 5, "positive_files": 14, "vm": 228}, counts)
     print(json.dumps(counts))
