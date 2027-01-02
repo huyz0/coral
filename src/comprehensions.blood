@@ -8,8 +8,14 @@ fn Parser.for_clause(p: Parser) -> bool {
 // deciding which node receives Store. Never turn its receiver into Store.
 fn target_item(mut p: Parser, depth: u64, manager: bool) -> coral.ast.ExprId fails { EvalError } {
     if depth > 128 { fail .Limit }
+    let first = p.cursor.index
     let start = p.start()
     let item = if p.at("STAR") { starred(mut p, depth, true)? } else { primary(mut p, depth, start)? }
+    if p.at("LSQB") && p.slice_error > p.cursor.index {
+        // The rejected target is also an expression candidate.
+        p.disjunction = .Some(CompletedDisjunction { first, end: p.end, id: item })
+        fail .Unsupported
+    }
     // The target grammar consumes a primary. Only retry a larger
     // expression on a token that cannot continue a valid target.
     if infix(p.stream.tokens[p.cursor.index].exact).is_some() ||

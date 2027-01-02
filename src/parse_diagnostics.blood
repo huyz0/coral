@@ -466,6 +466,7 @@ fn adjacent_issue(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnosti
         }
     }
     let right_start = p.cursor.index
+    let slice_error = p.slice_error
     let right = eval_expression(mut p, 0) catch { error => {
         if error is .Unsupported && dangling_boolean(p, right_start) {
             let .Some(item) = p.arena.expression(left.id) else { return .None }
@@ -479,6 +480,15 @@ fn adjacent_issue(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnosti
         if error is .Unsupported && p.failure is .MissingElse { body, .. } {
             let d = comma_span(p, left.id, body, file, mode)?
             return adjacency_line(p.stream, p.cursor, move d)?
+        }
+        if error is .Unsupported && p.stream.tokens[right_start].exact == "LSQB" &&
+            slice_error > right_start && p.stream.tokens[slice_error].exact == "RSQB" {
+            // A dangling operator still leaves the empty list complete.
+            let .Some(item) = p.arena.expression(left.id) else { return .None }
+            let at = p.stream.source.at_utf8_column(item.span.lineno, item.span.col_offset)?.normalized
+            let end = p.stream.tokens[slice_error].end
+            let d = syntax_span(p.stream.source, file, at, end, "invalid syntax. Perhaps you forgot a comma?", mode)?
+            return adjacency_line(p.stream, p.cursor, .Some(move d))?
         }
         return .None
     } }
@@ -764,6 +774,18 @@ fn unfinished_key(p: Parser, first: u64, file: str, mode: InputMode)
     adjacency_line(p.stream, p.cursor, move d)?
 }
 
+fn list_adjacency(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnostic> fails { SourceError } {
+    let fallback = p.slice_error
+    if p.disjunction is .Some(left) && left.end == p.end {
+        let issue = legacy_expression(mut p, left.first, file, mode)?
+        if issue.is_some() { return issue }
+        let comma = adjacent_issue(mut p, file, mode)?
+        if comma.is_some() { return comma }
+    }
+    p.cursor.index = fallback
+    syntax_token(p, p.stream.source, file, "invalid syntax", mode)?
+}
+
 fn call_order_issue(mut p: Parser, mapping: bool, depth: u64, file: str, mode: InputMode)
     -> Option<Diagnostic> fails { SourceError } {
     let source = p.stream.source
@@ -779,6 +801,9 @@ fn call_order_issue(mut p: Parser, mapping: bool, depth: u64, file: str, mode: I
     // After a keyword, the retry may finish an argument before a
     // colon or reach a more specific error in its expression.
     if suffix is .Err(.Unsupported) {
+        if p.at("LSQB") && p.slice_error > p.cursor.index {
+            return list_adjacency(mut p, file, mode)?
+        }
         if !p.at("ENDMARKER") && p.failure is .MissingElse { body, condition } {
             if !p.resolve_names && continued_condition(p) { return .None }
             let d = expression_span(p, body, condition, file, mode, "expected 'else' after 'if' expression")?
@@ -873,7 +898,7 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     let cursor = stream.cursor()
     // A partial decoder or scanner window is only checking for an
     // already established error. Preserve the literal boundary here.
-    let p = Parser { resolve_names: complete, stream: move stream, cursor,
+    let p = Parser { resolve_names: complete, retry_list: complete, stream: move stream, cursor,
         scanner: Scanner { layout: new_layout() },
         arena: coral.ast.new_arena() }
     let parsed = try grammar_root(mut p, mode, [])
@@ -918,6 +943,9 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
             }
             return .Some(move indent)
         }
+    }
+    if p.at("LSQB") && p.slice_error > i && !(p.failure is .MissingElse { .. }) {
+        return list_adjacency(mut p, file, mode)?
     }
     if complete && p.at("GREATER") && i > 0 && p.stream.tokens[i-1].exact == "LESS" &&
         p.stream.tokens[i-1].end == t.start {
