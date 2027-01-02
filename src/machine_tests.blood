@@ -212,3 +212,34 @@ test "machine refuses stale stack and malformed constant payloads" {
         assert (try machine_verify(move raw)) is .Err(.Unsupported)
     }
 }
+
+test "machine preserves typed raised arguments through cause and context" {
+    let s = "print(87)\ntry:\n 1/0\nexcept:\n raise KeyError('p', None, 18, False, -0.0, 3j, b'x', ...) from ValueError(-3)"
+    let expected = "('p', None, 18, False, -0.0, 3j, b'x', Ellipsis)"
+    machine_check(s, "87\n", expected)?
+    let run = machine_run(source_text(s)?, "test.py", false, true, true, false)?
+    assert run.escaped == .Some(2) && run.faults.len() == 3
+    let cause = run.faults[1]
+    assert !cause.has_trace && cause.arg_kinds[0] == "int" && cause.args[0] == "-3"
+    let fault = run.faults[2]
+    assert fault.context == .Some(0) && fault.cause == .Some(1) && fault.suppress_context
+    assert fault.message == expected && fault.category == "KeyError"
+    let kinds = ["str", "NoneType", "int", "bool", "float", "complex", "bytes", "ellipsis"]
+    let args = ["p", "None", "18", "False", "-0.0", "3j", "b'x'", "Ellipsis"]
+    assert fault.args.len() == args.len() && fault.arg_kinds.len() == kinds.len()
+    for i in 0..args.len() {
+        assert fault.args[i] == args[i] && fault.arg_kinds[i] == kinds[i]
+    }
+    machine_check("raise TypeError(None)", "", "TypeError: None")?
+    machine_check("raise ValueError(-1-2j)", "", "ValueError: (-1-2j)")?
+    machine_check("raise KeyError('')", "", "KeyError: ''")?
+    machine_check("try:\n raise KeyError(0)\nexcept:\n raise TypeError(False)", "", "During handling")?
+}
+
+test "machine declines constructors outside the static exception subset" {
+    for s in ["raise ValueError(print(1))", "raise ValueError(a=1)", "raise OSError(2, 'x')",
+              "raise UnicodeDecodeError(1)", "raise LookupError('\\ud800', '\\ud801')"] {
+        let text = source_text(s)?
+        assert (try machine_run(move text, "<string>", true, false, false, false)) is .Err(.Unsupported)
+    }
+}

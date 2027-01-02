@@ -11,33 +11,104 @@ fn machine_exception_class(name: str) -> bool {
     }
 }
 
-// Before general object construction, admit only built-in exceptions
-// with the default constructor or a single text argument.
+// Static exception arguments are closed over immutable scalars. Signs and
+// real +/- imaginary literals reuse the generic operations. Never execute
+// a callback or a general expression during lowering.
+fn signed_argument(arena: coral.ast.Arena, id: coral.ast.ExprId, mut pool: ValuePool)
+    -> Handle fails { EvalError } {
+    let .Some(expr) = arena.expression(id) else { fail .Unsupported }
+    let target = id
+    let sign: Option<coral.ast.Unary> = .None
+    if expr.node is .UnaryOp { op, operand } {
+        if op != .USub && op != .UAdd { fail .Unsupported }
+        target = operand
+        sign = .Some(op)
+    }
+    let .Some(node) = arena.expression(target) else { fail .Unsupported }
+    let .Constant { value, .. } = node.node else { fail .Unsupported }
+    let .Ok(h) = value_literal(mut pool, value)? else { fail .Unsupported }
+    if sign is .Some(op) {
+        let .Ok(signed) = value_unary(mut pool, op, h)? else { fail .Unsupported }
+        return signed
+    }
+    h
+}
+
+fn static_argument(arena: coral.ast.Arena, id: coral.ast.ExprId, mut pool: ValuePool)
+    -> Handle fails { EvalError } {
+    let .Some(expr) = arena.expression(id) else { fail .Unsupported }
+    if expr.node is .BinOp { left, op, right } {
+        if op != .Add && op != .Sub { fail .Unsupported }
+        let a = signed_argument(arena, left, mut pool)?
+        let b = signed_argument(arena, right, mut pool)?
+        if !numeric(pool.objects[a.index]) || pool.objects[b.index].family != .Complex {
+            fail .Unsupported
+        }
+        let .Ok(n) = value_binary(mut pool, op, a, b)? else { fail .Unsupported }
+        return n
+    }
+    signed_argument(arena, id, mut pool)?
+}
+
+// Args retain the original text, or the typed scalar spelling for nontext
+// values. KeyError with one argument uses repr, as do all tuple members.
+fn static_exception(category: str, arena: coral.ast.Arena, ids: Vec<coral.ast.ExprId>)
+    -> PyFault fails { EvalError } {
+    // OSError's multi-argument constructor can select a subclass and
+    // rewrite its args. It is not an ordinary BaseException constructor.
+    if category == "OSError" && ids.len() > 1 { fail .Unsupported }
+    let pool = value_pool()
+    let error = PyFault { category: category.clone(), message: "" }
+    let args: Vec<str> = []
+    let tuple = ids.len() > 1
+    let failed = false
+    if tuple { error.message.push("(") }
+    for id in ids {
+        let h = static_argument(arena, id, mut pool)?
+        let v: view Scalar = pool.objects[h.index]
+        let raw = ""
+        let kind = scalar_name(v)
+        if show_scalar(v, false, mut raw) is .Some(_) {
+            if v.family == .Int {
+                failed = true
+                raw = v.digits.clone()
+            } else if v.family == .Text && (tuple || category == "KeyError") && error.arg_units.is_empty() {
+                // A single surrogate-bearing argument can be transported
+                // losslessly when the message itself uses repr.
+                kind = "codepoints"
+                error.arg_units = v.units.clone()
+            } else { fail .Unsupported }
+        }
+        if !args.is_empty() { error.message.push(", ") }
+        if v.family == .Text && (tuple || category == "KeyError") {
+            error.message.push(quoted_units(v))
+        } else { error.message.push(raw) }
+        error.arg_kinds.push(move kind)
+        args.push(move raw)
+    }
+    if tuple { error.message.push(")") }
+    if failed { error.message = "<exception str() failed>" }
+    error.args = .Some(move args)
+    error
+}
+
 fn raise_value(arena: coral.ast.Arena, id: Option<coral.ast.ExprId>, cause: bool)
     -> Option<PyFault> fails { EvalError } {
     let .Some(expr) = id else { return .None }
     let .Some(node) = arena.expression(expr) else { fail .Unsupported }
     if cause && node.node is .Constant { value: .Null, .. } { return .None }
-    let arg: Option<coral.ast.ExprId> = .None
+    let ids: Vec<coral.ast.ExprId> = []
     let target = expr
     if node.node is .Call { func, args, keywords } {
-        if args.len() > 1 || !keywords.is_empty() { fail .Unsupported }
+        if !keywords.is_empty() { fail .Unsupported }
         target = func
-        if !args.is_empty() { arg = .Some(args[0]) }
+        ids = args.clone()
     }
     let .Some(name) = arena.expression(target) else { fail .Unsupported }
     let .Name { id: category, ctx: .Load } = name.node else { fail .Unsupported }
     if !machine_exception_class(category) || category == "UnicodeEncodeError" ||
         category == "UnicodeDecodeError" || category == "UnicodeTranslateError" { fail .Unsupported }
-    let message = ""
-    let args: Vec<str> = []
-    if arg is .Some(value) {
-        let .Some(text) = arena.expression(value) else { fail .Unsupported }
-        let .Constant { value: .Text(s), .. } = text.node else { fail .Unsupported }
-        args.push(s.clone())
-        message = if category == "KeyError" { quoted_units(text_scalar(s)) } else { s.clone() }
-    }
-    .Some(PyFault { category: category.clone(), message: move message, args: .Some(move args) })
+    .Some(static_exception(category.clone(), arena, ids)?)
 }
 
 fn MachineFrame.raise_at(mut f: MachineFrame, c: MachineCode, site: u64, spec: RaiseSite)

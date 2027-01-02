@@ -111,6 +111,8 @@ struct MachineStats {
 
 fn fault_bytes(e: PyFault) -> u64 {
     let bytes = e.category.len()+e.message.len()+1
+    bytes += 8*e.arg_units.len()
+    for kind in e.arg_kinds { bytes += kind.len() }
     if e.args is .Some(args) {
         bytes += 8
         for arg in args { bytes += arg.len() }
