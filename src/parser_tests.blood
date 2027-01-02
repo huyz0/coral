@@ -54,3 +54,8 @@ test "parser token windows preserve joins, comments, EOF and late failures" {
     assert (try execute("${text}print(1\n")) is .Err(.Unsupported)
     assert (try execute("${text} print(1)\n")) is .Err(.Unsupported)
 }
+
+test "print identity keeps normalized aliases and rejects other names" {
+    assert execute("print(1)\r\nｐｒｉｎｔ(2)\rprint(3)")? == "1\n2\n3\n"
+    assert (try execute("print(1)\nｐｒｉｎｔｓ(2)")).is_err()
+}
