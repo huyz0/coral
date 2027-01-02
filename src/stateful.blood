@@ -1,0 +1,216 @@
+namespace coral
+
+// IDs 14..21 extend the stateless source codec inventory. Group names
+// identify the designated ISO 2022 character set, not the active shift.
+
+fn shift_name(key: str) -> Option<u64> {
+    let alias = key.replace(".", "_")
+    if key == " hz " || " hzgb hz_gb hz_gb_2312 ".contains(alias) { return .Some(14) }
+    if key == " iso2022_jp " || " csiso2022jp iso2022jp iso_2022_jp ".contains(alias) { return .Some(15) }
+    if key == " iso2022_jp_1 " || " iso2022jp_1 iso_2022_jp_1 ".contains(alias) { return .Some(16) }
+    if key == " iso2022_jp_2 " || " iso2022jp_2 iso_2022_jp_2 ".contains(alias) { return .Some(17) }
+    if key == " iso2022_jp_2004 " || " iso2022jp_2004 iso_2022_jp_2004 ".contains(alias) { return .Some(18) }
+    if key == " iso2022_jp_3 " || " iso2022jp_3 iso_2022_jp_3 ".contains(alias) { return .Some(19) }
+    if key == " iso2022_jp_ext " || " iso2022jp_ext iso_2022_jp_ext ".contains(alias) { return .Some(20) }
+    if key == " iso2022_kr " || " csiso2022kr iso2022kr iso_2022_kr ".contains(alias) { return .Some(21) }
+    .None
+}
+
+fn shift_label(code: u64) -> str {
+    match code {
+        14 => "hz", 15 => "iso2022_jp", 16 => "iso2022_jp_1", 17 => "iso2022_jp_2",
+        18 => "iso2022_jp_2004", 19 => "iso2022_jp_3", 20 => "iso2022_jp_ext",
+        21 => "iso2022_kr", _ => ""
+    }
+}
+
+struct ShiftFault { width: u64, pending: bool }
+
+fn hz_source(raw: [u8], mut ends: Vec<u64>, mut fault: ShiftFault) -> str fails { SourceError } {
+    let text = ""
+    let i: u64 = 0
+    let shifted = false
+    let table = cjk_gb2312()
+    while i < raw.len() {
+        let a = raw[i]
+        fault.pending = (shifted || a == 126) && i+1 == raw.len()
+        if a == 126 {
+            if i+1 == raw.len() { fail .InvalidSequence(i) }
+            let b = raw[i+1]
+            if !shifted && b == 123 { shifted = true }
+            else if shifted && b == 125 { shifted = false }
+            else if !shifted && b == 126 { text.push("~"); ends.push(i+2) }
+            else if shifted || b != 10 { fail .InvalidSequence(i) }
+            i += 2
+        } else if shifted {
+            if i+1 == raw.len() || a < 33 || a > 126 || raw[i+1] < 33 || raw[i+1] > 126 {
+                fail .InvalidSequence(i)
+            }
+            let point = cjk_cell(table, 256+a.to_u64()*192+raw[i+1].to_u64()+64)
+            if point == 0 { fail .InvalidSequence(i) }
+            text.push_char(std.text.Char(point.to_u32()))
+            i += 2
+            ends.push(i)
+        } else {
+            if a >= 128 { fail .InvalidSequence(i) }
+            text.push_char(std.text.Char(a.to_u32()))
+            i += 1
+            ends.push(i)
+        }
+    }
+    text
+}
+
+// Designation keys use the escape final byte plus 128 for two-byte sets.
+fn iso_mark(code: u64, key: u64) -> bool {
+    match key {
+        66 => true,
+        74 | 192 => code != 18 && code != 19 && code != 21,
+        73 => code == 20,
+        65 | 70 | 193 => code == 17,
+        194 => code != 21,
+        195 => code == 17 || code == 21,
+        196 => code == 16 || code == 17 || code == 20,
+        207 => code == 19,
+        208 => code == 18 || code == 19,
+        209 => code == 18,
+        _ => false
+    }
+}
+
+fn iso_table(key: u64) -> str {
+    match key {
+        192 | 194 | 196 => cjk_euc_jp(),
+        193 => cjk_gb2312(),
+        195 => cjk_euc_kr(),
+        207 => cjk_euc_jisx0213(),
+        208 | 209 => cjk_euc_jis_2004(),
+        _ => ""
+    }
+}
+
+fn iso_pair(table: str, key: u64, x: u64, y: u64) -> u64 {
+    if x < 33 || x > 126 || y < 33 || y > 126 { return 0 }
+    if key == 208 {
+        let row = x-32
+        if row != 1 && row != 3 && row != 4 && row != 5 && row != 8 &&
+            (row < 12 || row > 15) && row < 78 { return 0 }
+    }
+    if key == 196 || key == 208 { return cjk_cell(table, 24832+(x-33)*94+y-33) }
+    if key == 195 && x == 36 && y == 84 { return 0x3164 }
+    if (key == 207 || key == 209) && x == 34 && y == 50 { return 126 }
+    cjk_cell(table, 256+x*192+y+64)
+}
+
+fn iso_second(key: u64, b: u64) -> Option<u64> {
+    if key == 66 && b < 128 { return .Some(b) }
+    if key == 65 && b < 128 { return .Some(b+128) }
+    if key != 70 { return .None }
+    if b >= 128 { return .Some(b-128) }
+    // The Greek set here predates the 2003 revision of ISO 8859-7.
+    match b {
+        33 => .Some(0x2018), 34 => .Some(0x2019), 47 => .Some(0x2015),
+        36 | 37 | 42 | 46 | 82 | 127 => .None,
+        55 | 59 | 61 => .Some(b+128),
+        _ => if b < 52 { .Some(b+128) } else { .Some(b+848) }
+    }
+}
+
+fn iso_prefix(b: u8) -> bool { b == 40 || b == 41 || b == 36 || b == 46 || b == 38 }
+
+// Zero means incomplete. An unterminated 16-byte escape rejects its lead.
+fn iso_size(raw: [u8], code: u64) -> u64 {
+    if raw.len() < 2 { return 0 }
+    if code == 17 && raw[1] == 78 { return if raw.len() >= 3 { 3 } else { 0 } }
+    let i: u64 = 1
+    while i < 16 {
+        if i >= raw.len() { return 0 }
+        if raw[i] >= 64 && raw[i] <= 90 { return i+1 }
+        if code != 21 && raw[i] == 38 && i+1 < raw.len() && raw[i+1] == 64 { i += 2 }
+        i += 1
+    }
+    1
+}
+
+fn decode_shift(raw: [u8], code: u64, mut ends: Vec<u64>, mut fault: ShiftFault) -> str fails { SourceError } {
+    if code == 14 { return hz_source(raw, mut ends, mut fault)? }
+    let main: u64 = 66
+    let alternate: u64 = 66
+    let second: u64 = 66
+    let shifted = false
+    let passthrough = false
+    let text = ""
+    let i: u64 = 0
+    let table = ""
+    let loaded: u64 = 0
+    let combinations = cjk_combinations()
+    while i < raw.len() {
+        let a = raw[i]
+        let point = a.to_u64()
+        let key = if shifted { alternate } else { main }
+        fault.width = 1
+        fault.pending = false
+        if passthrough {
+            if a >= 64 && a <= 90 { passthrough = false }
+        } else if a == 27 {
+            if i+1 == raw.len() { fault.pending = true; fail .InvalidSequence(i) }
+            let b = raw[i+1]
+            if iso_prefix(b) {
+                let size = iso_size(raw[i..raw.len()], code)
+                fault.pending = size == 0
+                fault.width = if fault.pending { raw.len()-i } else { size }
+                if size < 3 { fail .InvalidSequence(i) }
+                let mark = raw[i+size-1].to_u64()
+                let group: u8 = 40
+                if size == 3 {
+                    if b == 36 { mark += 128 } else { group = b }
+                } else if size == 4 && b == 36 && (raw[i+2] == 40 || raw[i+2] == 41) {
+                    group = raw[i+2]
+                    mark += 128
+                } else if size == 6 && code != 21 && raw[i+3] == 27 && raw[i+4] == 36 && mark == 66 {
+                    mark += 128
+                } else { fail .InvalidSequence(i) }
+                if !iso_mark(code, mark) { fail .InvalidSequence(i) }
+                if group == 40 { main = mark }
+                else if group == 41 { alternate = mark }
+                else if group == 46 && code == 17 { second = mark }
+                else { fail .InvalidSequence(i) }
+                i += size
+                continue
+            } else if code == 17 && b == 78 {
+                fault.width = 3
+                if i+2 >= raw.len() { fault.pending = true; fault.width = raw.len()-i; fail .InvalidSequence(i) }
+                point = iso_second(second, raw[i+2].to_u64()) ?? fail .InvalidSequence(i)
+                i += 2
+            } else { passthrough = true }
+        } else if code == 21 && (a == 14 || a == 15) {
+            shifted = a == 14
+            i += 1
+            continue
+        } else if a == 10 { shifted = false }
+        else if a >= 128 { fail .InvalidSequence(i) }
+        else if a >= 32 && key != 66 {
+            if key == 74 {
+                if a == 92 { point = 165 } else if a == 126 { point = 0x203e }
+            } else if key == 73 && a >= 33 && a <= 95 { point += 0xff40 }
+            else if key >= 128 {
+                if i+1 == raw.len() { fault.pending = true; fail .InvalidSequence(i) }
+                fault.width = 2
+                if loaded != key { table = iso_table(key); loaded = key }
+                point = iso_pair(table, key, point, raw[i+1].to_u64())
+                if point == 0 { fail .InvalidSequence(i) }
+                i += 1
+            } else { fail .InvalidSequence(i) }
+        }
+        i += 1
+        if point >= 0x110000 {
+            let at = (point-0x110000)*2
+            text.push_char(std.text.Char(cjk_cell(combinations, at).to_u32()))
+            ends.push(i)
+            point = cjk_cell(combinations, at+1)
+        }
+        text.push_char(std.text.Char(point.to_u32()))
+        ends.push(i)
+    }
+    text
+}

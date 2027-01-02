@@ -439,7 +439,8 @@ fn utf8_issue(raw: [u8], start: u64, cookie: str, file: str, cli: bool, mode: In
         (previous.lineno == point.line && previous.offset <= point.column.to_i64())) {
         return .Some(codec_issue(raw, file, cli, bad-index, bad, limit))
     }
-    let d = scan_point(s, file, at, "(unicode error) $reason", true) ?? return .None
+    let newline = mode == .Exec || s.normalized[at..s.normalized.len()].contains("\n")
+    let d = scan_point(s, file, at, "(unicode error) $reason", newline) ?? return .None
     d.stage = "decode"
     d.offset += display_column(s.normalized, at, at+(limit-bad))-1
     d.end_offset = .Some(-1)
@@ -482,6 +483,25 @@ fn decode_issue_mode(raw: [u8], error: SourceError, file: str, cli: bool, mode: 
             let buffered: u64 = if encoding is .Variable(code) {
                 cjk_pending(raw, at, code, !cli && mode == .Exec)
             } else if at+1 == raw.len() && pending_lead(raw[at], japanese) { 1 } else { 0 }
+            let span_width = buffered
+            if encoding is .Variable(code) && code >= 14 {
+                let fault = ShiftFault { width: 1, pending: false }
+                let ends: Vec<u64> = []
+                let replay = try decode_shift(raw, code, mut ends, mut fault)
+                if replay.is_ok() { return .None }
+                let implicit = !cli && mode == .Exec && raw[raw.len()-1] != 10 && raw[raw.len()-1] != 13
+                if implicit && fault.pending {
+                    if code == 14 { fault.pending = false }
+                    else if raw[at] != 27 { fault.width = 2; fault.pending = false }
+                    else {
+                        fault.width += 1
+                        fault.pending = fault.width < 16 && !(code == 17 && fault.width == 3 && raw[at+1] == 78)
+                        if fault.width == 16 { fault.width = 1 }
+                    }
+                }
+                span_width = fault.width
+                buffered = if fault.pending { fault.width } else { 0 }
+            }
             let pending = buffered > 0
             if cli {
                 if !pending { return .Some(decode_failure(file, "encoding problem: $cookie")) }
@@ -500,7 +520,7 @@ fn decode_issue_mode(raw: [u8], error: SourceError, file: str, cli: bool, mode: 
             for j in 1..at {
                 if raw[j] == 10 && raw[j-1] == 13 { position -= 1 }
             }
-            let span = cjk_bad_span(byte, position, buffered)
+            let span = cjk_bad_span(byte, position, span_width)
             .Some(decode_failure(file, "'$label' codec can't decode $span: $reason multibyte sequence"))
         }
         .InvalidAscii | .UndefinedByte => {

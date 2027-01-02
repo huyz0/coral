@@ -103,9 +103,9 @@ def sources(examples):
         yield "incomplete", name, name, raw, False
 
 
-def check(stage, exe, counts, examples):
+def check(stage, exe, counts, examples, generate=sources):
     suite, rows = [], []
-    for i, (kind, label, name, data, valid) in enumerate(sources(examples)):
+    for i, (kind, label, name, data, valid) in enumerate(generate(examples)):
         head = f"# coding: {label}\r\n".encode()
         raw = head+(b"#"+data if kind == "incomplete" else b"x='"+data+b"'\r\n")
         row, requests, wires = observe(exe, stage/"case.py", "codec", str(i), "exec", raw)

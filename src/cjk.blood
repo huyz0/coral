@@ -17,7 +17,7 @@ fn variable_name(key: str) -> Option<u64> {
     if key == " johab " || " cp1361 ms1361 ".contains(alias) { return .Some(11) }
     if key == " shift_jis_2004 " || " s_jis_2004 shiftjis2004 sjis_2004 ".contains(alias) { return .Some(12) }
     if key == " shift_jisx0213 " || " s_jisx0213 shiftjisx0213 sjisx0213 ".contains(alias) { return .Some(13) }
-    .None
+    shift_name(key)
 }
 
 fn variable_label(code: u64) -> str {
@@ -36,7 +36,7 @@ fn variable_label(code: u64) -> str {
         11 => "johab",
         12 => "shift_jis_2004",
         13 => "shift_jisx0213",
-        _ => ""
+        _ => shift_label(code)
     }
 }
 
@@ -99,6 +99,10 @@ fn hangul_point(raw: [u8]) -> u64 {
 }
 
 fn decode_variable(raw: [u8], code: u64, mut ends: Vec<u64>) -> str fails { SourceError } {
+    if code >= 14 {
+        let fault = ShiftFault { width: 1, pending: false }
+        return decode_shift(raw, code, mut ends, mut fault)?
+    }
     let table = variable_table(code)
     let combinations = cjk_combinations()
     let ranges = gb_ranges()

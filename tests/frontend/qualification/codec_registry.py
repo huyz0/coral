@@ -28,6 +28,8 @@ BASIC = {"utf-8": "λ", "utf-8-sig": "λ", "iso8859-1": "é", "ascii": "A",
          "cp1252": "€", "cp1251": "Я", "iso8859-15": "€", "shift_jis": "あ", "big5": "中"}
 CJK = {"big5hkscs", "cp932", "cp949", "cp950", "euc_jis_2004", "euc_jisx0213",
        "euc_jp", "euc_kr", "gb18030", "gb2312", "gbk", "johab", "shift_jis_2004", "shift_jisx0213"}
+SHIFT = {"hz", "iso2022_jp", "iso2022_jp_1", "iso2022_jp_2", "iso2022_jp_2004",
+         "iso2022_jp_3", "iso2022_jp_ext", "iso2022_kr"}
 REGISTRY = HERE/"codec_registry.tsv"
 SINGLE = {line.split("\t")[0] for line in (ROOT/"scripts/single_byte_maps.tsv").read_text().splitlines()[1:]}
 
@@ -91,7 +93,7 @@ def registry_test(rows, first):
     checks = []
     for label, _, _, name, *_ in rows:
         raw = list(f"# coding:{label}\nx=1\n".encode())
-        if name in BASIC or name in SINGLE or name in CJK:
+        if name in BASIC or name in SINGLE or name in CJK or name in SHIFT:
             checks.append(f"assert (try source_bytes({raw})).is_ok()")
         else:
             error = "UnknownEncoding" if name in {"nontext", "unavailable"} else "UnsupportedEncoding"
