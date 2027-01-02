@@ -278,12 +278,13 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native [full frontend on M0 inputs](findings/m1-exit.md) | 135 trees and eight exact syntax refusals | 143 / 143 | 0 | 0 | 0 | 0 |
 | Native and VM earlier syntax refusals | eval 176, simple 104, compound 111, definitions 83, imports 92, patterns 106 | 672 / 672 | 0 | 0 | 0 | 0 |
 | Native and VM foundation controls | 18 numeric fields and eight NUL cases | 26 / 26 | 0 | 0 | 0 | 0 |
+| Native and VM optional type parameter lists | bounded type defaults and legal neighbors under two masks | 144 / 144 | 0 | 0 | 0 | 0 |
 | Native and VM configured mode results | classifications, flags and errors per engine | 1938 / 1938 | 0 | 0 | 0 | 0 |
 | Native and VM selector projections | wrapper argument exceptions | 2 / 2 | 0 | 0 | 0 | 0 |
 | Native and VM extended options | additional requests, boundaries and settings | 727 / 727 | 0 | 0 | 0 | 0 |
 | Native and VM warning events | two masks and six filters per engine | 1416 / 1416 | 0 | 0 | 0 | 0 |
 | Native and VM field scanner rejections | strict scanner only | 12 / 12 | 0 | 0 | 0 | 0 |
-| Native [upstream modules](findings/m1-12-upstream.md) | Lib/test isolated parse and compile | 1052 / 1052 | 0 | 0 | 0 | 0 |
+| Native [upstream modules](findings/m1-12-upstream.md) | Lib/test isolated AST comparison | 1052 / 1052 | 0 | 0 | 0 | 0 |
 | Native upstream static fixtures | distinct raw inputs in their original modes | 1204 / 1204 | 0 | 0 | 0 | 0 |
 | Native eval neighbors | trimmed copies of upstream eval inputs | 77 / 77 | 0 | 0 | 0 | 0 |
 | General syntax and diagnostics | partial, bounded expressions and statements | unknown | unknown | unknown | unknown | unknown |

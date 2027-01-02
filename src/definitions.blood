@@ -42,9 +42,9 @@ fn type_parameters(mut p: Parser, owner: ParameterOwner) -> Vec<coral.ast.Locate
             }
             bound = .Some(eval_expression(mut p, 0)?)
         }
-        // When the optional parameter list cannot consume a plain
-        // name followed by a default, the header still expects '('.
-        if owner == .Function && bound.is_none() && p.at("EQUAL") {
+        // When the optional parameter list cannot consume a
+        // parameter followed by a default, the header still expects '('.
+        if owner == .Function && p.at("EQUAL") {
             p.cursor.index = first
             p.failure = .Parameters
             fail .Unsupported
