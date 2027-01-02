@@ -30,6 +30,7 @@ fn nul_chunk_fault(rest: [u8], encoding: SourceEncoding) -> Option<DecoderFault>
     } else {
         while i < rest.len() {
             if (encoding is .Ascii && rest[i] > 127) ||
+                (encoding is .Single(code) && (try single_scalar(code, single_table(code), rest[i])) is .Err(_)) ||
                 (encoding is .Windows1252 && (try western_scalar(rest[i])) is .Err(_)) ||
                 (encoding is .Windows1251 && (try cyrillic_scalar(rest[i])) is .Err(_)) { break }
             i += 1
