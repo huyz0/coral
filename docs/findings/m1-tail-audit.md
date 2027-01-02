@@ -49,7 +49,11 @@ all four with EvalError. No speed ratio applies to those programs.
 
 The [new harness](../../tests/performance/frontend/cli_profile.md) ran
 the 15-input schedule three times. Each series passed the offline audit,
-five controls and all 342 warmups and 11,400 measured launches. CPython
+five controls and all 342 warmups and 11,400 measured launches.
+The first series started on clean `829ef01`. The pinned series and
+the repeat recorded a dirty checkout at the same revision during
+documentation edits. Independent review verified identical driver,
+launcher source and executable hashes across all three. CPython
 checked behavior outside measurement. Base is `4ffc7a6` and historical
 is `30ae4fb`. These are ranges of p95 peak RSS ratios across 45 and
 24 workload-session pairs respectively.
@@ -57,7 +61,7 @@ is `30ae4fb`. These are ranges of p95 peak RSS ratios across 45 and
 | Series | Release / base | Release / historical |
 | --- | ---: | ---: |
 | Inherited originals | 0.723–0.933 | 0.962–1.007 |
-| CPU 2 and per-session copies | 0.707–0.906 | 1.007–1.016 |
+| CPU 2 and per-session copies | 0.706–0.906 | 1.007–1.016 |
 | Inherited originals repeated | 0.716–0.933 | 0.948–1.007 |
 
 No median wall time, median CPU, median RSS or p95 RSS ratio crossed
@@ -72,7 +76,7 @@ within sessions (seed 131).
 | First | dense-64 | base | 1.510, 1.057, 1.116 | 1.013–1.665 |
 | First | bad-16 | historical | 1.533, 1.072, 1.052 | 0.812–1.460 |
 | Repeat | dense-128 | base | 1.268, 1.070, 1.216 | 0.843–1.552 |
-| Repeat | dense-128 | historical | 1.161, 1.111, 1.252 | 0.856–1.531 |
+| Repeat | dense-128 | historical | 1.160, 1.111, 1.252 | 0.856–1.531 |
 
 The pinned series had no flags. Dense-128 recurred across experiments,
 but missed the screen on the larger repeat and the first full series.
