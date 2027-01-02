@@ -26,7 +26,7 @@ struct MachineFrame {
     version: u64, next: u64 = 0, pool: ValuePool,
     stack: Vec<Handle> = [], slots: Vec<Option<Handle>> = [],
     active: Vec<u64> = [], faults: Vec<MachineFault> = [],
-    escaped: Option<u64> = .None, output: str = "", done: bool = false,
+    escaped: Option<u64> = .None, output: str = "", output_raw: Vec<u8> = [], done: bool = false,
     constants: Map<str, Handle> = Map.new<str, Handle>(),
     bounded: bool = false, last: i64 = 0
 }
@@ -56,7 +56,7 @@ fn MachineFrame.snapshot(f: MachineFrame) -> MachineFrame {
     MachineFrame { version: f.version, next: f.next, pool: pool_snapshot(f.pool),
         constants: f.constants.clone(),
         stack: f.stack.clone(), slots: f.slots.clone(), active: f.active.clone(),
-        faults: f.faults.clone(), escaped: f.escaped, output: f.output.clone(),
+        faults: f.faults.clone(), escaped: f.escaped, output: f.output.clone(), output_raw: f.output_raw.clone(),
         done: f.done, bounded: f.bounded, last: f.last }
 }
 
@@ -141,14 +141,47 @@ fn MachineFrame.transfer(mut f: MachineFrame, c: MachineCode, site: u64, id: u64
     f.done = true
 }
 
+// Keep the fast path as UTF-8 text. A raw prefix is created only on a
+// surrogateescape write. The trailing text stays buffered until the next
+// such write or the final handoff, including across pause and restore.
+fn MachineFrame.flush_bytes(mut f: MachineFrame) {
+    for b in std.bytes.of_str(f.output) { f.output_raw.push(b) }
+    f.output = ""
+}
+
+fn MachineFrame.output_size(f: MachineFrame) -> u64 {
+    f.output_raw.len()+f.output.len()
+}
+
+fn MachineFrame.write_arg(mut f: MachineFrame, h: Handle) -> Option<PyFault> fails { EvalError } {
+    let .Some(issue) = value_print(f.pool, h, mut f.output)? else { return .None }
+    if issue.category != "UnicodeEncodeError" { return .Some(move issue) }
+    // A stream write is atomic per argument. Validate the entire scalar
+    // before appending any bytes, leaving earlier separators committed.
+    let v: view Scalar = f.pool.objects[h.index]
+    for i in 0..v.units.len() {
+        let n = v.units[i]
+        if n >= 0xd800 && n <= 0xdfff && (n < 0xdc80 || n > 0xdcff) {
+            return .Some(text_encoding_error(v, i))
+        }
+    }
+    for n in v.units {
+        if n >= 0xdc80 && n <= 0xdcff {
+            f.flush_bytes()
+            f.output_raw.push((n-0xdc00).to_u8())
+        } else { f.output.push_scalar(std.arena.narrow_u32(n)) }
+    }
+    .None
+}
+
 fn MachineFrame.print_args(mut f: MachineFrame, argc: u64) -> Outcome fails { EvalError } {
     let start = f.stack.len()-argc
     for i in start..f.stack.len() {
-        if f.output.len() > 134217728 { fail .Limit }
+        if f.output_size() > 134217728 { fail .Limit }
         if i != start { f.output.push(" ") }
         // print writes each separator and argument independently. A
         // later encoding failure cannot roll back a committed prefix.
-        if value_print(f.pool, f.stack[i], mut f.output)? is .Some(issue) {
+        if f.write_arg(f.stack[i])? is .Some(issue) {
             f.stack.truncate(start)
             return .Raise(move issue)
         }
@@ -283,12 +316,12 @@ priv fn dispatch(code: VerifiedCode, mut frame: MachineFrame, mut sites: Machine
         let before = frame.stack.len()
         let raised = frame.faults.len()
         frame.step(c, op, word/256)?
-        if op == .Print && frame.output.len() > 134217728 { fail .Limit }
+        if op == .Print && frame.output_size() > 134217728 { fail .Limit }
         if trace.enabled {
             trace.events.push(MachineEvent { site: i, opcode: opcode(op), operand: word/256,
                 range: c.ranges[i], effect: c.effect(op, word/256)?, before, after: frame.stack.len(),
                 roots: frame.roots().len(), level: frame.active.len(), next: frame.next,
-                output_bytes: frame.output.len(), raised: frame.faults.len() != raised, done: frame.done })
+                output_bytes: frame.output_size(), raised: frame.faults.len() != raised, done: frame.done })
         }
     }
 }

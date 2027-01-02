@@ -158,7 +158,7 @@ fn fault_event(error: MachineFault) -> FaultEvent {
 @derive(std.Json)
 struct MachineRun {
     faults: Vec<FaultEvent> = [], escaped: Option<u64> = .None,
-    output: str = "", error: str = "", raised: bool = false,
+    output_raw: Vec<u8> = [], output: str = "", error: str = "", raised: bool = false,
     events: Vec<MachineEvent> = [], sites: Vec<u64> = [], stats: Option<MachineStats> = .None
 }
 
@@ -200,7 +200,9 @@ fn machine_run(move source: Source, file: str, command: bool, observe: bool, pau
     if observe {
         for error in frame.faults { faults.push(fault_event(error)) }
     }
-    MachineRun { faults: move faults, escaped: frame.escaped, output: move frame.output, error: move warnings, raised,
+    if !frame.output_raw.is_empty() { frame.flush_bytes() }
+    MachineRun { faults: move faults, escaped: frame.escaped, output_raw: move frame.output_raw,
+        output: move frame.output, error: move warnings, raised,
         events: move trace.events, sites: move sites.counts, stats }
 }
 
@@ -231,7 +233,7 @@ pub fn machine_cost(text: str, repeats: u64, counters: bool) -> str fails { Eval
     for _ in 0..repeats {
         let frame = machine_frame(code, false)
         dispatch(code, mut frame, mut sites, mut trace, false)?
-        output_bytes += frame.output.len()
+        output_bytes += frame.output_size()
         pool_entries += frame.pool.objects.len()
         if frame.escaped.is_some() { errors += 1 }
     }

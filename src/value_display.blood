@@ -58,6 +58,19 @@ fn integer_display_error() -> PyFault {
         message: "Exceeds the limit (4300 digits) for integer string conversion; use sys.set_int_max_str_digits() to increase the limit" }
 }
 
+// The error starts at the first unencodable unit and spans the rest
+// of its contiguous surrogate run, including any later escaped bytes.
+fn text_encoding_error(v: Scalar, i: u64) -> PyFault {
+    let end = i+1
+    while end < v.units.len() && v.units[end] >= 0xd800 && v.units[end] <= 0xdfff { end += 1 }
+    let detail = if end > i+1 { "characters in position ${i}-${end-1}" }
+        else { "character '\\u${std.text.fmt_hex_u64(v.units[i], 4)}' in position ${i}" }
+    PyFault { category: "UnicodeEncodeError",
+        args: .Some(["utf-8", "", "$i", "$end", "surrogates not allowed"]),
+        arg_kinds: ["str", "codepoints", "int", "int", "str"], arg_units: v.units.clone(),
+        message: "'utf-8' codec can't encode ${detail}: surrogates not allowed" }
+}
+
 fn show_scalar(v: Scalar, quote: bool, mut output: str) -> Option<PyFault> {
     match v.family {
         .Null => output.push("None"),
@@ -80,14 +93,7 @@ fn show_scalar(v: Scalar, quote: bool, mut output: str) -> Option<PyFault> {
                 for i in 0..v.units.len() {
                     let n = v.units[i]
                     if n >= 0xd800 && n <= 0xdfff {
-                        let end = i+1
-                        while end < v.units.len() && v.units[end] >= 0xd800 && v.units[end] <= 0xdfff { end += 1 }
-                        let detail = if end > i+1 { "characters in position ${i}-${end-1}" }
-                            else { "character '\\u${std.text.fmt_hex_u64(n, 4)}' in position ${i}" }
-                        return .Some(PyFault { category: "UnicodeEncodeError",
-                            args: .Some(["utf-8", "", "$i", "$end", "surrogates not allowed"]),
-                            arg_kinds: ["str", "codepoints", "int", "int", "str"], arg_units: v.units.clone(),
-                            message: "'utf-8' codec can't encode ${detail}: surrogates not allowed" })
+                        return .Some(text_encoding_error(v, i))
                     }
                     s.push_scalar(std.arena.narrow_u32(n))
                 }
