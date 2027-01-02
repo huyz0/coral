@@ -174,7 +174,20 @@ fn Arena.folded_binary(a: Arena, op: Binary, x: ExprId, y: ExprId, left: str, ri
     }
     if op == .Pow && left == "float" {
         let .Some(exponent) = a.small_integer(y) else { return "" }
-        if exponent < 0 && !a.nonzero_literal(x) { return "" }
+        let current = x
+        // Only the magnitude matters for integral exponents.
+        while a.expressions[current.index].node is .UnaryOp { operand, .. } {
+            current = operand
+        }
+        let .Constant { value, .. } = a.expressions[current.index].node else { return "" }
+        let .Float(text) = value else { return "" }
+        let base = std.num.parse_f64(text) catch { _ => return "" }
+        if exponent < 0 && base == 0.0 { return "" }
+        // Overflow defers the operation to runtime. Underflow to zero
+        // still gives a constant, as does an already infinite literal.
+        if std.f64.is_finite(base) && !std.f64.is_finite(std.f64.pow(base, exponent.to_f64())) {
+            return ""
+        }
         return "float"
     }
     if complex || floating { return "" }
