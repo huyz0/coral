@@ -322,7 +322,7 @@ SOURCE_SUITES = (
     "cjk_sources", "shift_sources", "special_codecs", "special_sources",
     "special_edges", "special_files", "token_exceptions", "mode_diagnostics",
     "name_diagnostics", "upstream_neighbors", "foundations", "prefix_depth",
-    "type_defaults", "display_depth",
+    "type_defaults", "display_depth", "prefix_context",
 )
 
 
