@@ -75,14 +75,10 @@ fn puny_label(raw: [u8], start: u64, end: u64, ace: bool, mut b: SpecialBuffer) 
             for point in points { text.push_char(std.text.Char(point.to_u32())) }
             return b.issue(start, end, "('IDNA does not round-trip', b'xn--$text-', b'$text')")
         }
+        let issue = prep_roundtrip(raw[start..end], points)
+        if !issue.is_empty() { return b.issue(start, end, issue) }
     }
-    for point in points {
-        if ace && point >= 128 && point < 160 {
-            let hex = std.text.fmt_hex_u64(point, 2)
-            return b.issue(start, end, "Invalid character '\\x$hex'")
-        }
-        b.put(point, end)
-    }
+    for point in points { b.put(point, end) }
     true
 }
 

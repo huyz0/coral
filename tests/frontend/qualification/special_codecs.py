@@ -39,6 +39,9 @@ def vectors():
         yield "punycode", raw, []
     for raw in [b'xn--', b'xn--#', b'xn--a', b'xn--abc', b'xn--a-', b'xn--z', b'XN--BCHER-KVA', b'\xff']:
         yield "idna", raw, []
+    for label in ("ß", "faß", "BÜCHER", "Ａ", "Σ", "á", "aא", "אa", "א12", "😀", "Å", "가",
+                  "\u00ad", "\u200e", "\uffff", "\u3000", "a\u00ad", "xn--ß", "שלום", "בב"):
+        yield "idna", b"xn--"+label.encode("punycode"), []
     yield "idna", b'.xn--bcher-kva.', [1]+[14]*6+[15]
     yield "utf-16", "a🚲".encode("utf-16"), [4, 8]
     yield "utf-32", "a🚲".encode("utf-32"), [8, 12]
@@ -178,7 +181,7 @@ if __name__ == "__main__":
     oracle.reference()
     labels, modes, files = applicability()
     tests = suite()+labels
-    require(len(tests) == 297, "decoder groups")
+    require(len(tests) == 317, "decoder groups")
     single_tables.run_tables(tests)
     print(json.dumps({"groups": len(tests), "bytes": 7*256, "oracle_modes": modes,
                       "oracle_files": files, "ebcdic_files": 7}))

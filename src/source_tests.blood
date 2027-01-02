@@ -72,7 +72,7 @@ test "source malformed input classification" {
     assert source_bytes(std.bytes.of_str("# coding: iso-8859-15"))?.encoding is .Latin9
     assert source_bytes(std.bytes.of_str("# coding: windows.1252"))?.encoding is .Windows1252
     assert (try source_bytes(std.bytes.of_str("# coding: cp.1252"))) is .Err(.UnknownEncoding)
-    assert (try source_bytes(std.bytes.of_str("# coding: cp1250"))) is .Err(.UnsupportedEncoding)
+    assert source_bytes(std.bytes.of_str("# coding: cp1250"))?.encoding is .Single(3)
     assert (try source_bytes(std.bytes.of_str("# coding: bogus"))) is .Err(.UnknownEncoding)
     assert (try source_bytes(std.bytes.of_str("﻿# coding: ascii"))) is .Err(.BomConflict)
     assert (try source_bytes(std.bytes.of_str("# coding: ascii\né"))) is .Err(.InvalidAscii)

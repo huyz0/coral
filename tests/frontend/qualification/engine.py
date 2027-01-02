@@ -97,7 +97,7 @@ test "qualification {start}" {{
         let raw = data[spec[j]..spec[j+1]]
         let mode = modes[spec[j+3]]
         let flags = spec[j+4]
-        let decoded = try compilation_source(raw)
+        let decoded = try compilation_buffer(raw, mode is .Exec)
         if decoded is .Ok(source) {{
             let parsed = try frontend(source.clone(), mode, 12, flags)
             if parsed is .Ok(item) {{

@@ -88,10 +88,18 @@ def spellings(rows):
 def registry_test(rows, first):
     # Test source selection directly. Unsupported decoders stay outside
     # positive coverage, even when the cookie probe happens to be ASCII.
+    from special_codecs import NAMES
     checks = []
     for label, _, _, name, *_ in rows:
         raw = list(f"# coding:{label}\nx=1\n".encode())
-        if name in BASIC or name in SINGLE or name in CJK:
+        if name in NAMES:
+            try:
+                bytes(raw).decode(name)
+            except UnicodeError:
+                checks.append(f"assert (try source_bytes({raw})) is .Err(.InvalidSequence(_))")
+            else:
+                checks.append(f"assert (try source_bytes({raw})) is .Ok(s) && s.encoding is .Special({NAMES.index(name)})")
+        elif name in BASIC or name in SINGLE or name in CJK:
             checks.append(f"assert (try source_bytes({raw})).is_ok()")
         else:
             error = "UnknownEncoding" if name in {"nontext", "unavailable"} else "UnsupportedEncoding"
