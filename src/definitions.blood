@@ -19,11 +19,6 @@ fn type_parameters(mut p: Parser, owner: ParameterOwner) -> Vec<coral.ast.Locate
         let spec = p.at("DOUBLESTAR")
         if pack || spec { p.advance()? }
         if spec { subscription = false; retry = false }
-        if owner == .Function && !p.at("NAME") && !pack && !spec {
-            p.cursor.index = first
-            p.failure = .Parameters
-            fail .Unsupported
-        }
         let name = p.identifier()?
         let bound: Option<coral.ast.ExprId> = .None
         if p.at("COLON") {
@@ -41,13 +36,6 @@ fn type_parameters(mut p: Parser, owner: ParameterOwner) -> Vec<coral.ast.Locate
                 retry = true
             }
             bound = .Some(eval_expression(mut p, 0)?)
-        }
-        // When the optional parameter list cannot consume a
-        // parameter followed by a default, the header still expects '('.
-        if owner == .Function && p.at("EQUAL") {
-            p.cursor.index = first
-            p.failure = .Parameters
-            fail .Unsupported
         }
         // A failed bound already has its own expression location.
         if !p.at("COMMA") && !p.at("RSQB") && retry && bound.is_none() {
@@ -100,7 +88,20 @@ fn definition(mut p: Parser, nesting: Nesting, start: Mark, asynchronous: bool,
     let class_def = p.at_word("class")
     p.advance()?
     let name = p.identifier()?
-    let params = type_parameters(mut p, if class_def { .Class } else { .Function })?
+    // The function grammar retries a failed optional type parameter
+    // list as absent. Keep dedicated invalid productions and scanner
+    // errors ahead of the header's missing opening parenthesis.
+    let opening = p.cursor.index
+    let params = type_parameters(mut p, if class_def { .Class } else { .Function }) catch {
+        error => {
+            if !class_def && error is .Unsupported && p.failure is .Other &&
+                p.scan_error.is_none() && p.minor >= 12 {
+                p.cursor.index = opening
+                p.failure = .Parameters
+            }
+            fail error
+        }
+    }
     if class_def {
         let bases = CallArguments {}
         if p.at("LPAR") { bases = call_arguments(mut p, 0, false)? }

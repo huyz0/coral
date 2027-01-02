@@ -278,7 +278,7 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native [full frontend on M0 inputs](findings/m1-exit.md) | 135 trees and eight exact syntax refusals | 143 / 143 | 0 | 0 | 0 | 0 |
 | Native and VM earlier syntax refusals | eval 176, simple 104, compound 111, definitions 83, imports 92, patterns 106 | 672 / 672 | 0 | 0 | 0 | 0 |
 | Native and VM foundation controls | 18 numeric fields and eight NUL cases | 26 / 26 | 0 | 0 | 0 | 0 |
-| Native and VM optional type parameter lists | bounded type defaults and legal neighbors under two masks | 144 / 144 | 0 | 0 | 0 | 0 |
+| Native and VM optional type parameter lists | bounded type defaults and legal neighbors under two masks | 224 / 224 | 0 | 0 | 0 | 0 |
 | Native and VM configured mode results | classifications, flags and errors per engine | 1938 / 1938 | 0 | 0 | 0 | 0 |
 | Native and VM selector projections | wrapper argument exceptions | 2 / 2 | 0 | 0 | 0 | 0 |
 | Native and VM extended options | additional requests, boundaries and settings | 727 / 727 | 0 | 0 | 0 | 0 |

@@ -15,6 +15,9 @@ def cases():
                    "T: (X, Y) = int", "T: list[int] = tuple", "*Ts = int", "**P = str",
                    "T: X = Y = Z", "T: (x:=1) = x"):
         yield params, False
+    for params in ("T: = str", "T:", "T:, U", "T: +", "T: **", "T: | int",
+                   "T: *s", "T: int *", "T: int str", "T: int ="):
+        yield params, False
     for params in ("T: int", "T: A | B", "T: int, U: float", "T: (X, Y)", "T: list[int]",
                    "*Ts", "**P", "T: dict[str, list[int]]"):
         yield params, True
@@ -31,8 +34,8 @@ def check(stage, exe):
                 require(row["ast"] == row["code"] == ("match" if valid else "rejected"), row)
                 require(row["syntax"] == row["diagnostic"] == "match", row)
                 checks.append((requests, wires))
-    require(len(checks) == 72 and engine.vm(checks, 6) == 144, "type parameter inventory")
-    return dict(inputs=72, native=144, vm=144)
+    require(len(checks) == 112 and engine.vm(checks, 6) == 224, "type parameter inventory")
+    return dict(inputs=112, native=224, vm=224)
 
 
 if __name__ == "__main__":
