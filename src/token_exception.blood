@@ -1,0 +1,135 @@
+namespace coral
+
+// tokenize.TokenError carries two arguments, including a (line, column)
+// pair. Encoding detection errors carry one string and no location.
+pub struct TokenLocation { pub line: u64, pub column: u64 }
+pub struct TokenException { pub category: str, pub message: str, pub location: Option<TokenLocation> }
+
+fn token_message(category: str, message: str) -> Option<TokenException> {
+    .Some(TokenException { category: category.clone(), message: message.clone(), location: .None })
+}
+
+fn token_fault(message: str, line: u64, column: u64) -> Option<TokenException> {
+    .Some(TokenException { category: "TokenError", message: message.clone(),
+        location: .Some(TokenLocation { line, column }) })
+}
+
+// Detection reads at most two LF-delimited chunks. A cookie cannot
+// retroactively repair invalid UTF-8 in the very chunk that declares it.
+fn token_header_error(raw: [u8]) -> Option<TokenException> {
+    let bom = raw.len() >= 3 && raw[0] == 239 && raw[1] == 187 && raw[2] == 191
+    let start: u64 = if bom { 3 } else { 0 }
+    for _ in 0..2 {
+        if start == raw.len() { break }
+        let end = std.bytes.find_byte(raw, start, raw.len(), 10)
+        if (try std.text.from_utf8_slice(raw[start..end])) is .Err(_) {
+            return token_message("SyntaxError", "invalid or missing encoding declaration")
+        }
+        let cookie = declaration(raw[start..end], 0)
+        if !cookie.is_empty() {
+            let encoding = try encoding_of(cookie, false)
+            if encoding is .Err(.UnknownEncoding) && !nontext_cookie(cookie) {
+                return token_message("SyntaxError", "unknown encoding: $cookie")
+            }
+            let name = std.text.ascii_lower_str(cookie).replace("_", "-")
+            if bom && name != "utf-8" && !name.starts_with("utf-8-") {
+                return token_message("SyntaxError", "encoding problem: utf-8")
+            }
+            if nontext_cookie(cookie) {
+                return token_message("LookupError", "'$cookie' is not a text encoding; use codecs.decode() to handle arbitrary codecs")
+            }
+            if encoding is .Ok(.Special(3)) { return token_message("UnicodeError", "Unsupported error handling replace") }
+            if encoding is .Ok(.Special(11)) { return token_message("UnicodeError", "undefined encoding") }
+            break
+        }
+        while start < end && horizontal(raw[start]) { start += 1 }
+        if end == raw.len() || (start < end && raw[start] != 35 && raw[start] != 13) { break }
+        start = end+1
+    }
+    .None
+}
+
+// The public reader rejects an embedded zero before emitting any tokens
+// from that readline. Its column sentinel is zero, independent of byte offset.
+fn token_null_error(raw: [u8]) -> Option<TokenException> fails { SourceError } {
+    let special = special_selection(raw)
+    let line: u64 = 1
+    let start: u64 = 0
+    while start < raw.len() {
+        let end = std.bytes.find_byte(raw, start, raw.len(), 10)
+        if end < raw.len() { end += 1 }
+        let chunk = raw[start..end]
+        let zero = if special is .Some(code) {
+            let ends: Vec<u64> = []
+            let text = decode_special(chunk, code, mut ends)?
+            text.contains("\0")
+        } else { std.bytes.find_byte(chunk, 0, chunk.len(), 0) < chunk.len() }
+        if zero { return token_fault("source code cannot contain null bytes", line, 0) }
+        line += 1
+        start = end
+    }
+    fail .NullByte
+}
+
+fn token_scan_error(stream: TokenStream, scanner: Scanner, error: ScanError)
+    -> Option<TokenException> fails { SourceError, ScanError } {
+    let s = stream.source
+    let at = scanner.offset
+    if error is .InvalidCharacter {
+        // The internal-CR path consumes its following byte as part of
+        // one token and can fail before publishing the scanner offset.
+        if !stream.tokens.is_empty() {
+            let i = stream.tokens[stream.tokens.len()-1].end
+            while i < s.normalized.len() && horizontal(s.normalized.byte(i)) { i += 1 }
+            if lit_byte(s.normalized, i) == 13 { at = i+1 }
+        }
+        let pos = s.at_normalized(at)?
+        if pos.decoded >= s.decoded.len() { fail error }
+        let point = s.decoded.byte(pos.decoded)
+        if point >= 32 && point != 127 { fail error }
+        let hex = std.text.fmt_hex_u64_upper(point.to_u64(), 4)
+        return token_fault("invalid non-printable character U+$hex", pos.line, pos.column+1)
+    }
+    if error is .Literal && scanner.modes.frames.is_empty() && at < s.normalized.len() {
+        let literal = token_extent(s.normalized, at, true)
+        if literal.kind != "ERROR" { fail error }
+        let pos = s.at_normalized(literal.at)?
+        let detail = if literal.message.starts_with("unterminated triple-quoted") {
+            "EOF in multi-line string"
+        } else { literal.message.clone() }
+        return token_fault(detail, pos.line, pos.column+1)
+    }
+    if error is .Layout {
+        let i = scanner.layout.error_at
+        let pos = s.at_normalized(i)?
+        if i == s.normalized.len() && !scanner.layout.closers.is_empty() {
+            let line = if s.normalized.ends_with("\n") { pos.line-1 } else { pos.line }
+            return token_fault("unexpected EOF in multi-line statement", line, 0)
+        }
+        if lit_byte(s.normalized, i) == 92 {
+            if i+1 == s.normalized.len() || s.normalized.byte(i+1) == 10 {
+                let column: u64 = if scanner.layout.code { pos.column+s.decoded.len()-pos.decoded } else { 0 }
+                return token_fault("unexpected EOF in multi-line statement", pos.line, column)
+            }
+            return token_fault("unexpected character after line continuation character", pos.line, pos.column+3)
+        }
+    }
+    fail error
+}
+
+// This exception-only query does not materialize records or replace scan.
+// None means the public scanner completed. Unclassified failures propagate
+// as Blood errors rather than being counted as Python exceptions.
+pub fn token_exception(raw: [u8]) -> Option<TokenException> fails { SourceError, ScanError } {
+    let header = token_header_error(raw)
+    if header.is_some() { return header }
+    let source = token_source(raw) catch {
+        SourceError.NullByte => return token_null_error(raw)?
+        reason => fail reason
+    }
+    let stream = start_stream(move source)?
+    let scanner = Scanner { layout: new_layout(), public_tokens: true }
+    let result = try scanner.fill(stream.source.normalized, mut stream.tokens, std.u64.MAX)
+    if result is .Err(error) { return token_scan_error(stream, scanner, error)? }
+    .None
+}
