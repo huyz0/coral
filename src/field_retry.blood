@@ -20,7 +20,7 @@ fn completed_field(source: Source, move tokens: Vec<Token>, file: str, mode: Inp
         return expression_span(p, body, condition, file, mode, "expected 'else' after 'if' expression")?
     }
     let .Field(reason) = p.failure else { return .None }
-    if reason is .Operand { .. } || reason is .Missing || reason is .Debug || reason is .Conversion || reason is .Format ||
+    if (reason is .Delimiter && p.at("SEMI")) || reason is .Operand { .. } || reason is .Missing || reason is .Debug || reason is .Conversion || reason is .Format ||
         reason is .MissingDebugText || reason is .Operator(_) {
         return field_diagnostic(mut p, source, reason, file, mode)?
     }

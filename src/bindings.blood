@@ -207,6 +207,12 @@ fn parameters(mut p: Parser, depth: u64, kind: SignatureKind) -> coral.ast.Argum
 fn lambda_expression(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
     p.advance()?
     let args = parameters(mut p, depth, .Lambda)?
+    // An unparenthesized lambda in a later element of star_expressions
+    // can also consume the colon that entered the field's format spec.
+    if p.in_replacement && p.at("FSTRING_MIDDLE") {
+        p.failure = .Field(.LambdaSpec(start.offset))
+        fail .Unsupported
+    }
     let body = eval_expression(mut p, depth)?
     let span = p.location(start)
     p.arena.expr(.Lambda { args, body }, span)
