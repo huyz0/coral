@@ -1,9 +1,16 @@
 namespace coral
 
 // tokenize.TokenError carries two arguments, including a (line, column)
-// pair. Encoding detection errors carry one string and no location.
+// pair. IndentationError and TabError expand that pair into a six-field
+// location. Encoding detection errors carry one string and no location.
 pub struct TokenLocation { pub line: u64, pub column: u64 }
-pub struct TokenException { pub category: str, pub message: str, pub location: Option<TokenLocation> }
+pub struct TokenIndentation {
+    pub filename: str, pub text: str, pub end_lineno: Option<u64>, pub end_offset: Option<u64>
+}
+pub struct TokenException {
+    pub category: str, pub message: str, pub location: Option<TokenLocation>,
+    pub indentation: Option<TokenIndentation> = .None,
+}
 
 fn token_message(category: str, message: str) -> Option<TokenException> {
     .Some(TokenException { category: category.clone(), message: message.clone(), location: .None })
@@ -90,7 +97,35 @@ fn token_scan_error(stream: TokenStream, scanner: Scanner, error: ScanError)
         let hex = std.text.fmt_hex_u64_upper(point.to_u64(), 4)
         return token_fault("invalid non-printable character U+$hex", pos.line, pos.column+1)
     }
-    if error is .Literal && scanner.modes.frames.is_empty() && at < s.normalized.len() {
+    if error is .Unindent || error is .Tabs {
+        let pos = s.at_normalized(scanner.layout.error_at)?
+        let line = s.physical_line(pos.line)?
+        if line.ends_with("\n") { line = line[0..line.len()-1].clone() }
+        let col = std.text.char_count(line)+1
+        let category = if error is .Tabs { "TabError" } else { "IndentationError" }
+        let message = if error is .Tabs { "inconsistent use of tabs and spaces in indentation" }
+            else { "unindent does not match any outer indentation level" }
+        return .Some(TokenException { category, message,
+            location: .Some(TokenLocation { line: pos.line, column: col }),
+            indentation: .Some(TokenIndentation { filename: "<string>", text: move line,
+                end_lineno: .None, end_offset: .None }) })
+    }
+    if error is .Literal && !scanner.modes.frames.is_empty() {
+        let frame = scanner.modes.frames[scanner.modes.frames.len()-1]
+        if frame.mode is .Literal {
+            let detail = lexical_issue(s, stream.tokens, scanner, error, "<string>", .Exec)?
+            let .Some(d) = detail else { fail error }
+            return token_fault(d.msg, d.lineno, d.offset.to_u64())
+        }
+        if at < s.normalized.len() && s.normalized.byte(at) == frame.quote {
+            let lit = token_extent(s.normalized, at, true)
+            if lit.kind == "ERROR" {
+                let pos = s.at_normalized(at)?
+                return token_fault("f-string: expecting '}'", pos.line, pos.column+1)
+            }
+        }
+    }
+    if error is .Literal && at < s.normalized.len() {
         let literal = token_extent(s.normalized, at, true)
         if literal.kind != "ERROR" { fail error }
         let pos = s.at_normalized(literal.at)?
@@ -102,13 +137,19 @@ fn token_scan_error(stream: TokenStream, scanner: Scanner, error: ScanError)
     if error is .Layout {
         let i = scanner.layout.error_at
         let pos = s.at_normalized(i)?
+        if scanner.layout.closers.len() == 200 && i < s.normalized.len() &&
+            (s.normalized.byte(i) == 40 || s.normalized.byte(i) == 91 || s.normalized.byte(i) == 123) {
+            return token_fault("too many nested parentheses", pos.line, pos.column+1)
+        }
         if i == s.normalized.len() && !scanner.layout.closers.is_empty() {
             let line = if s.normalized.ends_with("\n") { pos.line-1 } else { pos.line }
             return token_fault("unexpected EOF in multi-line statement", line, 0)
         }
         if lit_byte(s.normalized, i) == 92 {
             if i+1 == s.normalized.len() || s.normalized.byte(i+1) == 10 {
-                let column: u64 = if scanner.layout.code { pos.column+s.decoded.len()-pos.decoded } else { 0 }
+                // A final join without LF gets the virtual terminator too.
+                let width: u64 = if s.decoded.ends_with("\n") { 0 } else { 1 }
+                let column: u64 = if scanner.layout.code { pos.column+s.decoded.len()-pos.decoded+width } else { 0 }
                 return token_fault("unexpected EOF in multi-line statement", pos.line, column)
             }
             return token_fault("unexpected character after line continuation character", pos.line, pos.column+3)

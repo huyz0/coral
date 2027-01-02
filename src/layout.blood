@@ -12,6 +12,7 @@ struct Layout {
     levels: Vec<Margin>, closers: Vec<u8>, pending: u64, code: bool,
     unfinished_margin: bool = false,
     error_at: u64 = 0,
+    public_brackets: bool = false,
 }
 
 fn new_layout() -> Layout {
@@ -50,8 +51,13 @@ fn Layout.bracket(mut l: Layout, c: u8) fails { LayoutError } {
         if l.closers.len() >= 200 { fail .Delimiter }
         l.closers.push(if c == 40 { c+1 } else { c+2 })
     } else if c == 41 || c == 93 || c == 125 {
-        let .Some(expected) = l.closers.try_pop() else { fail .Delimiter }
-        if c != expected { fail .Delimiter }
+        // Public tokenize uses depth for line joining but still emits
+        // extra or mismatched closers. Strict parsing checks the kind.
+        let .Some(expected) = l.closers.try_pop() else {
+            if l.public_brackets { return }
+            fail .Delimiter
+        }
+        if c != expected && !l.public_brackets { fail .Delimiter }
     }
 }
 

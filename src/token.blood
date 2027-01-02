@@ -185,6 +185,7 @@ fn Scanner.fill(mut scanner: Scanner, text: str, mut tokens: Vec<Token>, target:
                 continue
             }
         }
+        scanner.layout.public_brackets = scanner.public_tokens && scanner.modes.frames.is_empty()
         let depth = scanner.layout.closers.len()
         i = scanner.layout.before_token(text, i, mut tokens) catch {
             LayoutError.Unindent => fail .Unindent,

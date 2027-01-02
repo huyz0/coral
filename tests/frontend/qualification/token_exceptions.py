@@ -9,11 +9,13 @@ import json
 from pathlib import Path
 import sys
 import tokenize
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import codec_registry
+import further
 import public_invalid
 import public_lines
 import single_tables
@@ -74,6 +76,8 @@ def exception(raw):
             message, (line, column) = error.args
             require(type(error.args[1]) is tuple, "location shape")
             return type(error).__name__, message, line, column
+        if isinstance(error, IndentationError):
+            return type(error).__name__, *error.args
         message, = error.args
         return type(error).__name__, message, None, None
     return None
@@ -103,6 +107,7 @@ test "public token exceptions {start}" {{
         let .Some(issue) = result else {{ assert false; return }}
         assert issue.category == std.text.from_utf8_slice(data[spec[j+1]..spec[j+2]])?
         assert issue.message == std.text.from_utf8_slice(data[spec[j+2]..spec[j+3]])?
+        assert issue.indentation.is_none()
         if spec[j+4] == 0 {{ assert issue.location.is_none(); continue }}
         let .Some(pos) = issue.location else {{ assert false; return }}
         assert pos.line == spec[j+4] && pos.column == spec[j+5]
@@ -136,8 +141,84 @@ def check():
     return [generate(i, cases[i:i+6]) for i in range(0, len(cases), 6)], result
 
 
+def review_cases():
+    # This catch-up batch contains the 50 non-conversion occurrences.
+    # The two f"{x!}" controls use the public field hook in integration.
+    for prefix in (b"", b"# first\r\n"):
+        for body in (b"(", b"1 + (\n", b"    (\n", b'"x', b'"""hi', b"b'abc",
+                     b"x=\\", b"x=\\\n", b"\xff", b"x=\0", b"x\x01", b'f"{"', b'f"{x"',
+                     b"f'''{x}", b"x=1_\n", b"0b2", b"1e+", b"if 1:\n  x\n y\n",
+                     b"if 1:\n\tx\n        y\n", b"#coding:no_codec\n",
+                     b"\xef\xbb\xbf#coding:latin-1\n", b")", b"([)]", b"0x_", b"1e_"):
+            yield prefix+body
+
+
+def neighbors():
+    for body in (b"if 1:\n  x\n yyy=1 #hi\n", b"if 1:\r\n  x\r\n y\r\n",
+                 b"if 1:\n  x\n y", "if 1:\n  x\n ππ\n".encode(),
+                 b"if 1:\n\tx\n        yabc\n", b"if 1:\n        x\n\tz\r\n",
+                 b" \\", b"x=\\\r\n", b"x=\\\r", b'fr"{x"', b'f"{"\n', b'f"x}',
+                 b'f"abc', b'f"{{', b"([)", b"](", b"("*201, b"]", b"}", b")x",
+                 b")\n  x", b"([))\n", b"{(])", b"[(])\n", b"()])"):
+        yield body
+
+
+def indentation_test(index, raw, error):
+    category, message, (filename, line, offset, text, end_line, end_offset) = error
+    require((filename, end_line, end_offset) == ("<string>", None, None), error)
+    return f"""
+test "public indentation {index}" {{
+    let raw = std.enc.hex_decode_vec("{raw.hex()}")?
+    let .Some(issue) = token_exception(raw)? else {{ assert false; return }}
+    let expected = std.enc.hex_decode_vec("{message.encode().hex()}")?
+    assert issue.category == "{category}" && issue.message == std.text.from_utf8_slice(expected)?
+    let .Some(pos) = issue.location else {{ assert false; return }}
+    assert pos.line == {line} && pos.column == {offset}
+    let .Some(meta) = issue.indentation else {{ assert false; return }}
+    let text = std.enc.hex_decode_vec("{text.encode().hex()}")?
+    assert meta.filename == "<string>" && meta.text == std.text.from_utf8_slice(text)?
+    assert meta.end_lineno.is_none() && meta.end_offset.is_none()
+}}
+"""
+
+
+def recheck(stage, exe):
+    samples = [*review_cases(), *neighbors()]
+    require(len(samples) == 75, "token follow-up drift")
+    rows, tests, records = [], [], []
+    counts = Counter()
+    for i, raw in enumerate(samples):
+        issue = exception(raw)
+        counts[issue[0] if issue else "no_error"] += 1
+        if issue and issue[0] in ("IndentationError", "TabError"):
+            tests.append(indentation_test(i, raw, issue))
+        else:
+            rows.append((raw, issue))
+        if issue is None:
+            wire, n = further.token_wire(exe, stage/"case.py", raw)
+            counts["records"] += n
+            records.append((raw, wire))
+            if b")" in raw or b"]" in raw or b"}" in raw:
+                require(not accepted(raw, "exec"), "mismatched closer compiled")
+                tests.append(f'test "strict closer {i}" {{ '
+                             f'assert (try scan(source_bytes({list(raw)})?)) is .Err(.Layout) }}')
+                counts["strict"] += 1
+    tests.extend(generate(i+1000, rows[i:i+6]) for i in range(0, len(rows), 6))
+    adapter = (single_tables.ROOT/"tests/frontend/parser_adapter.blood").read_text()
+    start = adapter.index("@derive(std.Json)\nstruct PublicToken")
+    code = adapter[start:adapter.index("namespace coral.parser_test", start)]
+    groups = [further.record_test(records[i:i+3], i) for i in range(0, len(records), 3)]
+    groups[0] = code + groups[0]
+    require(counts == dict(records=94, TokenError=45, no_error=15, strict=12,
+                           IndentationError=6, SyntaxError=5, TabError=4), counts)
+    return tests+groups, counts
+
+
 if __name__ == "__main__":
     oracle.reference()
     suite, result = check()
-    single_tables.run_tables(suite)
+    with tempfile.TemporaryDirectory(dir=single_tables.ROOT/"build") as folder:
+        stage = Path(folder)
+        extra, result["followup"] = recheck(stage, single_tables.build_adapter(stage))
+    single_tables.run_tables(suite+extra)
     print(json.dumps(result))
