@@ -88,6 +88,11 @@ fn lit_number(s: str, mut t: LiteralExtent, public_tokens: bool) {
         }
         let e = lit_byte(s, t.end)
         if (e == 101 || e == 69) && !lit_keyword(s, t.end) {
+            let following = lit_byte(s, t.end+1)
+            if public_tokens && following != 43 && following != 45 && !std.text.is_ascii_digit(following) {
+                t.limit = t.end
+                return
+            }
             t.form = "float"
             t.end += 1
             let sign = lit_byte(s, t.end)
