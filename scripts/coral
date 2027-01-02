@@ -314,6 +314,26 @@ def qualification(full):
     return report
 
 
+# Each module checks its full denominators and compares the two engines
+# before emitting a report. Additional upstream source probes require a
+# separate, pinned CPython source tree and run in the release audit.
+SOURCE_SUITES = (
+    "public_lines", "public_invalid", "codec_registry", "single_tables",
+    "cjk_sources", "shift_sources", "special_codecs", "special_sources",
+    "special_edges", "special_files", "token_exceptions", "mode_diagnostics",
+    "name_diagnostics", "upstream_neighbors", "foundations", "prefix_depth",
+    "type_defaults", "display_depth",
+)
+
+
+def source_qualification(name):
+    report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/f"{name}.py",
+                               timeout=1200 if name in ("foundations", "mode_diagnostics") else 600))
+    if not isinstance(report, dict) or not report:
+        raise ValueError(f"empty source qualification report for {name}")
+    return report
+
+
 def warning_qualification():
     report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"warning_events.py",
                                timeout=420))
@@ -480,6 +500,8 @@ def steps(command):
     if command == "qualify":
         yield "qualification-stdlib", lambda: qualification(True)
         yield "stack-limits", stack_limits
+        for name in SOURCE_SUITES:
+            yield "qualification-" + name.replace("_", "-"), lambda name=name: source_qualification(name)
     if command == "bench":
         yield "bench", bench
 

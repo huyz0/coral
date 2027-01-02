@@ -285,8 +285,23 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native and VM warning events | two masks and six filters per engine | 1416 / 1416 | 0 | 0 | 0 | 0 |
 | Native and VM field scanner rejections | strict scanner only | 12 / 12 | 0 | 0 | 0 | 0 |
 | Native [upstream modules](findings/m1-12-upstream.md) | Lib/test isolated AST comparison | 1052 / 1052 | 0 | 0 | 0 | 0 |
+| Native upstream module compile | 1,035 successes, eight context failures, nine syntax errors | 1052 / 1052 | 0 | 0 | 0 | 0 |
 | Native upstream static fixtures | distinct raw inputs in their original modes | 1204 / 1204 | 0 | 0 | 0 | 0 |
 | Native eval neighbors | trimmed copies of upstream eval inputs | 77 / 77 | 0 | 0 | 0 | 0 |
+| Native and VM [codec selection](findings/m1-codecs.md) | 422 text labels and 24 nontext or unavailable | 446 / 446 | 0 | 0 | 0 | 0 |
+| Single-byte table checks | 60 tables, 292 unassigned cells | 15360 / 15360 | 0 | 0 | 0 | 0 |
+| East Asian table checks | 14 stateless codecs including holes | 374156 / 374156 | 0 | 0 | 0 | 0 |
+| GB18030 pointer checks | four-byte inputs including gaps | 1587600 / 1587600 | 0 | 0 | 0 | 0 |
+| Native and VM single-byte source requests | aliases, maps, BOM and holes | 842 / 842 | 0 | 0 | 0 | 0 |
+| Native and VM CJK source requests | 114 byte sources under two masks | 228 / 228 | 0 | 0 | 0 | 0 |
+| Native and VM shift and terminal requests | HZ, ISO-2022 and malformed UTF-8 | 257 / 257 | 0 | 0 | 0 | 0 |
+| Native and VM special source requests | 369 rows, including mode controls | 657 / 657 | 0 | 0 | 0 | 0 |
+| Native and VM special source boundaries | 307 rows under two masks | 614 / 614 | 0 | 0 | 0 | 0 |
+| Native special source files | 128 originals and 42 decoded faults | 170 / 170 | 0 | 0 | 0 | 0 |
+| Native and VM tokenizer exceptions | 169 exception occurrences and 233 successful controls | 402 / 402 | 0 | 0 | 0 | 0 |
+| Native and VM tokenizer follow-up | 60 exceptions and 17 streams | 77 / 77 | 0 | 0 | 0 | 0 |
+| Native unary depth | direct and grouped prefixes, per stack budget | 90 / 90 | 0 | 0 | 0 | 0 |
+| Native nested display depth | 62 resource, 126 legal, 104 syntax per stack budget | 292 / 292 | 0 | 0 | 0 | 0 |
 | General syntax and diagnostics | partial, bounded expressions and statements | unknown | unknown | unknown | unknown | unknown |
 | Object model, imports and stdlib | unimplemented | unknown | unknown | unknown | unknown | unknown |
 | C ABI and platform matrix | unqualified | unknown | unknown | unknown | unknown | unknown |

@@ -1,5 +1,6 @@
 """Check file diagnostics for decoded NULs and unpaired surrogate units."""
 from pathlib import Path
+import json
 import sys
 import tempfile
 
@@ -50,4 +51,4 @@ if __name__ == "__main__":
         suite = list(checks(Path(tmp)))
     require(len(suite) == 42, "file cohort")
     single_tables.run_tables(suite)
-    print({"native_files": len(suite), "native_render": len(suite), "vm_render": len(suite)})
+    print(json.dumps({"native_files": len(suite), "native_render": len(suite), "vm_render": len(suite)}))

@@ -112,6 +112,8 @@ def main():
                         default="all")
     parser.add_argument("--rows", action="store_true", help="write per-input outcomes to stderr")
     parser.add_argument("--require-exact", action="store_true")
+    parser.add_argument("--compile-modules", action="store_true",
+                        help="also check ordinary compilation for all Lib/test modules")
     args = parser.parse_args()
     oracle.reference()
     files = dict(modules(args.archive))
@@ -143,7 +145,7 @@ def main():
                 index = inputs if group == "fixtures" else neighbors
                 stream = ((sites, mode, raw) for (mode, _, _), (raw, sites) in index.items())
             for sites, mode, raw in stream:
-                row = compare(exe, stage / "input.py", raw, mode, group == "modules")
+                row = compare(exe, stage / "input.py", raw, mode, group == "modules" and not args.compile_modules)
                 row["sites"] = sites
                 rows.append(row)
                 if args.rows:
@@ -153,6 +155,10 @@ def main():
         require(len(selected) == 68, "suite census")
         report["selected_module_subset"] = totals(selected)
     report["results"] = {group: totals(rows) for group, rows in groups.items()}
+    if args.compile_modules and "modules" in groups and args.require_exact:
+        modules_report = report["results"]["modules"]
+        require(modules_report["valid_trees"] == 1043 and modules_report["context_failures"] == 8 and
+                modules_report["outcomes"]["diagnostic"] == {"match": 17}, modules_report)
     print(json.dumps(report, sort_keys=True))
     if args.require_exact and not all(exact(row) for rows in groups.values() for row in rows):
         raise SystemExit(1)

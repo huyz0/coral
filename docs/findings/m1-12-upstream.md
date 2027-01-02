@@ -113,3 +113,18 @@ replays acceptance, flags and serialized diagnostics from those native
 comparisons. Both lanes passed 148 requests each with no skips.
 
     python3 -ISB -X utf8 tests/frontend/qualification/upstream_neighbors.py
+
+## Combined frontend replay
+
+Tree `907d58fffb3828f7f941f446d233d9897ce1e294` matched all
+1,052 AST-only module requests, 1,204 unmodified static fixture inputs
+and 77 trimmed eval inputs. The 1,204 inputs include 450 legal trees
+and 754 syntax failures. Ordinary compilation produced 887 rejections.
+
+A separate run on `e4a5527` compared ordinary compilation for all
+1,052 modules as well. Of 1,043 legal trees, eight failed context checks
+and 1,035 compiled. The other nine failed syntax checks. All 17 ordinary
+diagnostics and all 1,052 verdicts matched. The module report fingerprint
+was `40b93cae91020e0e7f4a2661cbf29f72bb5cffdc3d3d6a0a339997f1c25abf18`.
+Repeat with `--compile-modules --require-exact`. The original AST-only
+lane remains the default. No module code executes in either lane.

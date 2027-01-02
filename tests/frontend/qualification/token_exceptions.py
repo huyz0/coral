@@ -203,13 +203,21 @@ def recheck(stage, exe):
                 tests.append(f'test "strict closer {i}" {{ '
                              f'assert (try scan(source_bytes({list(raw)})?)) is .Err(.Layout) }}')
                 counts["strict"] += 1
+    # Empty conversions are public token streams despite parse rejection.
+    for i, raw in enumerate((b'f"{x!}"', b'rf"{x!}"')):
+        require(exception(raw) is None and not accepted(raw, "exec"), raw)
+        wire, n = further.token_wire(exe, stage/"case.py", raw)
+        rows.append((raw, None))
+        records.append((raw, wire))
+        counts["fields"] += 1
+        counts["field_records"] += n
     tests.extend(generate(i+1000, rows[i:i+6]) for i in range(0, len(rows), 6))
     adapter = (single_tables.ROOT/"tests/frontend/parser_adapter.blood").read_text()
     start = adapter.index("@derive(std.Json)\nstruct PublicToken")
     code = adapter[start:adapter.index("namespace coral.parser_test", start)]
     groups = [further.record_test(records[i:i+3], i) for i in range(0, len(records), 3)]
     groups[0] = code + groups[0]
-    require(counts == dict(records=94, TokenError=45, no_error=15, strict=12,
+    require(counts == dict(fields=2, field_records=18, records=94, TokenError=45, no_error=15, strict=12,
                            IndentationError=6, SyntaxError=5, TabError=4), counts)
     return tests+groups, counts
 
