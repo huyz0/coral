@@ -53,7 +53,7 @@ REJECT = {
     "short-unicode": r"'\u1g'", "too-large": r"'\U00110000'", "short-name": r"'\N{}'",
     "mixed": "b'a' 'b'", "mixed-reverse": "'a' b'b'", "nonascii-byte": "b'é'",
 }
-DEFER = {"formatted": 'f"{x}"'}
+FORMATTED = {"formatted": 'f"{x}"'}
 VALID.update({"named": r"'\N{SNOWMAN}'"})
 
 HELPER = """
@@ -202,14 +202,35 @@ def generate(mutate, integrated):
             raise ValueError(key)
         call = f'literal_reject({vec(s)}, {vec(err["msg"])}, {err["lineno"]}, {err["offset"]})?'
         suite.append(f'test "literal-v1 reject-{key}" {{ {call} }}')
-    for key, s in DEFER.items():
+    for key, s in FORMATTED.items():
         if reference(key, s) != ({"status": "accepted"}, []):
             raise ValueError(key)
-        check = 't.kind == "FSTRING"'
-        suite.append(f'test "literal-v1 deferred-{key}" {{ let s = source_bytes({vec(s)})?.normalized\n'
-                     f' let t = literal_extent(s, 0)\n assert {check} }}')
-    counts = dict(total=len(VALID)+len(REJECT)+len(DEFER), matched=len(VALID)+len(REJECT),
-                  valid=len(VALID), rejected=len(REJECT), unsupported=len(DEFER), skipped=0,
+        # F-string pieces are parsed as a group. Keep the original lexical
+        # transfer assertion and compare the joined value and replacement.
+        tree = ast.parse(s, mode="eval").body
+        if not (isinstance(tree, ast.JoinedStr) and len(tree.values) == 1
+                and isinstance(tree.values[0], ast.FormattedValue)
+                and tree.values[0].conversion == -1 and tree.values[0].format_spec is None
+                and isinstance(tree.values[0].value, ast.Name) and tree.values[0].value.id == "x"):
+            raise ValueError(key)
+        suite.append(f'''
+test "literal-v1 formatted-{key}" {{
+    let source = source_bytes({vec(s)})?
+    assert literal_extent(source.normalized, 0).kind == "FSTRING"
+    let parsed = parse_eval(move source)?
+    let .Expression(root) = parsed.root else {{ assert false; return }}
+    let .Some(expr) = parsed.arena.expression(root) else {{ assert false; return }}
+    let .JoinedStr(values) = expr.node else {{ assert false; return }}
+    assert values.len() == 1
+    let .Some(part) = parsed.arena.expression(values[0]) else {{ assert false; return }}
+    let .FormattedValue {{ value, conversion, format_spec }} = part.node else {{ assert false; return }}
+    assert conversion == -1 && format_spec.is_none()
+    let .Some(name) = parsed.arena.expression(value) else {{ assert false; return }}
+    let .Name {{ id, ctx }} = name.node else {{ assert false; return }}
+    assert id == "x" && ctx == .Load
+}}''')
+    counts = dict(total=len(VALID)+len(REJECT)+len(FORMATTED), matched=len(VALID)+len(REJECT)+len(FORMATTED),
+                  valid=len(VALID)+len(FORMATTED), rejected=len(REJECT), unsupported=0, skipped=0,
                   different=0, untested=0, literals=tokens, warnings=notices,
                   public_records=records if integrated else 0)
     return "\n".join(suite) + "\n", counts

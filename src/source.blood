@@ -36,6 +36,7 @@ pub struct Source {
     repairs: Vec<Repair> = [],
     // Public tokenize receives readline chunks. Only LF separates rows.
     token_lines: bool = false,
+    public_tokens: bool = false,
 }
 
 fn horizontal(c: u8) -> bool { c == 32 || c == 9 || c == 12 }

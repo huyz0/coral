@@ -390,7 +390,7 @@ def literal_inventory(native, mutate=False):
         args.append("--mutate")
     report = json.loads(output(sys.executable, "-I", "tests/literals.py", *args, timeout=540))
     expected = ({"caught": "bytes units[2]"} if mutate else
-                dict(total=118, matched=117, valid=93, rejected=24, unsupported=1,
+                dict(total=118, matched=118, valid=94, rejected=24, unsupported=0,
                      skipped=0, different=0, untested=0, literals=97, warnings=6,
                      public_records=376))
     if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
@@ -417,7 +417,7 @@ def fstrings_inventory(native, mutate=False):
         args.append("--mutate")
     report = json.loads(output(sys.executable, "-I", "tests/fstrings.py", *args, timeout=420))
     expected = ({"caught": "nested escaped brace end column"} if mutate else
-                dict(total=78, matched=77, records=828, rejected=20, unsupported=1,
+                dict(total=78, matched=78, records=837, rejected=20, unsupported=0,
                      skipped=0, different=0, untested=0))
     if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
         raise ValueError(f"incomplete fstrings verification: {report}")
@@ -430,8 +430,8 @@ def token_inventory(native, mutate=False):
         args.append("--mutate")
     report = json.loads(output(sys.executable, "-I", "tests/tokens.py", *args, timeout=420))
     expected = ({"caught": "shift records[2].exact_type"} if mutate else
-                dict(total=108, matched=103, records=735, unsupported=0, unavailable=2,
-                     skipped=3, different=0, untested=0))
+                dict(total=108, matched=106, records=753, unsupported=0, unavailable=2,
+                     skipped=0, different=0, untested=0))
     if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
         raise ValueError(f"incomplete tokenizer verification: {report}")
     return report
