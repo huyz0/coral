@@ -156,6 +156,19 @@ fn encoding_of(cookie: str, bom: bool) -> SourceEncoding fails { SourceError } {
         }
     }
     key.push(" ")
+    // Codec search tries literal dots, then replaces dots in alias
+    // keys only. Module spellings such as shift.jis do not qualify.
+    if key.contains(".") {
+        let alias = key.replace(".", "_")
+        if alias == " utf8_ucs2 " || alias == " utf8_ucs4 " { return .Utf8 }
+        if alias == " ansi_x3_4_1968 " || alias == " iso646_us " ||
+            alias == " iso_ir_6 " || alias == " us_ascii " { return .Ascii }
+        if alias == " iso8859_1 " || alias == " iso_8859_1 " ||
+            alias == " iso_8859_1_1987 " || alias == " iso_ir_100 " { return .Latin1 }
+        if alias == " iso_8859_15 " { return .Latin9 }
+        if alias == " s_jis " || alias == " x_mac_japanese " { return .ShiftJis }
+        if alias == " x_mac_trad_chinese " { return .Big5 }
+    }
     if is_utf8_name(key) { return .Utf8 }
     if is_latin1_name(key) { return .Latin1 }
     if is_ascii_name(key) { return .Ascii }
@@ -163,8 +176,7 @@ fn encoding_of(cookie: str, bom: bool) -> SourceEncoding fails { SourceError } {
         key == " windows.1252 " { return .Windows1252 }
     if key == " cp1251 " || key == " 1251 " || key == " windows_1251 " ||
         key == " windows.1251 " { return .Windows1251 }
-    if key == " iso8859_15 " || key == " iso_8859_15 " || key == " iso.8859.15 " ||
-        key == " iso.8859_15 " || key == " iso_8859.15 " ||
+    if key == " iso8859_15 " || key == " iso_8859_15 " ||
         key == " latin9 " || key == " l9 " { return .Latin9 }
     if key == " shift_jis " || key == " sjis " || key == " shiftjis " ||
         key == " csshiftjis " || key == " s_jis " || key == " x_mac_japanese " { return .ShiftJis }
