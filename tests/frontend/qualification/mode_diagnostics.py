@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from types import FunctionType
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from probe import HERE, ROOT, oracle, require
@@ -66,13 +67,67 @@ def extra():
             yield "compile", "single", text, "single", None, mask
 
 
-def reference(lane, key, text, mode, version, flags):
+def boundaries():
+    # Retain the full follow-up grid, including all comparator failures.
+    for text, minor in (
+        ("a @ b", 4), ("a @ b * c", 4), ("z:T=1", 5), ("x = 1_2", 5), ("f'{x}'", 5),
+        ("lambda x, /: x", 7), ("f(x:=1)", 7), ("x:=1", 7), ("async def f(): pass", 4),
+        ("async def f():\n pass", 4), ("async def f():\n pass\npass", 4),
+        ("def f[T](): pass", 11), ("type A = int", 11), ("match x:\n case _: pass", 9),
+        ("match x:\n case _: pass\npass", 9), ("try: pass\nexcept* E: pass", 10),
+    ):
+        for suffix in ("", "\n"):
+            for mode in ("exec", "single", "eval"):
+                yield "parse", "feature", text + suffix, mode, minor, 1024
+    for text in ("", "(", "a = (", "a = ", "x +", "x +\n", "x yz", "x 2", "x 2\n",
+                 "return", "if x:", "if x:\n", "if x:\n pass", "if x: pass", "if x: pass\n",
+                 "x = #foo", "x=\x00", "1__2"):
+        for mode in ("single", "exec", "eval"):
+            for flags in (16384, 16896):
+                yield "compile", "incomplete", text, mode, None, flags
+    for minor, text in ((4, "async def g(): pass\nawait = 3"),
+                        (5, "z: T = a, b"), (7, "[u:=j for j in rows]"),
+                        (7, "if flag:=check(): pass"), (10, "try: pass\nexcept* E: pass\nvalue=3")):
+        yield "parse", "lookahead", text, "exec", minor, 1024
+    for text in ("", " ", "\r\n", "\n\t", "  # β", "# note\n", "\f", "\n\n", "\n # end"):
+        for mode in MODES:
+            for flags in (0, 1024):
+                yield "compile", "empty", text, mode, None, flags
+
+
+def settings():
+    for opt in (-(2**31)-1, -2, -1, 0, 1, 2, 3, 2**31):
+        for mode in MODES:
+            for flags in (0, 1024, 1 << 30):
+                text = {"func_type": "(T)->R", "eval": "x"}.get(mode, "assert x")
+                yield "compile", "opt", text, mode, None, flags, opt, 1, 0
+    for caller in (0, 16, 512, 1024, 8192, 33423360, *(1 << n for n in range(17, 25))):
+        for ignore in (0, 1):
+            for text, flags in (("x: T", 0), ("a <> b", 0), ("a != b", 1024),
+                                ("a <> b", 4194304), ("x: T", 16777216)):
+                yield "compile", "inherit", text, "exec", None, flags, 0, ignore, caller
+
+
+def oracle_compile(text, key, mode, flags, ignore, optimize, version):
+    # Only this fixed helper executes. Its result is never called.
+    return compile(text, key, mode, flags, dont_inherit=ignore, optimize=optimize,
+                   _feature_version=-1 if version is None else version)
+
+
+def reference(lane, key, text, mode, version, flags, *config):
     try:
         if lane in ("parse", "wrapper"):
             ast.parse(text, key, mode, type_comments=bool(flags & 4096), feature_version=version)
         else:
-            compile(text, key, mode, flags, dont_inherit=True, optimize=0,
-                    _feature_version=-1 if version is None else version)
+            opt, ignore, caller = config or (0, 1, 0)
+            fn = oracle_compile
+            if caller:
+                # Give a trusted compile-only caller real frame flags.
+                code = fn.__code__.replace(co_flags=fn.__code__.co_flags | caller)
+                fn = FunctionType(code, globals())
+            result = fn(text, key, mode, flags, ignore, opt, version)
+            if config:
+                return getattr(result, "co_flags", 0)
     except (SyntaxError, TypeError, ValueError, OverflowError) as exc:
         error = dict(category=type(exc).__name__, args=list(exc.args), status="rejected")
         if isinstance(exc, SyntaxError):
@@ -109,18 +164,26 @@ def native(stage):
 
 
 def check(binary, path, row):
-    lane, key, text, mode, version, flags = row
+    lane, key, text, mode, version, flags, *config = row
     expected = reference(*row)
     raw = text.encode()
     path.write_bytes(raw)
-    spec = specification(mode, version, flags)
+    spec = (*specification(mode, version, flags), *config)
     result = subprocess.run([binary, path, key, *map(str, spec)], capture_output=True, timeout=10)
     require(result.returncode == 0 and not result.stderr, (row, result))
     actual = json.loads(result.stdout, object_pairs_hook=oracle.unique)
-    if actual is not None:
-        require(actual.pop("stage") in {"scan", "parse", "scope", "compile", "argument"}, actual)
+    if isinstance(actual, dict):
+        stage = actual.pop("stage")
+        if actual["category"] in {"TypeError", "ValueError", "OverflowError"}:
+            require(stage == "argument", (row, stage))
+        elif "\0" in text:
+            require(stage == "decode", (row, stage))
+        elif actual.get("text") is None:
+            require(stage in {"scope", "compile"}, (row, stage))
+        else:
+            require(stage in {"scan", "parse"}, (row, stage))
     require(not oracle.difference(expected, actual, key), (row, expected, actual))
-    if expected is not None:
+    if isinstance(expected, dict):
         changed = copy.deepcopy(expected)
         changed["args"][0] += "!"
         require(oracle.difference(changed, actual, key), row)
@@ -136,20 +199,22 @@ def vm(rows):
             for part in (raw, key, wire):
                 data.extend(part)
                 specs.append(len(data))
-            specs.extend(spec)
+            specs.extend(spec if len(spec) == 8 else (*spec, -1, 1, 0))
+            specs.append(int(len(spec) == 8))
         tests.append(f'''
 test "mode diagnostic {start}" {{
     let data = std.enc.hex_decode_vec("{data.hex()}")?
     let spec: Vec<i64> = {specs}
-    for i in 0..{len(specs)//9} {{
-        let j = i*9
+    for i in 0..{len(specs)//13} {{
+        let j = i*13
         let a = spec[j].to_u64()
         let b = spec[j+1].to_u64()
         let c = spec[j+2].to_u64()
         let d = spec[j+3].to_u64()
         let file = std.text.from_utf8_slice(data[b..c])?
         let wire = mode_report(data[a..b], file, spec[j+4].to_u64(), spec[j+5].to_u64(),
-                               spec[j+6], spec[j+7], spec[j+8])?
+                               spec[j+6], spec[j+7], spec[j+8], spec[j+9],
+                               spec[j+10] == 1, spec[j+11].to_u64(), spec[j+12] == 1)?
         assert std.bytes.of_str(wire) == data[c..d]
     }}
 }}
@@ -164,13 +229,14 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
         path = Path(tmp) / "case.py"
         binary = native(Path(tmp))
-        for group, inputs in (("matrix", matrix()), ("extra", extra())):
+        for group, inputs in (("matrix", matrix()), ("extra", extra()),
+                              ("boundaries", boundaries()), ("settings", settings())):
             for row in inputs:
                 result = check(binary, path, row)
                 rows.append(result)
-                rejected = result[-1] != b"null"
+                rejected = isinstance(json.loads(result[-1]), dict)
                 counts[group + ("_rejected" if rejected else "_accepted")] += 1
-                lane, key, text, mode, version, flags = row
+                lane, key, text, mode, version, flags, *config = row
                 if group == "matrix" and rejected:
                     if lane == "wrapper":
                         modes["wrapper"] += 1
@@ -182,6 +248,8 @@ def main():
     require(modes == dict(wrapper=2, context=26, exec=104, eval=90, single=292, func_type=166), modes)
     require(counts["matrix_accepted"] == 1260 and counts["matrix_rejected"] == 680, counts)
     require(counts["extra_accepted"] == 69 and counts["extra_rejected"] == 141, counts)
+    require(counts["boundaries_accepted"] == 35 and counts["boundaries_rejected"] == 246, counts)
+    require(counts["settings_accepted"] == 140 and counts["settings_rejected"] == 96, counts)
     vm(rows)
     print(json.dumps(dict(counts=counts, native=len(rows), vm=len(rows), matrix_rejections=modes,
                           different=0, unsupported=0, skipped=0), sort_keys=True))

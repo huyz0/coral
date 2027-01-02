@@ -10,7 +10,13 @@ fn argument_issue(category: str, message: str) -> Diagnostic {
         unlocated: true, filename: "", lineno: 0, offset: 0 }
 }
 
-fn mode_issue(text: str, file: str, mode: InputMode, selector: FeatureSelector, flags: i64)
+// The embedding caller supplies the current frame's code flags. Only
+// inheritable future bits participate. No code object is executed here.
+@derive(Copy)
+struct CompileSettings { optimize: i64 = -1, dont_inherit: bool = true, caller_code_flags: u64 = 0 }
+
+fn mode_issue(text: str, file: str, mode: InputMode, selector: FeatureSelector, flags: i64,
+    settings: CompileSettings, mut code_flags: u64)
     -> Option<Diagnostic> fails { EvalError } {
     let version: i64 = -1
     match selector {
@@ -22,13 +28,18 @@ fn mode_issue(text: str, file: str, mode: InputMode, selector: FeatureSelector, 
         }
         .String => return .Some(argument_issue("TypeError", "'str' object cannot be interpreted as an integer"))
     }
-    if flags < -2147483648 || flags > 2147483647 || version < -2147483648 || version > 2147483647 {
+    if flags < -2147483648 || flags > 2147483647 || version < -2147483648 || version > 2147483647 ||
+        settings.optimize < -2147483648 || settings.optimize > 2147483647 {
         return .Some(argument_issue("OverflowError", "Python int too large to convert to C int"))
     }
     if flags < 0 || flags.to_u64() & ~(33423360 | 16 | 512 | 1024 | 4096 | 8192 | 16384) != 0 {
         return .Some(argument_issue("ValueError", "compile(): unrecognised flags"))
     }
-    let mask = flags.to_u64()
+    if settings.optimize < -1 || settings.optimize > 2 {
+        return .Some(argument_issue("ValueError", "compile(): invalid optimize value"))
+    }
+    let inherited: u64 = if settings.dont_inherit { 0 } else { settings.caller_code_flags & 33423360 }
+    let mask = flags.to_u64() | inherited
     let objects = mask & 1024 != 0
     if mode == .FuncType && !objects {
         return .Some(argument_issue("ValueError", "compile() mode 'func_type' requires flag PyCF_ONLY_AST"))
@@ -40,7 +51,7 @@ fn mode_issue(text: str, file: str, mode: InputMode, selector: FeatureSelector, 
     }
     let result = try frontend(source.clone(), mode, minor, mask)
     if result is .Ok(sample) {
-        if sample.valid { return .None }
+        if sample.valid { code_flags = sample.code_flags; return .None }
         let .Some(d) = context_issue(sample.tree.arena, sample.tree.root, sample.tree.flags.annotations, file)
             else { fail .Unsupported }
         return .Some(move d)
@@ -81,7 +92,7 @@ fn feature_end(p: Parser, start: u64, closing: str) -> u64 {
         let k = tokens[i].exact
         if depth == 0 {
             if k == closing || k == "ENDMARKER" { return i }
-            if closing == "NEWLINE" && (k == "SEMI" || k == "COMMA") { return i }
+            if closing == "NEWLINE" && k == "SEMI" { return i }
         }
         if k == "LPAR" || k == "LSQB" || k == "LBRACE" { depth += 1 }
         if k == "RPAR" || k == "RSQB" || k == "RBRACE" {
@@ -95,17 +106,39 @@ fn feature_end(p: Parser, start: u64, closing: str) -> u64 {
 // Use the current grammar on the right operand only. In particular,
 // matrix multiplication consumes a factor, while await consumes a
 // primary. Looking for the next comma would overrun both operands.
-fn operand_lookahead(p: Parser, start: u64, await_operand: bool) -> u64 fails { EvalError } {
+@derive(Copy)
+enum FeatureOperand { Primary, Factor, Expression }
+
+fn operand_lookahead(p: Parser, start: u64, operand: FeatureOperand) -> u64 fails { EvalError } {
     if start >= p.stream.tokens.len() { fail .Unsupported }
     let sub = Parser { stream: p.stream.clone(), cursor: TokenCursor { index: start },
         scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
-    if await_operand {
-        let operand = sub.start()
-        let _ = primary(mut sub, 0, operand)?
-    } else {
-        let _ = eval_binary(mut sub, 0, 7)?
+    match operand {
+        .Primary => { let mark = sub.start(); let _ = primary(mut sub, 0, mark)? }
+        .Factor => { let _ = eval_binary(mut sub, 0, 7)? }
+        .Expression => { let _ = eval_expression(mut sub, 0)? }
     }
     sub.cursor.index
+}
+
+// Return the DEDENT closing a multiline suite, or the lookahead
+// following the terminating newline of a simple suite.
+fn suite_lookahead(p: Parser, first: u64) -> u64 {
+    let tokens = p.stream.tokens
+    let depth: u64 = 0
+    let next = false
+    for j in first..tokens.len() {
+        let k = tokens[j].kind
+        if k == "COMMENT" || k == "NL" { continue }
+        if k == "INDENT" { depth += 1; continue }
+        if k == "DEDENT" {
+            if depth <= 1 { return j }
+            depth -= 1
+        }
+        if depth == 0 && next { return j }
+        if k == "NEWLINE" { next = true }
+    }
+    tokens.len()-1
 }
 
 fn feature_issue(p: Parser, file: str, mode: InputMode) -> Option<Diagnostic> fails { SourceError } {
@@ -115,13 +148,13 @@ fn feature_issue(p: Parser, file: str, mode: InputMode) -> Option<Diagnostic> fa
     let at = i
     let subject = ""
     let required: u64 = 12
-    let eof = false
+    let compound = false
     if p.minor < 6 && p.at("NUMBER") && p.word().contains("_") {
         subject = "Underscores in numeric literals are"; required = 6
     } else if p.minor < 5 && (p.at("AT") || p.at("ATEQUAL")) {
         subject = "The '@' operator is"; required = 5
-        if p.at("AT") { at = operand_lookahead(p, i+1, false) ?? return .None }
-    } else if p.minor < 6 && p.at("COLON") {
+        if p.at("AT") { at = operand_lookahead(p, i+1, .Factor) ?? return .None }
+    } else if p.minor < 6 && mode != .Eval && mode != .FuncType && p.at("COLON") {
         let simple = i > 0 && tokens[i-1].kind == "NAME" && (i < 2 || tokens[i-2].exact != "DOT")
         subject = if simple { "Variable annotation syntax is" } else { "Variable annotations syntax is" }
         required = 6
@@ -139,11 +172,14 @@ fn feature_issue(p: Parser, file: str, mode: InputMode) -> Option<Diagnostic> fa
         at = feature_end(p, i+1, if p.stream.spelling(head)? == "lambda" { "COLON" } else { "RPAR" })
     } else if p.minor < 8 && i+1 < tokens.len() && tokens[i+1].exact == "COLONEQUAL" {
         subject = "Assignment expressions are"; required = 8
-        at = feature_end(p, i+2, "NEWLINE")
+        at = operand_lookahead(p, i+2, .Expression) ?? return .None
+    } else if p.minor < 8 && mode != .Eval && p.at("COLONEQUAL") && i > 0 && tokens[i-1].kind == "NAME" {
+        subject = "Assignment expressions are"; required = 8
+        at = operand_lookahead(p, i+1, .Expression) ?? return .None
     } else if p.minor < 10 && p.at_word("match") {
-        subject = "Pattern matching is"; required = 10; eof = true
+        subject = "Pattern matching is"; required = 10; compound = true
     } else if p.minor < 11 && p.at("STAR") && i > 0 && p.stream.spelling(i-1)? == "except" {
-        subject = "Exception groups are"; required = 11; eof = true
+        subject = "Exception groups are"; required = 11; compound = true
     } else if p.minor < 12 && (p.at("LSQB") || p.at_word("type")) {
         if p.at("LSQB") || (i+2 < tokens.len() && tokens[i+2].exact == "LSQB") {
             subject = "Type parameter lists are"
@@ -160,12 +196,18 @@ fn feature_issue(p: Parser, file: str, mode: InputMode) -> Option<Diagnostic> fa
         } else if head == "def" && p.minor < 5 {
             subject = "Async functions are"; required = 5
             at = feature_end(p, i+2, "NEWLINE")
-            for j in i+2..tokens.len() {
-                if tokens[j].exact == "INDENT" { eof = true }
+            // A following statement may legally bind await at this
+            // feature version. Stop the search at the suite boundary.
+            let stop = at
+            if at+1 < tokens.len() && tokens[at+1].kind == "INDENT" {
+                compound = true
+                stop = suite_lookahead(p, i)
+            }
+            for j in i+2..stop {
                 if tokens[j].exact == "NAME" && p.stream.spelling(j)? == "await" {
                     subject = "Await expressions are"
-                    at = operand_lookahead(p, j+1, true) ?? return .None
-                    eof = false
+                    at = operand_lookahead(p, j+1, .Primary) ?? return .None
+                    compound = false
                     break
                 }
             }
@@ -173,8 +215,20 @@ fn feature_issue(p: Parser, file: str, mode: InputMode) -> Option<Diagnostic> fa
     }
     if subject.is_empty() { return .None }
     let msg = "$subject only supported in Python 3.$required and greater"
+    if compound {
+        at = suite_lookahead(p, i)
+        let dedent = tokens[at].kind == "DEDENT"
+        if dedent && subject == "Exception groups are" && at+1 < tokens.len() { at += 1 }
+        if dedent && tokens[at].kind == "DEDENT" && tokens[at].start < s.normalized.len() {
+            let d = syntax_span(s, file, tokens[at].start, tokens[at].start, msg, mode)?
+            d.offset -= 1
+            d.end_offset = .Some(-1)
+            return .Some(move d)
+        }
+    }
     let t = tokens[at]
-    if eof || (mode != .Exec && t.kind == "NEWLINE" && t.start == t.end) {
+    if t.kind == "DEDENT" || t.kind == "ENDMARKER" ||
+        (mode != .Exec && t.kind == "NEWLINE" && t.start == t.end) {
         return .Some(mode_end(s, file, mode, msg)?)
     }
     if t.kind == "NEWLINE" { return .Some(newline_issue(s, file, t.start, t.start, msg, mode)?) }
@@ -198,7 +252,11 @@ fn mode_failure(source: Source, file: str, mode: InputMode, options: ParseOption
     let i = p.cursor.index
     let tokens = p.stream.tokens
     let t = tokens[i]
-    if incomplete && (p.at("ENDMARKER") || (p.at("NEWLINE") && t.start == t.end)) {
+    if incomplete && mode != .Exec && t.end == source.normalized.len() && t.kind != "NEWLINE" &&
+        t.kind != "ENDMARKER" && (t.kind == "NAME" || t.kind == "NUMBER" || t.exact == "EXCLAMATION" || t.exact == "EQUAL") {
+        return syntax_token(p, source, file, "incomplete input", mode)?
+    }
+    if incomplete && (p.at("ENDMARKER") || (mode != .Exec && p.at("NEWLINE") && t.start == t.end)) {
         return .Some(mode_end(source, file, mode, "incomplete input")?)
     }
     if p.at("ENDMARKER") && mode == .Single && i > 0 && tokens[i-1].kind == "DEDENT" {
@@ -213,7 +271,7 @@ fn mode_failure(source: Source, file: str, mode: InputMode, options: ParseOption
         d.end_offset = .Some(-1)
         return .Some(move d)
     }
-    if options.minor < 12 && prior.is_none() {
+    if options.minor < 12 {
         let feature = feature_issue(p, file, mode)?
         if feature is .Some(_) { return feature }
     }

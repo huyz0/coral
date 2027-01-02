@@ -2,7 +2,8 @@ namespace coral
 
 // Test adapter for decoded source. The selector tag preserves argument
 // shape independently of the signed values carried by the transport.
-pub fn mode_report(raw: [u8], file: str, entry: u64, tag: u64, major: i64, minor: i64, flags: i64)
+pub fn mode_report(raw: [u8], file: str, entry: u64, tag: u64, major: i64, minor: i64, flags: i64,
+    optimize: i64, ignore: bool, caller: u64, report_flags: bool)
     -> str fails { EvalError } {
     let text = std.text.from_utf8_slice(raw) catch { _ => fail .Unsupported }
     let mode: InputMode = match entry {
@@ -12,7 +13,12 @@ pub fn mode_report(raw: [u8], file: str, entry: u64, tag: u64, major: i64, minor
         0 => .Default, 1 => .Minor(minor), 2 => .Pair { major, minor }, 3 => .String,
         _ => fail .Unsupported
     }
-    let .Some(d) = mode_issue(text, file, mode, version, flags)? else { return "null" }
+    let settings = CompileSettings { optimize, dont_inherit: ignore, caller_code_flags: caller }
+    let code_flags: u64 = 0
+    let .Some(d) = mode_issue(text, file, mode, version, flags, settings, mut code_flags)? else {
+        if report_flags { return std.json.encode(code_flags) }
+        return "null"
+    }
     if d.stage == "argument" {
         let message = std.json.encode(d.msg)
         let category = std.json.encode(d.category)
@@ -26,14 +32,23 @@ namespace coral.mode_test
 pub fn main() fails { coral.EvalError, std.sys.IoError } {
     provide { std.sys.Host } {
         let args = std.os.args()
-        if args.len() != 7 { fail .Unsupported }
+        if args.len() != 7 && args.len() != 10 { fail .Unsupported }
         let raw = std.sys.Fs.read(args[0])?
         let entry = std.num.parse_u64(args[2]) catch { _ => fail .Unsupported }
         let tag = std.num.parse_u64(args[3]) catch { _ => fail .Unsupported }
         let major = std.num.parse_i64(args[4]) catch { _ => fail .Unsupported }
         let minor = std.num.parse_i64(args[5]) catch { _ => fail .Unsupported }
         let flags = std.num.parse_i64(args[6]) catch { _ => fail .Unsupported }
-        let report = coral.mode_report(raw, args[1], entry, tag, major, minor, flags)?
+        let optimize: i64 = -1
+        let ignore = true
+        let caller: u64 = 0
+        if args.len() == 10 {
+            optimize = std.num.parse_i64(args[7]) catch { _ => fail .Unsupported }
+            ignore = args[8] == "1"
+            caller = std.num.parse_u64(args[9]) catch { _ => fail .Unsupported }
+        }
+        let report = coral.mode_report(raw, args[1], entry, tag, major, minor, flags,
+                                       optimize, ignore, caller, args.len() == 10)?
         std.sys.Stdio.write_out(std.bytes.of_str(report))?
     }
 }
