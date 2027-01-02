@@ -306,6 +306,9 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | Native and VM list adjacency | 70 inputs under two masks | 140 / 140 | 0 | 0 | 0 | 0 |
 | Native list adjacency CLI | file and command diagnostics | 120 / 120 | 0 | 0 | 0 | 0 |
 | Native independent source challenge | 92 modules and 92 deletions per compiler lane | 184 / 184 | 0 | 0 | 0 | 0 |
+| Native handler and margin inputs | 120 mode cases plus 90 nested controls | 210 / 210 | 0 | 0 | 0 | 0 |
+| Native handler text | decoded interactive input | 60 / 60 | 0 | 0 | 0 | 0 |
+| VM handler and margin inputs | 210 byte inputs under two masks | 420 / 420 | 0 | 0 | 0 | 0 |
 | Native unary depth | direct and grouped prefixes, per stack budget | 90 / 90 | 0 | 0 | 0 | 0 |
 | Native nested display depth | 62 resource, 126 legal, 104 syntax per stack budget | 292 / 292 | 0 | 0 | 0 | 0 |
 | General syntax and diagnostics | partial, bounded expressions and statements | unknown | unknown | unknown | unknown | unknown |

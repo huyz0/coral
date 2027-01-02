@@ -80,7 +80,7 @@ The oracle never supplies execution services to Coral.
 
 ## Independent challenge and corrections
 
-The implementation under review is `36a049d9fdf34d0c8d6af443c0105102a21ebfcd`.
+The first combined implementation was `36a049d9fdf34d0c8d6af443c0105102a21ebfcd`.
 The [codec audit](m1-codecs.md) records the registry, all 551 tokenizer
 observations per engine and the remaining service boundaries. The
 [upstream replay](m1-12-upstream.md) retains the 1,052 modules. Of these,
@@ -189,6 +189,40 @@ out of 35. The deliberate mutation produced one failure and invalidated
 the entire comparison. Execution beyond the restricted evaluator, runtime
 caller and warning state, arbitrary resource limits and general codec
 services remain outside this frontend result.
+
+## Handler correction after the first gate run
+
+The six gates on `b47af67` passed, but a separate upstream replay
+caught one wrong message in 1,204 fixtures. The interactive example
+in test_syntax.py line 1233 ended a try suite without a handler.
+An EOF check after dedent took precedence over the missing handler.
+Revisions `70054e2` and `be5db08` recover the specific error while
+checking whether unfinished whitespace prevents the required dedents.
+
+[Handler replay](../../tests/frontend/qualification/handler_eof.py)
+retains 120 byte inputs across two modes, 60 decoded strings and
+90 nested margins. VM checks cover both masks for all 210 byte inputs.
+The independent reviewer accepted 96 initial probes, 90 nested controls
+and 48 fresh cases under both masks. The 26 initial and ten nested
+differences are included in these counts.
+
+The corrected implementation is `192f12feb59f578b72a663149fa3f83c2f9343a2`.
+The original timing table above remains evidence for the earlier build.
+On the same 16 inputs, another 15,600 measured launches matched all
+statuses and output digests. The previous release divided by the corrected
+build yielded 0.983 [0.969, 0.996] and CPython divided by the corrected
+build yielded 11.492 [11.308, 11.673] for the eight CLI workloads.
+The corrected build took about 1.7% longer than the previous release.
+All eight workloads still triggered median and p95 RSS investigation.
+Median peak RSS increased by 452–482 KiB. The corrected binary has
+5,016,653 bytes of text and read-only data by GNU size.
+
+Dense-16 triggered p95 time investigation at candidate/base ratios
+1.161, 1.309 and 1.155. Pinned repeats gave base/candidate p95 times
+of 1.249/1.495, 2.261/2.101 and 1.618/1.628 ms. This repeat did not
+establish a consistent slowdown. Retain both timing studies and the
+dedicated-host requirement. The scaling inventory and negative control
+kept their original outcomes.
 
 ## Exit decision
 
