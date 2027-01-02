@@ -325,10 +325,10 @@ def warning_qualification():
 def nested_qualification():
     report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"nesting.py",
                                timeout=300))
-    if report != dict(inputs=33, stacks=[4, 8], trees=27, requests=65,
+    if report != dict(inputs=33, stacks=[4, 8], trees=28, requests=65,
                       keys=dict(inputs=40, trees=30, requests=80,
                                 digest="0d0a80d66e3ff791c79db65ef6aac6f64f164e6b022cd0c482debd4067d18412"),
-                      fingerprint="a170d891d15a795f5122cee852916ca1844ccd382140dbbc0179a79f157d6f5c"):
+                      fingerprint="5489ee9417c049138ecf85168f00921b92639e49c405dfe288d519a52200a0fb"):
         raise ValueError(f"review nested input inventory: {report}")
     return report
 

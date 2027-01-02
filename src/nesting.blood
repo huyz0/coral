@@ -163,15 +163,15 @@ fn enclosed_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
     value
 }
 
-// Trade one recursive prefix frame for a bounded run of pending signs.
-// Re-enter at the next recursive depth exactly once. Beyond the first
-// prefix, at most another 128 operations are held on the explicit stack.
+// Consume a whole prefix run on the explicit stack. Each iteration
+// advances past one sign. Only the operand needs a recursive descent,
+// and the AST and compiler walks enforce their own independent limits.
 @derive(Copy)
 struct Prefix { start: Mark, op: coral.ast.Unary }
 
 fn prefix_run(mut p: Parser, depth: u64, negate: bool) -> coral.ast.ExprId fails { EvalError } {
     let pending: Vec<Prefix> = []
-    while pending.len() <= 128 {
+    loop {
         let op: coral.ast.Unary = .Not
         if negate {
             if !p.at_word("not") { break }

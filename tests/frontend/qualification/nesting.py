@@ -56,7 +56,7 @@ def check(exe, path):
                 expected = "match" if row["parsed"] else "rejected"
                 if text == BEYOND:
                     require(row["parsed"] and row["compiled"], "unexpected oracle limit")
-                    expected = "refused"
+                    require(expected == "match", "lost valid deep prefix")
                 for field in ("ast", "code"):
                     require(row.get(field, expected) == expected, row)
                 if row["compiled"] is not False:
