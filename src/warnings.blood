@@ -25,16 +25,113 @@ fn numeric_kind(kind: str) -> bool {
     kind == "int" || kind == "bool" || kind == "float" || kind == "complex"
 }
 
-fn folded_binary(op: Binary, left: str, right: str) -> str {
+fn Arena.small_integer(a: Arena, id: ExprId) -> Option<i64> {
+    let current = id
+    let negative = false
+    loop {
+        match a.expressions[current.index].node {
+            .UnaryOp { op, operand } => {
+                if op == .USub { negative = !negative }
+                else if op != .UAdd { return .None }
+                current = operand
+            }
+            .Constant { value, .. } => {
+                if value is .Bool(b) { return .Some(if b { 1 } else { 0 }) }
+                let .Int(digits) = value else { return .None }
+                let n = std.num.parse_u64(digits) catch { _ => return .None }
+                if n > 9223372036854775807 { return .None }
+                return .Some(if negative { -n.to_i64() } else { n.to_i64() })
+            }
+            _ => return .None
+        }
+    }
+    .None
+}
+
+fn magnitude_bits(n: i64) -> u64 {
+    let value = if n < 0 { -n } else { n }
+    let bits: u64 = 0
+    while value > 0 { bits += 1; value = value/2 }
+    bits
+}
+
+fn Arena.sequence_size(a: Arena, id: ExprId) -> Option<u64> {
+    let node = a.expressions[id.index].node
+    if node is .Tuple { elts, .. } { return .Some(elts.len()) }
+    let .Constant { value, .. } = node else { return .None }
+    if value is .Bytes(bytes) { return .Some(bytes.len()) }
+    if value is .CodePoints(units) { return .Some(units.len()) }
+    if value is .Text(text) {
+        let n: u64 = 0
+        for i in 0..text.len() {
+            if text.byte(i) < 128 || text.byte(i) >= 192 { n += 1 }
+        }
+        return .Some(n)
+    }
+    .None
+}
+
+// Respect the optimizer's size guards. A runtime operation that could
+// raise must not acquire a compile-time warning from its result type.
+fn Arena.repeated_kind(a: Arena, id: ExprId, kind: str, multiplier: ExprId) -> str {
+    let .Some(size) = a.sequence_size(id) else { return "" }
+    if size == 0 { return kind.clone() }
+    let .Some(n) = a.small_integer(multiplier) else { return "" }
+    let maximum: u64 = if kind == "tuple" { 256 } else { 4096 }
+    if n < 0 || n.to_u64() > maximum/size { return "" }
+    if kind == "tuple" && n > 0 {
+        let pending: Vec<ExprId> = [id]
+        let available = 1024/n.to_u64()
+        while !pending.is_empty() {
+            let .Some(next) = pending.try_pop() else { return "" }
+            if a.expressions[next.index].node is .Tuple { elts, .. } {
+                if elts.len() > available { return "" }
+                available -= elts.len()
+                for child in elts { pending.push(child) }
+            }
+        }
+    }
+    kind.clone()
+}
+
+fn Arena.folded_binary(a: Arena, op: Binary, x: ExprId, y: ExprId, left: str, right: str) -> str {
     if op == .Add && left == right && (left == "str" || left == "bytes" || left == "tuple") {
         return left.clone()
     }
+    if op == .Mult {
+        if !numeric_kind(left) { return a.repeated_kind(x, left, y) }
+        if !numeric_kind(right) { return a.repeated_kind(y, right, x) }
+    }
     if !numeric_kind(left) || !numeric_kind(right) { return "" }
-    if op == .Add || op == .Sub || op == .Mult {
-        if left == "complex" || right == "complex" { return "complex" }
-        if left == "float" || right == "float" { return "float" }
+    let complex = left == "complex" || right == "complex"
+    let floating = left == "float" || right == "float"
+    if op == .Div || op == .FloorDiv || op == .Mod {
+        let .Some(divisor) = a.small_integer(y) else { return "" }
+        if divisor == 0 { return "" }
+        if complex { return if op == .Div { "complex" } else { "" } }
+        if op == .Div || floating { return "float" }
         return "int"
     }
+    if op == .Add || op == .Sub || op == .Mult {
+        if complex { return "complex" }
+        if floating { return "float" }
+        if op == .Mult && (a.small_integer(x).is_none() || a.small_integer(y).is_none()) { return "" }
+        return "int"
+    }
+    if complex || floating { return "" }
+    if op == .BitOr || op == .BitAnd || op == .BitXor {
+        return if left == "bool" && right == "bool" { "bool" } else { "int" }
+    }
+    let .Some(n) = a.small_integer(y) else { return "" }
+    let .Some(base) = a.small_integer(x) else { return "" }
+    if op == .Pow {
+        if n < 0 { return if base == 0 { "" } else { "float" } }
+        if n > 0 && magnitude_bits(base) > 128/n.to_u64() { return "" }
+        return "int"
+    }
+    if n < 0 { return "" }
+    if op == .RShift { return "int" }
+    if op == .LShift && (base == 0 || n.to_u64() <= 128-magnitude_bits(base)) { return "int" }
     ""
 }
 
@@ -67,11 +164,28 @@ fn Arena.folded_kind(a: Arena, root: ExprId) -> str {
                     work.push(FoldStep { id: operand })
                 }
             }
+            .Subscript { value, slice, .. } => {
+                if step.finish {
+                    let .Some(kind) = values.try_pop() else { return "" }
+                    let .Some(size) = a.sequence_size(value) else { return "" }
+                    let .Some(index) = a.small_integer(slice) else { return "" }
+                    let pos = if index < 0 { size.to_i64()+index } else { index }
+                    if pos < 0 || pos >= size.to_i64() { return "" }
+                    if kind == "bytes" { values.push("int") }
+                    else if kind == "str" { values.push("str") }
+                    else if a.expressions[value.index].node is .Tuple { elts, .. } {
+                        work.push(FoldStep { id: elts[pos.to_u64()] })
+                    } else { return "" }
+                } else {
+                    work.push(FoldStep { id: step.id, finish: true })
+                    work.push(FoldStep { id: value })
+                }
+            }
             .BinOp { left, op, right } => {
                 if step.finish {
                     let .Some(y) = values.try_pop() else { return "" }
                     let .Some(x) = values.try_pop() else { return "" }
-                    let kind = folded_binary(op, x, y)
+                    let kind = a.folded_binary(op, left, right, x, y)
                     if kind == "" { return "" }
                     values.push(move kind)
                 } else {
@@ -90,7 +204,7 @@ fn Arena.inferred(a: Arena, id: ExprId, constant: bool) -> str {
     match a.expressions[id.index].node {
         .Constant { value, .. } => literal_type(value),
         .Tuple { .. } => if constant { a.folded_kind(id) } else { "tuple" },
-        .UnaryOp { .. } | .BinOp { .. } => a.folded_kind(id),
+        .UnaryOp { .. } | .BinOp { .. } | .Subscript { .. } => a.folded_kind(id),
         .List { .. } | .ListComp { .. } => if constant { "" } else { "list" },
         .Dict { .. } | .DictComp { .. } => if constant { "" } else { "dict" },
         .Set { .. } | .SetComp { .. } => if constant { "" } else { "set" },

@@ -31,6 +31,12 @@ def examples():
         "def f():\n return 1 is 2\n", "lambda: None", "a = 1 + 2",
     ):
         yield source.encode(), "exec", 12, 0
+    for term in ("2**5", "2**1000", "1<<999", "1/0", "1//0", "1%0", "1<<-1",
+                 "'s'*3", "'s'*4097", "(1,)*3", "(1,)*257", "(1,)[0]", "(1,)[1]",
+                 "(1,)[-1]", "b'x'[0]", "(x,)[0]"):
+        yield ("x is " + term).encode(), "exec", 12, 0
+    for op in ("+", "-", "*", "/", "//", "%", "**", "<<", ">>", "&", "|", "^"):
+        yield f"x is 1{op}1".encode(), "exec", 12, 0
     for mode in ("eval", "single"):
         yield b"'\\q' is 2", mode, 12, 0
     for minor in (11, 12, 13):
