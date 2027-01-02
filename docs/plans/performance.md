@@ -41,3 +41,21 @@ The longer Coral sample appearing quicker illustrates the limits of tiny workloa
 | M7 | Whole programs, long-running throughput, memory slope | Compare default, generic and specialized execution, then reproduce on a second machine with unseen inputs. |
 
 Use [PEP 659](https://peps.python.org/pep-0659/) to design guarded specialization experiments. Count hits, misses, transitions, code size and deoptimizations. Keep a generic path and compare both against CPython on identical tests. Make guards fail deliberately and verify resume position, stack, side effects, exceptions and tracing. Explore superinstructions, profile-guided builds or JIT compilation only after profiles demonstrate a bottleneck. Charge compilation, code cache memory and fallback costs to the relevant workload. Record abandoned experiments in findings to prevent future agents repeating them.
+
+## M1 dedicated-host repeat
+
+Use the [Linux CLI profile protocol](../../tests/performance/frontend/cli_profile.md)
+with the [tail investigation](../findings/m1-tail-audit.md) as the
+shared-host reference. Reserve an exclusive machine and record the
+reservation, topology, frequency policy and competing processes with
+the metadata above. Verify each binary against its own release reports.
+Preserve the original files and run the default schedule first. Repeat
+in new output directories with CPU affinity alone, fresh copies alone,
+and both. Choose one available physical core in advance and keep its
+SMT sibling idle. Retain every session, including failed attempts,
+and audit each completed directory. Report the four conditions
+separately. Compare release to base on all 15 inputs and to historical
+on the eight common inputs. For each metric, resample matched rounds
+within session and recompute the quantile ratio before combining
+sessions. Investigate repeated increases above 5% and retain inconclusive
+intervals. Pinning a process on a shared host cannot certify this gate.

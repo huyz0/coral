@@ -329,6 +329,7 @@ edits. Both native compiler lanes matched all 80 observations after two
 repairs. Keep those results separate from installed inputs and authored
 regressions. Full frontend parity and dedicated-host performance remain open.
 See the [M1 startup and memory follow-up](findings/m1-resident-data.md) for measured changes and unchanged runtime refusals.
+See the [tail investigation](findings/m1-tail-audit.md) for the historical RSS repeat and dedicated-host work still open.
 
 The [qualification rows](findings/m1-12.md) count distinct inputs to each
 interface. Use bytes for public tokens, mode and bytes within each fixed
