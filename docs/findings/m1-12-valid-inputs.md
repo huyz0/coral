@@ -114,10 +114,10 @@ The repeat used identical binaries, workloads and seeds.
 
 | File | Study | Coral median / p95 ms | CPython median / p95 ms | Median peak RSS KiB Coral / CPython |
 | --- | --- | ---: | ---: | ---: |
-| except* | First | 1.648 / 5.210 | 17.418 / 36.121 | 1826 / 7208 |
-| except* | Repeat | 1.495 / 4.948 | 17.959 / 37.815 | 1796 / 7208 |
+| except* | First | 1.648 / 5.209 | 17.418 / 36.120 | 1826 / 7208 |
+| except* | Repeat | 1.495 / 4.947 | 17.959 / 37.815 | 1796 / 7208 |
 | finally | First | 1.672 / 5.953 | 17.391 / 35.960 | 1820 / 7208 |
-| finally | Repeat | 1.531 / 4.645 | 17.469 / 35.265 | 1792 / 7208 |
+| finally | Repeat | 1.531 / 4.645 | 17.468 / 35.265 | 1792 / 7208 |
 
 The paired geometric mean of base time divided by candidate time
 is below one when the candidate takes longer. Intervals are the
