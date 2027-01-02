@@ -7,7 +7,7 @@ pub enum SourceError {
 }
 
 @derive(Copy)
-pub enum SourceEncoding { Text, Utf8, Latin1, Windows1252, Ascii, Windows1251, Latin9, ShiftJis, Big5, Single(u64), Variable(u64) }
+pub enum SourceEncoding { Text, Utf8, Latin1, Windows1252, Ascii, Windows1251, Latin9, ShiftJis, Big5, Single(u64), Variable(u64), Special(u64) }
 
 // All offsets are zero-based. decoded counts UTF-8 bytes before universal
 // newline translation. original includes any skipped signature. Lines start
@@ -38,6 +38,7 @@ pub struct Source {
     // Public tokenize receives readline chunks. Only LF separates rows.
     token_lines: bool = false,
     public_tokens: bool = false,
+    virtual_lines: Vec<bool> = [],
     // An encoded span can yield two Unicode scalars. Keep cumulative
     // raw end offsets only for codecs whose widths cannot be recovered.
     ends: Vec<u64> = [],
@@ -189,6 +190,7 @@ fn encoding_of(cookie: str, bom: bool) -> SourceEncoding fails { SourceError } {
         key == " csbig5 " || key == " x_mac_trad_chinese " { return .Big5 }
     if single_name(key) is .Some(code) { return .Single(code) }
     if variable_name(key) is .Some(code) { return .Variable(code) }
+    if special_name(key) is .Some(code) { return .Special(code) }
     if is_deferred_name(key) { fail .UnsupportedEncoding }
     fail .UnknownEncoding
 }
@@ -251,6 +253,7 @@ pub fn source_bytes(raw: [u8]) -> Source fails { SourceError } {
     let encoding = encoding_of(declaration(raw, start), bom)?
     let ends: Vec<u64> = []
     let decoded = if encoding is .Variable(code) { decode_variable(raw, code, mut ends)? }
+        else if encoding is .Special(code) { decode_special(raw, code, mut ends)? }
         else { decode_body(raw, start, encoding)? }
     let original: Vec<u8> = Vec.with_capacity(raw.len())
     for c in raw { original.push(c) }
@@ -262,6 +265,10 @@ pub fn source_bytes(raw: [u8]) -> Source fails { SourceError } {
 // decoder buffer when a physical line contains a null byte.
 fn decode_body(raw: [u8], start: u64, encoding: SourceEncoding) -> str fails { SourceError } {
     let decoded = ""
+    if encoding is .Special(code) {
+        let ends: Vec<u64> = []
+        return decode_special(raw, code, mut ends)?
+    }
     if encoding is .Variable(code) {
         let ends: Vec<u64> = []
         return decode_variable(raw, code, mut ends)?

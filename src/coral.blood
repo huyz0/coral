@@ -135,7 +135,7 @@ pub fn main() -> u8 fails { std.sys.IoError, EvalError } {
                 std.sys.Stdio.write_err_bytes(std.bytes.of_str(d.render()))?
                 return 1
             }
-            let decoded = try source_bytes(raw)
+            let decoded = try file_source(raw)
             if decoded is .Err(error) {
                 if !file.starts_with("/") { file = std.sys.Fs.resolve(file)? }
                 let recovered: Option<Source> = .None

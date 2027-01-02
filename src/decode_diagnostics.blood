@@ -463,6 +463,9 @@ fn decode_issue_mode(raw: [u8], error: SourceError, file: str, cli: bool, mode: 
     let cookie = declaration(raw, start)
     match error {
         .UnknownEncoding => {
+            if !cli && nontext_cookie(cookie) {
+                return .Some(decode_failure(file, "'$cookie' is not a text encoding; use codecs.decode() to handle arbitrary codecs"))
+            }
             let label = if cli { "encoding problem" } else { "unknown encoding" }
             .Some(decode_failure(file, "$label: $cookie"))
         }
@@ -476,6 +479,15 @@ fn decode_issue_mode(raw: [u8], error: SourceError, file: str, cli: bool, mode: 
         }
         .InvalidSequence(at) => {
             let encoding = encoding_of(cookie, false) ?? return .None
+            if encoding is .Special(code) {
+                if cli {
+                    let pending = special_file_issue(raw, code, file)
+                    if pending.is_some() { return pending }
+                    return .Some(decode_failure(file, "encoding problem: $cookie"))
+                }
+                let bytes = special_input(raw, mode is .Exec)
+                return .Some(decode_failure(file, special_reason(bytes, code, at)))
+            }
             let japanese = encoding is .ShiftJis
             let label = if encoding is .Variable(code) { variable_label(code) }
                 else if japanese { "shift_jis" } else { "big5" }
@@ -553,7 +565,11 @@ fn decode_issue_mode(raw: [u8], error: SourceError, file: str, cli: bool, mode: 
 // Strict byte records retain their original decoder contract. Compilation
 // can ignore defects confined to comments after lexical classification.
 pub fn compilation_source(raw: [u8]) -> Source fails { SourceError } {
-    let decoded = try source_bytes(raw)
+    compilation_buffer(raw, true)?
+}
+
+pub fn compilation_buffer(raw: [u8], exec: bool) -> Source fails { SourceError } {
+    let decoded = try buffer_source(raw, exec)
     if decoded is .Err(error) {
         let recovered: Option<Source> = .None
         let issue = decode_issue(raw, error, "", false, mut recovered)
@@ -579,7 +595,7 @@ fn source_issue_mode(raw: [u8], file: str, mode: InputMode) -> Option<Diagnostic
 }
 
 fn input_issue(raw: [u8], file: str, mode: InputMode, compile: bool) -> Option<Diagnostic> {
-    let decoded = try source_bytes(raw)
+    let decoded = try buffer_source(raw, mode is .Exec)
     if decoded is .Err(reason) {
         let recovered: Option<Source> = .None
         let issue = decode_issue_mode(raw, reason, file, false, mode, mut recovered)

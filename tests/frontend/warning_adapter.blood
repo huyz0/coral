@@ -7,7 +7,7 @@ pub fn warning_json(raw: [u8], filename: str, mode: str, minor: u64, mask: u64,
         _ => fail EvalError.Unsupported
     }
     let notices: Vec<coral.ast.Notice> = []
-    let result = try frontend_observed(compilation_source(raw)?, entry, minor, mask, optimize, mut notices)
+    let result = try frontend_observed(compilation_buffer(raw, entry is .Exec)?, entry, minor, mask, optimize, mut notices)
     let events: Vec<WarningEvent> = []
     let error = filter_notices(notices, filename, action, mut events)?
     let json = std.json.encode(events)

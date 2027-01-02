@@ -88,6 +88,10 @@ pub fn TokenStream.record(s: TokenStream, i: u64) -> TokenRecord fails { SourceE
         }
     } else {
         row.line = s.source.physical_line(a.line)?
+        if a.line <= s.source.virtual_lines.len() && s.source.virtual_lines[a.line-1] {
+            if row.line.ends_with("\n") { row.line = row.line[0..row.line.len()-1].clone() }
+            if t.kind == "NL" || t.kind == "NEWLINE" { row.text = "" }
+        }
         if (t.kind == "STRING" || t.kind == "FSTRING_MIDDLE") && b.line > a.line {
             for line in a.line+1..b.line+1 {
                 row.line.push(s.source.physical_line(line)?)
@@ -287,6 +291,7 @@ pub fn scan(move source: Source) -> TokenStream fails { ScanError } {
 // blank or comment without a declaration, a second. Those chunks require
 // strict UTF-8 even if compilation could skip malformed comment bytes.
 pub fn token_source(raw: [u8]) -> Source fails { SourceError } {
+    if special_selection(raw) is .Some(code) { return special_tokens(raw, code)? }
     let s = mapped_source(raw)?
     let start = s.checkpoints[0].original
     if !s.repairs.is_empty() {
