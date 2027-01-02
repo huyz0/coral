@@ -1,0 +1,50 @@
+namespace coral
+
+fn integer_float(value: str) -> f64 fails { EvalError } {
+    if value.len() <= 20 {
+        let small: Option<i64> = try std.num.parse_i64(value)
+        if small is .Some(n) { return n.to_f64() }
+    }
+    integer_rounded_ratio(integer_parse(value)?, std.bigint.BigInt.one())?
+}
+
+fn integer_ratio(left: str, right: str) -> f64 fails { EvalError } {
+    // Hardware division is sufficient when both inputs convert exactly.
+    if left.len() <= 15 && right.len() <= 15 {
+        let x = std.num.parse_i64(left) catch { _ => fail .Unsupported }
+        let y = std.num.parse_i64(right) catch { _ => fail .Unsupported }
+        if y == 0 { fail .Unsupported }
+        return x.to_f64() / y.to_f64()
+    }
+    integer_rounded_ratio(integer_parse(left)?, integer_parse(right)?)?
+}
+
+// Round the exact ratio once, including ties and gradual underflow.
+// Converting the two integers separately can double-round or overflow
+// even for a finite ratio.
+fn integer_rounded_ratio(left: std.bigint.BigInt, right: std.bigint.BigInt) -> f64 fails { EvalError } {
+    if right.is_zero() { fail .Unsupported }
+    let sign: u64 = if left.is_neg() != right.is_neg() { 0x8000_0000_0000_0000 } else { 0 }
+    let x = left.abs()
+    let y = right.abs()
+    let exponent = x.bit_len().to_i64()-y.bit_len().to_i64()
+    if x.is_zero() || exponent < -1075 { return std.f64.from_bits(sign) }
+    if exponent > 1024 { fail .Limit }
+    let smaller = if exponent < 0 { x.shl((-exponent).to_u64()) < y }
+        else { x < y.shl(exponent.to_u64()) }
+    if smaller { exponent -= 1 }
+    if exponent > 1023 { fail .Limit }
+    if exponent < -1022 { exponent = -1022 }
+    let scale = 52-exponent
+    let numerator = if scale > 0 { x.shl(scale.to_u64()) } else { move x }
+    let denominator = if scale < 0 { y.shl((-scale).to_u64()) } else { move y }
+    let (q, r) = numerator.div_rem(denominator) catch { _ => fail .Unsupported }
+    let significand = q.to_u64_checked() catch { _ => fail .Limit }
+    let twice = r.shl(1)
+    if twice > denominator || (twice == denominator && significand & 1 != 0) { significand += 1 }
+    // Include the hidden bit in the sum so rounding can carry into the
+    // exponent or turn the largest subnormal into a normal number.
+    let bits = ((exponent+1022).to_u64() << 52) + significand
+    if bits >= 0x7ff0_0000_0000_0000 { fail .Limit }
+    std.f64.from_bits(sign | bits)
+}

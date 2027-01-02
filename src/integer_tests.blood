@@ -1,0 +1,71 @@
+namespace coral
+
+test "small integer arithmetic promotes across both signed boundaries" {
+    assert integer_binary(.Add, "9223372036854775807", "1")? == "9223372036854775808"
+    assert integer_binary(.Sub, "-9223372036854775808", "1")? == "-9223372036854775809"
+    assert integer_binary(.Mult, "-9223372036854775808", "-1")? == "9223372036854775808"
+    assert integer_binary(.Mult, "18446744073709551616", "18446744073709551616")? ==
+        "340282366920938463463374607431768211456"
+    assert integer_binary(.Add, "-00020", "+20")? == "0"
+    assert integer_binary(.Sub, "-0", "-0")? == "0"
+    assert (try integer_binary(.Add, "0x1", "0")) is .Err(.Unsupported)
+}
+
+test "floor division rounds negative quotients down and keeps divisor sign" {
+    assert integer_binary(.FloorDiv, "-7", "3")? == "-3"
+    assert integer_binary(.Mod, "-7", "3")? == "2"
+    assert integer_binary(.FloorDiv, "7", "-3")? == "-3"
+    assert integer_binary(.Mod, "7", "-3")? == "-2"
+    assert integer_binary(.FloorDiv, "-7", "-3")? == "2"
+    assert integer_binary(.Mod, "-7", "-3")? == "-1"
+    assert integer_binary(.FloorDiv, "-9223372036854775808", "-1")? == "9223372036854775808"
+    assert integer_binary(.Mod, "-9223372036854775808", "-1")? == "0"
+    let x = "170141183460469231731687303715884105733"
+    assert integer_binary(.FloorDiv, x, "-11")? == "-15467380314588111975607936701444009613"
+    assert integer_binary(.Mod, x, "-11")? == "-10"
+    assert (try integer_binary(.FloorDiv, x, "0")) is .Err(.Unsupported)
+}
+
+test "bit operations sign extend and shifts handle counts wider than machine words" {
+    let x = "-1267650600228229401496703205369"
+    let y = "1180591620717411303437"
+    assert integer_binary(.BitAnd, x, y)? == "5"
+    assert integer_binary(.BitOr, x, y)? == "-1267650599047637780779291901937"
+    assert integer_binary(.BitXor, x, y)? == "-1267650599047637780779291901942"
+    assert integer_invert(x)? == "1267650600228229401496703205368"
+    assert integer_invert("0")? == "-1"
+    assert integer_binary(.LShift, "-1", "63")? == "-9223372036854775808"
+    assert integer_binary(.RShift, "-3", "1")? == "-2"
+    assert integer_binary(.RShift, "-18446744073709551617", "64")? == "-2"
+    assert integer_binary(.RShift, x, y)? == "-1"
+    assert integer_binary(.RShift, y, y)? == "0"
+    assert integer_binary(.LShift, "0", y)? == "0"
+    assert (try integer_binary(.LShift, "1", y)) is .Err(.Limit)
+    assert (try integer_binary(.RShift, y, "-1")) is .Err(.Unsupported)
+}
+
+test "power handles unit bases before exponent narrowing and bounds allocation" {
+    assert integer_binary(.Pow, "0", "0")? == "1"
+    assert integer_binary(.Pow, "-2", "63")? == "-9223372036854775808"
+    assert integer_binary(.Pow, "2", "128")? == "340282366920938463463374607431768211456"
+    assert integer_binary(.Pow, "-1", "18446744073709551617")? == "-1"
+    assert integer_binary(.Pow, "-1", "18446744073709551616")? == "1"
+    assert (try integer_binary(.Pow, "7", "-2")) is .Err(.Unsupported)
+    assert (try integer_binary(.Pow, "2", "131072")) is .Err(.Limit)
+    assert (try integer_binary(.Pow, "2", "18446744073709551617")) is .Err(.Limit)
+}
+
+test "float conversion and true division round once including ties and signed zero" {
+    assert std.f64.to_bits(integer_float("9007199254740993")?) == 0x4340000000000000
+    assert std.f64.to_bits(integer_float("9007199254740995")?) == 0x4340000000000002
+    assert std.f64.to_bits(integer_ratio("0", "-5")?) == 0x8000000000000000
+    assert std.f64.to_bits(integer_ratio("1152921504606847105", "36028797018963971")?) == 0x4040000000000000
+    let huge = "1${std.text.repeat("0", 350)}"
+    assert integer_ratio(huge, huge)? == 1.0
+    assert (try integer_float(huge)) is .Err(.Limit)
+    assert (try integer_ratio("1", "0")) is .Err(.Unsupported)
+    let half = integer_binary(.LShift, "1", "1075")?
+    assert std.f64.to_bits(integer_ratio("1", half)?) == 0
+    assert std.f64.to_bits(integer_ratio("3", half)?) == 2
+    assert std.f64.to_bits(integer_ratio("-1", half)?) == 0x8000000000000000
+}

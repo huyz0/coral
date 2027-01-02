@@ -1,0 +1,80 @@
+namespace coral
+
+// Separate operation budget from the caller's Python decimal display
+// limit. Check decimal size before parsing and bits before formatting.
+priv const INTEGER_BITS: u64 = 131072
+
+fn integer_parse(value: str) -> std.bigint.BigInt fails { EvalError } {
+    // ceil(131072 * log10(2)) decimal digits, plus a possible sign.
+    if value.len() > 39458 { fail .Limit }
+    let n = std.bigint.BigInt.parse_radix(value, 10) catch { _ => fail .Unsupported }
+    if n.bit_len() > INTEGER_BITS { fail .Limit }
+    n
+}
+
+fn integer_format(value: std.bigint.BigInt) -> str fails { EvalError } {
+    if value.bit_len() > INTEGER_BITS { fail .Limit }
+    value.to_str()
+}
+
+fn integer_invert(value: str) -> str fails { EvalError } {
+    if value.len() <= 20 {
+        let small: Option<i64> = try std.num.parse_i64(value)
+        if small is .Some(n) { return "${~n}" }
+    }
+    integer_format(integer_parse(value)?.bit_not())?
+}
+
+fn integer_binary(op: coral.ast.Binary, left: str, right: str) -> str fails { EvalError } {
+    if left.len() <= 20 && right.len() <= 20 {
+        let a: Option<i64> = try std.num.parse_i64(left)
+        let b: Option<i64> = try std.num.parse_i64(right)
+        if a is .Some(x) && b is .Some(y) && integer_small(op, x, y) is .Some(n) { return "$n" }
+    }
+    let x = integer_parse(left)?
+    let y = integer_parse(right)?
+    let value = match op {
+        .Add => x.add(y),
+        .Sub => x.sub(y),
+        .Mult => x.mul(y),
+        .BitAnd => x.bit_and(y),
+        .BitOr => x.bit_or(y),
+        .BitXor => x.bit_xor(y),
+        .FloorDiv | .Mod => {
+            // Blood truncates toward zero. Python's remainder has the
+            // divisor's sign and the quotient rounds toward minus infinity.
+            let (q, r) = x.div_rem(y) catch { _ => fail .Unsupported }
+            let adjust = x.is_neg() != y.is_neg() && !r.is_zero()
+            if op == .Mod { if adjust { r.add(y) } else { move r } }
+            else { if adjust { q.sub(std.bigint.BigInt.one()) } else { move q } }
+        }
+        .Pow => {
+            if y.is_neg() { fail .Unsupported }
+            if y.is_zero() { return "1" }
+            if x.is_zero() { return "0" }
+            if x.bit_len() == 1 {
+                if x.is_neg() && y.to_u64_wrapping() & 1 != 0 { return "-1" }
+                return "1"
+            }
+            // abs(x) >= 2**(bit_len(x)-1). This lower bound catches
+            // explosive powers before allocating the intermediate.
+            let n = y.to_u64_checked() catch { _ => fail .Limit }
+            if n > (INTEGER_BITS-1)/(x.bit_len()-1) { fail .Limit }
+            x.pow(n.to_u32())
+        }
+        .LShift | .RShift => {
+            if y.is_neg() { fail .Unsupported }
+            if x.is_zero() { return "0" }
+            let n = y.to_u64_checked() catch { _ => std.u64.MAX }
+            if op == .LShift {
+                if n > INTEGER_BITS-x.bit_len() { fail .Limit }
+                x.shl(n)
+            } else {
+                if n >= x.bit_len() { return if x.is_neg() { "-1" } else { "0" } }
+                x.shr(n)
+            }
+        }
+        .MatMult | .Div => fail .Unsupported,
+    }
+    integer_format(value)?
+}
