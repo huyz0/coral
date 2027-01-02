@@ -139,8 +139,7 @@ def main(path):
     print('fn gb_ranges() -> str { "'+packed+'" }')
     pairs = []
     packed_cells = []
-    overflow = {}
-    for i, name in enumerate(NAMES):
+    for name in NAMES:
         table = mapping(name)
         cells = []
         for key in slots(name):
@@ -148,24 +147,22 @@ def main(path):
             if len(value) == 2:
                 if value not in pairs:
                     pairs.append(value)
-                code = 0x110000+pairs.index(value)
+                code = 0x30000+pairs.index(value)
             else:
                 code = ord(value) if value else 0
-            # Surrogates cannot be decoder results. Use their slots for
-            # supplementary scalars and two-scalar combination indices.
-            if 0xd800 <= code <= 0xdfff:
-                raise ValueError("surrogate in source mapping")
-            if code > 0xffff:
-                code = overflow.setdefault(code, 0xd800 + len(overflow))
-                if code > 0xdfff:
-                    raise ValueError("CJK overflow table exhausted")
-            cells.append(f"{code:04x}")
+                if code >= 0x30000:
+                    raise ValueError("scalar overlaps pair indices")
+            # Three printable six-bit digits preserve fixed-time lookup.
+            # Double backslashes only when emitting the Blood literal.
+            if code >= 0x40000:
+                raise ValueError("pair index overflow")
+            cells.append("".join(chr(48 + ((code >> i) & 63)) for i in (12, 6, 0)))
         if table:
             raise ValueError((name, table))
         print(f"fn cjk_{name}() -> u64 {{ {len(packed_cells)} }}")
         packed_cells.extend(cells)
-    print('fn cjk_cells() -> str { "'+"".join(packed_cells)+'" }')
-    print('fn cjk_overflow() -> str { "'+"".join(f"{n:06x}" for n in overflow)+'" }')
+    data = "".join(packed_cells).replace("\\", "\\\\")
+    print('fn cjk_cells() -> str { "'+data+'" }')
     print('fn cjk_combinations() -> str { "'+"".join(f"{ord(c):06x}" for pair in pairs for c in pair)+'" }')
 
 

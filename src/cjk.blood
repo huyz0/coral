@@ -64,16 +64,17 @@ fn variable_table(code: u64) -> u64 {
 // strings used by ordinary source files. Table bases count cells.
 fn mapped_cell(base: u64, i: u64) -> u64 {
     let data = cjk_cells()
-    let start = 4*(base+i)
-    let point: u64 = 0
-    for j in 0..4 { point = point*16 + lit_digit(data.byte(start+j)) }
-    if point >= 0xd800 && point <= 0xdfff {
-        return cjk_cell(cjk_overflow(), point-0xd800)
-    }
+    let start = 3*(base+i)
+    let a = data.byte(start).to_u64()-48
+    let b = data.byte(start+1).to_u64()-48
+    let c = data.byte(start+2).to_u64()-48
+    let point = (a*64+b)*64+c
+    // The packed pair range maps to the shared decoder sentinel.
+    if point >= 0x30000 { return point+0xe0000 }
     point
 }
 
-// Ranges, overflow values and combination pairs retain six digits.
+// Ranges and combination pairs retain six digits.
 fn cjk_cell(table: str, i: u64) -> u64 {
     let point: u64 = 0
     let start = 6*i

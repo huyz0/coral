@@ -29,13 +29,11 @@ def inventory():
     tables = dict(re.findall(pattern, source))
     ranges = tables.pop("gb_ranges")
     pairs = tables.pop("cjk_combinations")
-    cells = tables.pop("cjk_cells")
-    extra = tables.pop("cjk_overflow")
-    require(not tables and len(extra) == 2008*6, "overflow inventory")
-    overflow = [int(extra[i:i+6], 16) for i in range(0, len(extra), 6)]
-    require(min(overflow) > 65535 and len(set(overflow)) == len(overflow), "overflow drift")
+    require(not tables, "unexpected hex data")
+    literal, = re.findall(r'fn cjk_cells\(\) -> str \{ ("[^"]+") \}', source)
+    cells = json.loads(literal)
+    require(all(48 <= ord(c) < 112 for c in cells), "invalid six-bit digit")
     tables = dict(re.findall(r'fn (\w+)\(\) -> u64 \{ (\d+) \}', source))
-    used = set()
     offset = 0
     require(set(tables) == {"cjk_"+n for n in codec_registry.CJK}, "table drift")
     totals = Counter()
@@ -43,7 +41,7 @@ def inventory():
     for name in sorted(codec_registry.CJK):
         require(int(tables["cjk_"+name]) == offset, name)
         size = 24832+(8836 if name.startswith("euc_j") else 0)
-        table = cells[offset*4:(offset+size)*4]
+        table = cells[offset*3:(offset+size)*3]
         offset += size
         singles = set()
         specials = {}
@@ -56,13 +54,12 @@ def inventory():
             else:
                 a, b = divmod(index-24832, 94)
                 raw = bytes([143, a+161, b+161])
-            point = int(table[4*index:4*index+4], 16)
-            if 0xd800 <= point <= 0xdfff:
-                used.add(point)
-                point = overflow[point-0xd800]
+            point = 0
+            for digit in table[3*index:3*index+3]:
+                point = (point << 6) | (ord(digit)-48)
             value = ""
-            if point >= 0x110000:
-                i = 12*(point-0x110000)
+            if point >= 0x30000:
+                i = 12*(point-0x30000)
                 value = chr(int(pairs[i:i+6], 16))+chr(int(pairs[i+6:i+12], 16))
             elif point or not index:
                 value = chr(point)
@@ -81,7 +78,7 @@ def inventory():
             if value and (len(value) == 2 or len(raw) == 3 or point > 65535):
                 specials.setdefault((len(raw), len(value), point > 65535), raw)
         examples[name] = list(specials.values())
-    require(len(cells) == 4*offset and len(used) == len(overflow), "unused CJK data")
+    require(len(cells) == 3*offset, "unused CJK data")
     # Strict GB18030 includes a pointer gap and a final unassigned tail.
     bounds = [int(ranges[i:i+6], 16) for i in range(0, len(ranges), 6)]
     require(len(bounds) == 414, "range count")
