@@ -1082,7 +1082,7 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
     if complete && p.failure is .Other {
-        if rejected_raise(p) { return syntax_token(p, source, file, "invalid syntax", mode)? }
+        if rejected_definition(p) || rejected_raise(p) { return syntax_token(p, source, file, "invalid syntax", mode)? }
         if (p.at("EXCLAMATION") || p.at("SEMI")) && !p.in_replacement && i > 0 {
             let t = p.stream.tokens[i-1]
             if infix(t.exact).is_some() || (t.kind == "NAME" && source.normalized[t.start..t.end] == "else") {
