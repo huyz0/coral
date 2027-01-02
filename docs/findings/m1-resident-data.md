@@ -1,7 +1,7 @@
 # M1 follow-up on CLI startup and resident memory
 
 Compare merged M1 `4ffc7a6` with `08cb516` on the [exit audit](m1-exit.md)
-inputs. The candidate used about 3.6% less time across the eight CLI
+inputs. The candidate used about 3.5% less time across the eight CLI
 workloads and 420–560 KiB less median peak RSS. This comparison uses
 the measured pair ratios below. It does not establish general interpreter
 throughput. Dedicated-host tail latency and memory qualification remain open.
@@ -108,7 +108,8 @@ three sessions against merged M1. Individual p95 times rose for bad-16
 and dense-32. Both 35-case scale runs kept 30 comparable and five
 unsupported cases. One deliberate mutation invalidated its whole run.
 
-For a separate comparison with `30ae4fb`, repeat the eight CLI cases
+In the following investigations ratios divide the candidate by the
+reference. Lower values favor the candidate. For a separate comparison with `30ae4fb`, repeat the eight CLI cases
 with three engines (old, merged M1 and candidate). Add seven paired
 workloads against merged M1. Five use a coding declaration, one comment
 with 32,000 repetitions and a print of 42. The repeated strings are
@@ -119,7 +120,7 @@ then 5501–5503 pinned to CPU 2 with fresh byte-identical executable
 copies per session. Each series measured 11,400 launches after warmups.
 
 Relative to `30ae4fb`, median peak RSS in the first series stayed
-8–40 KiB higher on dense files and fell 60–72 KiB on malformed files.
+12–40 KiB higher on dense files and fell 60–72 KiB on malformed files.
 The p95 RSS increases of roughly 9–17% relative to this older baseline
 fell below 2% by median session ratio with pinned fresh copies. The
 first series also flagged p95 RSS on GBK, Big5-HKSCS and ISO-2022-JP
@@ -131,12 +132,15 @@ Across the five encoded workloads the median of session median time
 ratios ranged from 0.832 to 0.904 against merged M1. The LF and CRLF
 ratios were 1.008 and 1.042. CRLF p95 ratios of 1.823, 1.297 and 1.112
 triggered investigation. The pinned repeats gave a median p95 ratio
-of 0.923 but a median time ratio of 1.065. Keep large CRLF workloads
-under observation.
+of 1.223 (2.076, 0.869 and 1.223) and a median time ratio of 1.065.
+Keep large CRLF workloads under observation.
 
 Pinned trials against `30ae4fb` flagged bad-32 and bad-64 p95 and
 bad-128 median time and CPU. Another three sessions with 500 measured
-pairs per workload and three warmups on CPU 2 did not sustain the
-threshold. Bad-128 median time ratios were 0.964, 1.004 and 0.991.
-Bad-64 p95 remained higher in two sessions. Keep these historical
+pairs per workload and three warmups on CPU 2, using the original
+executables, did not sustain those timing thresholds. Bad-128 median time ratios were 0.964, 1.004 and 0.991.
+Bad-64 p95 time remained higher in two sessions. In this 500-pair
+repeat, p95 RSS exceeded the historical baseline in all three sessions
+by 8.3–13.0% across the three malformed workloads. Preserve that
+regression alongside the fresh-copy results. Keep these historical
 comparisons separate from the release-to-release results.
