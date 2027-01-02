@@ -267,6 +267,7 @@ fn Scanner.fill(mut scanner: Scanner, text: str, mut tokens: Vec<Token>, target:
 pub fn scan(move source: Source) -> TokenStream fails { ScanError } {
     let stream = start_stream(move source)?
     let scanner = Scanner { layout: new_layout(), public_tokens: stream.source.public_tokens }
+    scanner.modes.public_fields = stream.source.public_tokens
     scanner.fill(stream.source.normalized, mut stream.tokens, std.u64.MAX)?
     if stream.source.token_lines {
         // A comment-only readline stays blank even when an internal CR

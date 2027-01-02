@@ -99,12 +99,9 @@ def check(stage, exe):
                         require(compare_issue(error | change, "ok", json.loads(wire)) != "match", key)
                 engine.cli(row, stage, raw)
                 require(row["file"] == row["command"] == "match", row)
-            if valid or public:
-                records.append((raw, further.token_wire(exe, path, raw)[0]))
-            else:
-                # Tokenize accepts these streams, but Coral's public scanner
-                # refuses them. Count the gap separately on both engines.
-                require(tokens(raw) and invoke(exe, path, "records")[0] == "refused", key)
+            records.append((raw, further.token_wire(exe, path, raw)[0]))
+            # Preserve the original twelve strict scanner refusals separately.
+            if not valid and not public:
                 refused.append(raw)
             checks.append((requests, wires))
     return checks, trees, records, refused
@@ -133,9 +130,9 @@ def main():
     vm = further.vm(checks, trees, records)
     refusal_tests(refused)
     require(len(checks) == 36 and len(refused) == 12 and
-            vm == dict(requests=72, trees=18, token_streams=24), vm)
+            vm == dict(requests=72, trees=18, token_streams=36), vm)
     require(shadow == dict(valid=25, invalid=80, tokenizer_only=10), shadow)
-    print(json.dumps(dict(vm=vm, file=18, command=18, token_refusals=len(refused),
+    print(json.dumps(dict(vm=vm, file=18, command=18, strict_refusals=len(refused), token_refusals=0,
                           shadow=shadow, witnessed=len(prior),
                           remaining=Counter(table[k][1] for k in table.keys() - prior),
                           witnesses=[k for k, line, *_ in cases() if line])))
