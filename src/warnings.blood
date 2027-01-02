@@ -100,9 +100,63 @@ fn Arena.nonzero_literal(a: Arena, id: ExprId) -> bool {
             return n != 0.0
         }
     }
-    let .Some(n) = a.small_integer(id) else { return false }
-    n != 0
+    let .Some(n) = a.real_operand(id) else { return false }
+    n != 0.0
 }
+// Keep the base of a floating power through nested arithmetic. The
+// constant folder leaves overflow to the runtime, but folds underflow.
+fn Arena.real_operand(a: Arena, root: ExprId) -> Option<f64> {
+    let pending: Vec<FoldStep> = [FoldStep { id: root }]
+    let values: Vec<f64> = []
+    while !pending.is_empty() {
+        let .Some(step) = pending.try_pop() else { return .None }
+        match a.expressions[step.id.index].node {
+            .Constant { value, .. } => {
+                if value is .Float(text) {
+                    let n = std.num.parse_f64(text) catch { _ => return .None }
+                    values.push(n)
+                } else {
+                    let .Some(n) = a.small_integer(step.id) else { return .None }
+                    values.push(n.to_f64())
+                }
+            }
+            .UnaryOp { op, operand } => {
+                if step.finish {
+                    let .Some(n) = values.try_pop() else { return .None }
+                    if op == .USub { values.push(-n) }
+                    else if op == .UAdd { values.push(n) }
+                    else { return .None }
+                } else {
+                    pending.push(FoldStep { id: step.id, finish: true })
+                    pending.push(FoldStep { id: operand })
+                }
+            }
+            .BinOp { left, op, right } => {
+                if !step.finish {
+                    pending.push(FoldStep { id: step.id, finish: true })
+                    pending.push(FoldStep { id: right })
+                    pending.push(FoldStep { id: left })
+                    continue
+                }
+                let .Some(y) = values.try_pop() else { return .None }
+                let .Some(x) = values.try_pop() else { return .None }
+                if op == .Add { values.push(x+y) }
+                else if op == .Sub { values.push(x-y) }
+                else if op == .Mult { values.push(x*y) }
+                else if op == .Div && y != 0.0 { values.push(x/y) }
+                else if op == .Pow {
+                    if x == 0.0 && y < 0.0 { return .None }
+                    let z = std.f64.pow(x, y)
+                    if std.f64.is_finite(x) && !std.f64.is_finite(z) { return .None }
+                    values.push(z)
+                } else { return .None }
+            }
+            _ => return .None
+        }
+    }
+    values.try_pop()
+}
+
 fn magnitude_bits(n: i64) -> u64 {
     let value = if n < 0 { -n } else { n }
     let bits: u64 = 0
@@ -174,14 +228,7 @@ fn Arena.folded_binary(a: Arena, op: Binary, x: ExprId, y: ExprId, left: str, ri
     }
     if op == .Pow && left == "float" {
         let .Some(exponent) = a.small_integer(y) else { return "" }
-        let current = x
-        // Only the magnitude matters for integral exponents.
-        while a.expressions[current.index].node is .UnaryOp { operand, .. } {
-            current = operand
-        }
-        let .Constant { value, .. } = a.expressions[current.index].node else { return "" }
-        let .Float(text) = value else { return "" }
-        let base = std.num.parse_f64(text) catch { _ => return "" }
+        let .Some(base) = a.real_operand(x) else { return "" }
         if exponent < 0 && base == 0.0 { return "" }
         // Overflow defers the operation to runtime. Underflow to zero
         // still gives a constant, as does an already infinite literal.
