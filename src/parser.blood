@@ -218,11 +218,15 @@ fn print_body(mut p: Parser) -> Vec<coral.ast.StmtId> fails { EvalError } {
     while !p.at("ENDMARKER") {
         let start = p.start()
         if !p.at("NAME") { fail .Unsupported }
-        let id = p.stream.identity(p.cursor.index) catch { _ => fail .Unsupported }
-        if id != "print" { fail .Unsupported }
+        // The literal spelling is already normalized. Other spellings
+        // still require NFKC before the restricted evaluator can accept them.
+        if !p.at_word("print") {
+            let id = p.stream.identity(p.cursor.index) catch { _ => fail .Unsupported }
+            if id != "print" { fail .Unsupported }
+        }
         p.advance()?
         let name = p.location(start)
-        let func = p.arena.expr(.Name { id: move id, ctx: .Load }, name)
+        let func = p.arena.expr(.Name { id: "print", ctx: .Load }, name)
         p.expect("LPAR")?
         let arg = expression(mut p, 0)?
         p.expect("RPAR")?

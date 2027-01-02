@@ -150,7 +150,9 @@ pub fn main() -> u8 fails { std.sys.IoError, EvalError } {
                 s
             }
         }
-        if !command && source.decoded.count("\r") != source.decoded.count("\r\n") {
+        // File normalization removes exactly one byte per CRLF pair.
+        // Any additional CR needs the original physical line boundaries.
+        if !command && source.decoded.count("\r") != source.decoded.len()-source.normalized.len() {
             source = source_text(source.decoded) catch { _ => fail EvalError.Unsupported }
         }
         let issue: Option<Diagnostic> = .None

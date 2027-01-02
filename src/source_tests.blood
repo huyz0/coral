@@ -108,3 +108,19 @@ test "source single byte inputs are bounded" {
         else { assert result is .Err(.InvalidUtf8) }
     }
 }
+
+test "UTF-8 scalar widths cross a checkpoint with and without carriage returns" {
+    let prefix = ""
+    for _ in 0..63 { prefix.push("a") }
+    for newline in ["\n", "\r\n", "\r"] {
+        let s = source_text("${prefix}é界🌊${newline}x")?
+        assert s.at_column(1, 64)?.utf8_column == 65
+        assert s.at_column(1, 65)?.utf8_column == 68
+        assert s.at_column(1, 66)?.utf8_column == 72
+        assert (try s.at_decoded(64)).is_err()
+        assert (try s.at_decoded(67)).is_err()
+        assert (try s.at_decoded(71)).is_err()
+        assert s.at_normalized(73)?.decoded == 72 + newline.len()
+        assert s.at_column(2, 0)?.normalized == 73
+    }
+}

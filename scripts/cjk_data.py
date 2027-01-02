@@ -138,21 +138,33 @@ def main(path):
     packed = "".join(f"{pos:06x}{point:06x}" for pos, point in ranges)
     print('fn gb_ranges() -> str { "'+packed+'" }')
     pairs = []
-    for i, name in enumerate(NAMES):
+    packed_cells = []
+    for name in NAMES:
         table = mapping(name)
         cells = []
         for key in slots(name):
             value = table.pop(key, "")
+            if any(0xd800 <= ord(c) <= 0xdfff for c in value):
+                raise ValueError("surrogate in source mapping")
             if len(value) == 2:
                 if value not in pairs:
                     pairs.append(value)
-                code = 0x110000+pairs.index(value)
+                code = 0x30000+pairs.index(value)
             else:
                 code = ord(value) if value else 0
-            cells.append(f"{code:06x}")
+                if code >= 0x30000:
+                    raise ValueError("scalar overlaps pair indices")
+            # Three printable six-bit digits preserve fixed-time lookup.
+            # Double backslashes only when emitting the Blood literal.
+            if code >= 0x40000:
+                raise ValueError("pair index overflow")
+            cells.append("".join(chr(48 + ((code >> i) & 63)) for i in (12, 6, 0)))
         if table:
             raise ValueError((name, table))
-        print('fn cjk_'+name+'() -> str { "'+"".join(cells)+'" }')
+        print(f"fn cjk_{name}() -> u64 {{ {len(packed_cells)} }}")
+        packed_cells.extend(cells)
+    data = "".join(packed_cells).replace("\\", "\\\\")
+    print('fn cjk_cells() -> str { "'+data+'" }')
     print('fn cjk_combinations() -> str { "'+"".join(f"{ord(c):06x}" for pair in pairs for c in pair)+'" }')
 
 
