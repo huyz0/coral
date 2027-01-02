@@ -1,0 +1,99 @@
+namespace coral
+
+fn decimal_order(a: str, b: str) -> i64 {
+    if a == b { return 0 }
+    let neg = a.starts_with("-")
+    if neg != b.starts_with("-") { return if neg { -1 } else { 1 } }
+    let less = a.len() < b.len()
+    if a.len() == b.len() {
+        for i in 0..a.len() {
+            if a.byte(i) != b.byte(i) { less = a.byte(i) < b.byte(i); break }
+        }
+    }
+    if neg == less { 1 } else { -1 }
+}
+
+fn units_order(a: Vec<u64>, b: Vec<u64>) -> i64 {
+    for i in 0..a.len() {
+        if i == b.len() || a[i] > b[i] { return 1 }
+        if a[i] < b[i] { return -1 }
+    }
+    if b.len() > a.len() { -1 } else { 0 }
+}
+
+// Called only for ordered reals. Compare the integer to the exact
+// truncated float before considering any fractional remainder.
+fn mixed_order(a: str, b: f64) -> i64 {
+    if std.f64.is_infinite(b) { return if b > 0.0 { -1 } else { 1 } }
+    let .Value(n) = float_integer(b) else { return 0 }
+    let result = decimal_order(a,n.digits)
+    if result != 0 || b == std.f64.trunc(b) { return result }
+    if b < 0.0 { 1 } else { -1 }
+}
+
+fn real_order(a: Scalar, b: Scalar) -> i64 {
+    if integral(a) {
+        if integral(b) { return decimal_order(a.digits,b.digits) }
+        return mixed_order(a.digits,b.real)
+    }
+    if integral(b) { return -mixed_order(b.digits,a.real) }
+    if a.real > b.real { 1 } else if a.real < b.real { -1 } else { 0 }
+}
+
+fn contains_units(a: Vec<u64>, b: Vec<u64>) -> bool {
+    if a.is_empty() { return true }
+    if a.len() > b.len() { return false }
+    for i in 0..(b.len()-a.len()+1) {
+        let n: u64 = 0
+        while n < a.len() && a[n] == b[i+n] { n += 1 }
+        if n == a.len() { return true }
+    }
+    false
+}
+
+fn value_compare(pool: ValuePool, op: coral.ast.Comparison, a: Handle, b: Handle)
+    -> Outcome fails { EvalError } {
+    let x: view Scalar = pool.objects[a.index]
+    let y: view Scalar = pool.objects[b.index]
+    if op == .Is || op == .IsNot {
+        let same = a == b || (x.family == .Type && y.family == .Type && x.digits == y.digits)
+        return truth_result(same == (op == .Is))
+    }
+    if op == .In || op == .NotIn {
+        if !sequence_value(y) { return fault("TypeError", "argument of type '${scalar_name(y)}' is not iterable") }
+        if y.family == .Bytes && integral(x) {
+            let n = std.num.parse_u64(x.digits) catch { _ => 256 }
+            if n > 255 { return fault("ValueError", "byte must be in range(0, 256)") }
+            return truth_result(contains_units([n],y.units) == (op == .In))
+        }
+        if x.family != y.family {
+            if y.family == .Text { return fault("TypeError", "'in <string>' requires string as left operand, not ${scalar_name(x)}") }
+            return fault("TypeError", "a bytes-like object is required, not '${scalar_name(x)}'")
+        }
+        return truth_result(contains_units(x.units,y.units) == (op == .In))
+    }
+    let equality = op == .Eq || op == .NotEq
+    let order: i64 = 0
+    if numeric(x) && numeric(y) && (equality || (x.family != .Complex && y.family != .Complex)) {
+        if std.f64.is_nan(x.real) || std.f64.is_nan(y.real) || x.imag != y.imag { return truth_result(op == .NotEq) }
+        order = real_order(x,y)
+    } else if sequence_value(x) && x.family == y.family {
+        order = units_order(x.units,y.units)
+    } else if equality {
+        let same = a == b || (x.family == .Type && y.family == .Type && x.digits == y.digits)
+        return truth_result(same == (op == .Eq))
+    } else {
+        let sign = match op { .Lt => "<", .LtE => "<=", .Gt => ">", _ => ">=" }
+        return fault("TypeError", "'${sign}' not supported between instances of '${scalar_name(x)}' and '${scalar_name(y)}'")
+    }
+    truth_result(match op { .Eq => order == 0, .NotEq => order != 0, .Lt => order < 0,
+        .LtE => order <= 0, .Gt => order > 0, .GtE => order >= 0, _ => fail .Unsupported })
+}
+
+test "M2 scalar comparison" {
+    let p = value_pool()
+    let .Ok(x) = value_literal(mut p, .Int("9007199254740993"))? else { fail EvalError.Unsupported }
+    let .Ok(y) = value_literal(mut p, .Float("9007199254740992.0"))? else { fail EvalError.Unsupported }
+    let .Ok(z) = value_compare(p,.Gt,x,y)? else { fail EvalError.Unsupported }
+    assert z.index == 2
+}

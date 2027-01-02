@@ -1,0 +1,88 @@
+namespace coral
+
+fn trace_columns(text: str) -> u64 {
+    let table = traceback_widths()
+    let at: u64 = 0
+    let width: u64 = 0
+    while at < text.len() {
+        let c = std.text.decode_char(text, at)
+        width += field_at(table, row_at(table, c.c.to_u64())+6)
+        at += c.len
+    }
+    width
+}
+
+// CPython 3.12 highlights the operator between the two operand spans.
+// Parentheses are outside the child nodes' AST byte ranges.
+fn operator_marks(text: str) -> str {
+    let source = source_text(text) catch { _ => return "" }
+    let tree = parse_input(move source, .Eval) catch { _ => return "" }
+    let .Expression(root) = tree.root else { return "" }
+    let .Some(expr) = tree.arena.expression(root) else { return "" }
+    let .BinOp { left, op, right } = expr.node else { return "" }
+    let .Some(lhs) = tree.arena.expression(left) else { return "" }
+    let .Some(rhs) = tree.arena.expression(right) else { return "" }
+    let .Some(i) = lhs.span.end_col_offset else { return "" }
+    let end = rhs.span.col_offset
+    let start = i
+    while start < end && (text.byte(start) == 41 || text.byte(start) <= 32) { start += 1 }
+    if start >= end || end > text.len() { return "" }
+    let n: u64 = if start+1 < end && text.byte(start+1) > 32 { 2 } else { 1 }
+    let before = trace_columns(text[0..start])
+    let total = trace_columns(text)
+    if total < before+n { return "" }
+    let result = "~".repeat(before)
+    result.push("^".repeat(n))
+    result.push("~".repeat(total-before-n))
+    result
+}
+
+fn runtime_traceback(source: str, file: str, command: bool, span: coral.ast.Span, fault: PyFault) -> str {
+    let out = "Traceback (most recent call last):\n  File \"${file}\", line ${span.lineno}, in <module>\n"
+    if !command {
+        let start: u64 = 0
+        let line: u64 = 1
+        while line < span.lineno && start < source.len() {
+            if source.byte(start) == 10 { line += 1 }
+            start += 1
+        }
+        let end = start
+        while end < source.len() && source.byte(end) != 10 { end += 1 }
+        let first = start
+        while first < end && source.byte(first) <= 32 { first += 1 }
+        if end > first {
+            out.push("    ${source[first..end]}\n")
+            let i = start+span.col_offset
+            let j = end
+            let same = false
+            if span.end_lineno is .Some(last) && last == line {
+                same = true
+                if span.end_col_offset is .Some(col) && col <= end-start { j = start+col }
+            }
+            if first <= i && i < j && j <= end && source.is_char_boundary(i) && source.is_char_boundary(j) {
+                let part = source[i..j].clone()
+                let marks = if same { operator_marks(part) } else { "" }
+                if !marks.is_empty() || i > first || j < end {
+                    out.push("    ")
+                    out.push(" ".repeat(trace_columns(source[first..i])))
+                    if marks.is_empty() { marks = "^".repeat(trace_columns(part)) }
+                    out.push(marks)
+                    out.push("\n")
+                }
+            }
+        }
+    }
+    out.push(fault.category)
+    if !fault.message.is_empty() { out.push(": ${fault.message}") }
+    out.push("\n")
+    out
+}
+
+test "M2 scalar traceback" {
+    assert operator_marks("1 / 0") == "~~^~~"
+    assert operator_marks("'🌊' + 2") == "~~~~~^~~"
+    let issue = PyFault { category: "ZeroDivisionError", message: "division by zero" }
+    let span = coral.ast.Span { lineno: 2, col_offset: 6, end_lineno: .Some(2), end_col_offset: .Some(9) }
+    let msg = runtime_traceback("# hi\nprint(1/0)\n", "app.py", false, span, issue)
+    assert msg.ends_with("    print(1/0)\n          ~^~\nZeroDivisionError: division by zero\n")
+}

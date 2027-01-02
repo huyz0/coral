@@ -1,0 +1,108 @@
+namespace coral
+
+fn py_float(x: f64, component: bool) -> str {
+    if std.f64.is_nan(x) { return "nan" }
+    if std.f64.is_infinite(x) { return if x < 0.0 { "-inf" } else { "inf" } }
+    let s = ""
+    std.text.push_f64_shortest(mut s, x)
+    if (try s.find("e")) is .Ok(i) {
+        let neg = s.byte(i+1) == 45
+        let start = if neg { i+2 } else { i+1 }
+        let sign = if neg { "-" } else { "+" }
+        let pad = if s.len()-start == 1 { "0" } else { "" }
+        return "${s[0..i]}e${sign}${pad}${s[start..s.len()]}"
+    }
+    if component && s.ends_with(".0") { return s[0..s.len()-2].clone() }
+    s
+}
+
+fn py_complex(x: f64, y: f64) -> str {
+    let b = py_float(y, true)
+    if std.f64.to_bits(x) == 0 { return "${b}j" }
+    let a = py_float(x, true)
+    let sign = if b.starts_with("-") { "" } else { "+" }
+    "(${a}${sign}${b}j)"
+}
+
+fn quoted_units(v: Scalar) -> str {
+    let single = false
+    let double = false
+    for n in v.units {
+        if n == 39 { single = true }
+        if n == 34 { double = true }
+    }
+    let quote: u64 = if single && !double { 34 } else { 39 }
+    let bytes = v.family == .Bytes
+    let s = if bytes { "b" } else { "" }
+    let table = printable_ranges()
+    s.push_scalar(std.arena.narrow_u32(quote))
+    for n in v.units {
+        if n == quote || n == 92 {
+            s.push("\\")
+            s.push_scalar(std.arena.narrow_u32(n))
+        } else if n == 9 { s.push("\\t") }
+        else if n == 10 { s.push("\\n") }
+        else if n == 13 { s.push("\\r") }
+        else if (n >= 32 && n < 127) || (!bytes && n >= 128 && field_at(table, row_at(table, n)+6) != 0) {
+            s.push_scalar(std.arena.narrow_u32(n))
+        } else if n < 256 { s.push("\\x${std.text.fmt_hex_u64(n, 2)}") }
+        else if n < 65536 { s.push("\\u${std.text.fmt_hex_u64(n, 4)}") }
+        else { s.push("\\U${std.text.fmt_hex_u64(n, 8)}") }
+    }
+    s.push_scalar(std.arena.narrow_u32(quote))
+    s
+}
+
+fn integer_display_error() -> PyFault {
+    PyFault { category: "ValueError",
+        message: "Exceeds the limit (4300 digits) for integer string conversion; use sys.set_int_max_str_digits() to increase the limit" }
+}
+
+fn show_scalar(v: Scalar, quote: bool, mut output: str) -> Option<PyFault> {
+    match v.family {
+        .Null => output.push("None"),
+        .Ellipsis => output.push("Ellipsis"),
+        .Bool => output.push(if v.digits == "1" { "True" } else { "False" }),
+        .Int => {
+            let width = v.digits.len()
+            if v.digits.starts_with("-") { width -= 1 }
+            if width > 4300 { return .Some(integer_display_error()) }
+            output.push(v.digits)
+        }
+        .Float => output.push(py_float(v.real, false)),
+        .Complex => output.push(py_complex(v.real, v.imag)),
+        .Type => output.push("<class '${v.digits}'>"),
+        .Bytes => output.push(quoted_units(v)),
+        .Text => {
+            if quote { output.push(quoted_units(v)) }
+            else {
+                let s = ""
+                for i in 0..v.units.len() {
+                    let n = v.units[i]
+                    if n >= 0xd800 && n <= 0xdfff {
+                        let end = i+1
+                        while end < v.units.len() && v.units[end] >= 0xd800 && v.units[end] <= 0xdfff { end += 1 }
+                        let detail = if end > i+1 { "characters in position ${i}-${end-1}" }
+                            else { "character '\\u${std.text.fmt_hex_u64(n, 4)}' in position ${i}" }
+                        return .Some(PyFault { category: "UnicodeEncodeError",
+                            message: "'utf-8' codec can't encode ${detail}: surrogates not allowed" })
+                    }
+                    s.push_scalar(std.arena.narrow_u32(n))
+                }
+                output.push(s)
+            }
+        }
+    }
+    .None
+}
+
+fn value_print(pool: ValuePool, x: Handle, mut output: str) -> Option<PyFault> fails { EvalError } {
+    show_scalar(pool.objects[x.index], false, mut output)
+}
+
+test "M2 scalar text and bytes" {
+    let s = ""
+    assert show_scalar(text_scalar("🌊\n"), true, mut s) is .None
+    assert s == "'🌊\\n'"
+    assert quoted_units(Scalar { family: .Bytes, units: [255, 0] }) == "b'\\xff\\x00'"
+}

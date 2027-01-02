@@ -1,0 +1,156 @@
+namespace coral
+
+// A pool owns immutable scalar payloads for one execution. Handles survive
+// vector growth and frame snapshots. These indices are not C ABI pointers.
+@derive(Copy, Eq)
+struct Handle { index: u64 }
+
+@derive(Copy, Eq)
+enum Family { Null, Ellipsis, Bool, Int, Float, Complex, Text, Bytes, Type }
+
+struct Scalar {
+    family: Family, digits: str = "", real: f64 = 0.0, imag: f64 = 0.0,
+    units: Vec<u64> = []
+}
+
+struct ValuePool {
+    objects: Vec<Scalar> = [], small: Vec<u64> = [], payload: u64 = 0
+}
+struct PyFault { category: str, message: str, args: Option<Vec<str>> = .None }
+enum Outcome { Ok(Handle), Raise(PyFault) }
+
+fn pool_snapshot(pool: ValuePool) -> ValuePool { pool.clone() }
+
+fn value_pool() -> ValuePool {
+    ValuePool { objects: [
+        Scalar { family: .Null },
+        Scalar { family: .Bool, digits: "0" },
+        Scalar { family: .Bool, digits: "1" },
+        Scalar { family: .Ellipsis }
+    ] }
+}
+
+fn truth_result(b: bool) -> Outcome {
+    .Ok(Handle { index: if b { 2 } else { 1 } })
+}
+
+fn ValuePool.store(mut p: ValuePool, move x: Scalar) -> Outcome fails { EvalError } {
+    // Pool-local integer singletons. Zero is not an integer handle.
+    if x.family == .Int && x.digits.len() <= 3 {
+        let n = std.num.parse_i64(x.digits) catch { _ => fail .Unsupported }
+        if n >= -5 && n <= 256 {
+            let i = (n+5).to_u64()
+            while p.small.len() <= i { p.small.push(0) }
+            if p.small[i] != 0 { return .Ok(Handle { index: p.small[i] }) }
+            p.small[i] = p.objects.len()
+        }
+    }
+    let size = x.units.len()*8 + x.digits.len()
+    if size > 67108864-p.payload || p.objects.len() >= 1048576 { fail .Limit }
+    p.payload += size
+    let h = Handle { index: p.objects.len() }
+    p.objects.push(move x)
+    .Ok(h)
+}
+
+fn fault(category: str, message: str) -> Outcome {
+    .Raise(PyFault { category: category.clone(), message: message.clone() })
+}
+
+fn scalar_name(v: Scalar) -> str {
+    match v.family {
+        .Null => "NoneType", .Ellipsis => "ellipsis", .Bool => "bool",
+        .Int => "int", .Float => "float", .Complex => "complex",
+        .Text => "str", .Bytes => "bytes", .Type => "type"
+    }
+}
+
+fn text_scalar(s: str) -> Scalar {
+    let units: Vec<u64> = []
+    let at: u64 = 0
+    while at < s.len() {
+        let ch = std.text.decode_char(s, at)
+        units.push(ch.c.to_u64())
+        at += ch.len
+    }
+    Scalar { family: .Text, units: move units }
+}
+
+fn value_truth(pool: ValuePool, x: Handle) -> bool {
+    let v: view Scalar = pool.objects[x.index]
+    match v.family {
+        .Null => false, .Bool | .Int => v.digits != "0",
+        .Float | .Complex => v.real != 0.0 || v.imag != 0.0,
+        .Text | .Bytes => !v.units.is_empty(), _ => true
+    }
+}
+
+fn decimal_scalar(digits: str) -> Scalar {
+    Scalar { family: .Int, digits: digits.clone() }
+}
+
+fn value_bounded(pool: ValuePool, x: Handle) -> i64 fails { EvalError } {
+    let v: view Scalar = pool.objects[x.index]
+    if v.family != .Int { fail .Unsupported }
+    let n = std.num.parse_i64(v.digits) catch { _ => fail .Limit }
+    if n > 1000000000 || n < -1000000000 { fail .Limit }
+    n
+}
+
+fn value_literal(mut pool: ValuePool, literal: coral.ast.Literal) -> Outcome fails { EvalError } {
+    match literal {
+        .Null => .Ok(Handle { index: 0 }),
+        .Ellipsis => .Ok(Handle { index: 3 }),
+        .Bool(v) => truth_result(v),
+        .Text(s) => pool.store(text_scalar(s))?,
+        .CodePoints(units) => pool.store(Scalar { family: .Text, units: units.clone() })?,
+        .Bytes(data) => {
+            let units: Vec<u64> = []
+            for c in data { units.push(c.to_u64()) }
+            pool.store(Scalar { family: .Bytes, units: move units })?
+        }
+        .Int(digits) => {
+            if digits.is_empty() { fail .Unsupported }
+            for i in 0..digits.len() {
+                if !std.text.is_ascii_digit(digits.byte(i)) { fail .Unsupported }
+            }
+            let i: u64 = 0
+            while i+1 < digits.len() && digits.byte(i) == 48 { i += 1 }
+            pool.store(decimal_scalar(digits[i..digits.len()].clone()))?
+        }
+        .RadixInt(s) => {
+            if s.len() < 3 { fail .Unsupported }
+            let base: u32 = match s.byte(1) { 88 | 120 => 16, 79 | 111 => 8, 66 | 98 => 2, _ => fail .Unsupported }
+            let digits = s[2..s.len()].clone().replace("_", "")
+            if digits.len() > 131072 { fail .Limit }
+            let n = std.bigint.BigInt.parse_radix(digits, base) catch { _ => fail .Unsupported }
+            if n.bit_len() > 131072 { fail .Limit }
+            pool.store(decimal_scalar(n.to_str()))?
+        }
+        .Float(s) => {
+            let n = std.num.parse_f64(s) catch { _ => fail .Unsupported }
+            pool.store(Scalar { family: .Float, real: n })?
+        }
+        .Imaginary(s) => {
+            let n = std.num.parse_f64(s) catch { _ => fail .Unsupported }
+            pool.store(Scalar { family: .Complex, imag: n })?
+        }
+    }
+}
+
+test "M2 scalar ownership" {
+    let pool = value_pool()
+    let .Ok(h) = value_literal(mut pool, .Int("000"))? else { fail EvalError.Unsupported }
+    assert value_bounded(pool, h)? == 0
+    assert !value_truth(pool_snapshot(pool), h)
+}
+
+test "M2 scalar float" {
+    let out = ""
+    let values: Vec<f64> = [0.0, -0.0, 1.0, 1e-5, 1e-4, 1e16, 1e15, 1.2, 0.1+0.2]
+    for x in values {
+        out.push(py_float(x, false))
+        out.push(",")
+    }
+    assert out == "0.0,-0.0,1.0,1e-05,0.0001,1e+16,1000000000000000.0,1.2,0.30000000000000004,"
+}
