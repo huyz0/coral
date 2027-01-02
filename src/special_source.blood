@@ -37,7 +37,14 @@ fn buffer_source(raw: [u8], exec: bool) -> Source fails { SourceError } {
     if special_selection(raw).is_none() { return source_bytes(raw)? }
     if std.bytes.find_byte(raw, 0, raw.len(), 0) < raw.len() { fail .NullByte }
     let bytes = special_input(raw, exec)
-    source_bytes(bytes)?
+    let s = source_bytes(bytes)?
+    // A raw NUL was rejected above. A scalar NUL produced by the
+    // decoder instead terminates the compiler's UTF-8 input buffer.
+    if s.decoded.contains("\0") {
+        let stop = std.bytes.find_byte(std.bytes.of_str(s.decoded), 0, s.decoded.len(), 0)
+        return source_text(s.decoded[0..stop])?
+    }
+    s
 }
 
 // The native file reader consumes its declaration in ASCII. It opens
@@ -87,6 +94,7 @@ fn special_tokens(raw: [u8], code: u64) -> Source fails { SourceError } {
         while start < end {
             let part = SpecialBuffer {}
             let ok = special_run(raw[start..end], code, mut part)
+            if part.surrogate != 0 { fail .InvalidSequence(start+part.at) }
             text.push(part.text)
             for offset in part.ends { ends.push(start+offset) }
             if ok || code == 7 { start = end; break }

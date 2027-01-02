@@ -158,9 +158,8 @@ fn character_issue(s: Source, file: str, at: u64) -> Option<Diagnostic> fails { 
     let n = ch.c.to_u64()
     let code = std.text.fmt_hex_u64_upper(n, 4)
     let msg = "invalid non-printable character U+$code"
-    if n >= 32 && !(n >= 127 && n <= 160) && n != 173 && n != 65279 &&
-        !(n >= 8192 && n <= 8207) && !(n >= 8232 && n <= 8239) &&
-        !(n >= 8287 && n <= 8303) && !std.text.is_whitespace(ch.c) {
+    let table = printable_ranges()
+    if field_at(table, row_at(table, n)+6) != 0 {
         if n < 128 { return .None }
         msg = "invalid character '${s.normalized[at..at+ch.len]}' (U+$code)"
     }
