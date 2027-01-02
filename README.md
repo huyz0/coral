@@ -2,11 +2,19 @@
 
 An experimental, standalone implementation of Python in [Blood](https://github.com/anomalyco/blood). CPython is the **behavioral oracle**, not an embedded interpreter or a runtime dependency.
 
-## Current status · M1 frontend in progress
+## Current status · M2 execution core
 
-Coral parses complete bounded print modules before evaluation, including comments and line continuations. The [coverage ledger](docs/parity.md) separates token support, AST comparison and executable behavior. F-string evaluation remains unsupported.
+Coral lowers supported modules to verified stack instructions and runs
+them in a generic Blood interpreter. Try
+`build/coral -c 'print(-3 // 2, -3 % 2, 2**80)'` after building.
+The [execution report](docs/findings/m2-execution.md) describes scalar
+values, selected builtins, runtime exceptions, recovery and limits.
+The [coverage ledger](docs/parity.md) distinguishes frontend and execution
+results. The bounded arithmetic API remains available for regression tests.
 
-Coral evaluates a small, explicit subset: top-level `print(expression)` statements, decimal integers with magnitude up to 10^9, unary plus/minus, multiplication, addition, subtraction and parentheses. It does not yet implement Python's full numeric semantics, grammar, exceptions, side effects, object model, standard library or C extension ABI. Unsupported statements and out-of-range intermediate values are rejected; these errors are not yet CPython-compatible. Do not use Coral in production or execute untrusted programs.
+Assignments, general function calls, class definitions, f-string evaluation
+and most of the Python runtime remain unsupported. Do not use Coral in
+production or run untrusted programs.
 
 ## Reproducible development
 
@@ -36,7 +44,7 @@ python3 scripts/oracle.py --native build/coral
 
 The harness runs exact CPython to generate expected stdout for deterministic positive cases, then compiles and executes those expectations as Blood tests. Native mode adds byte-for-byte stdout/stderr/exit-status comparisons. The generated test file is temporary, not production runtime code. No CPython installation is modified.
 
-## Next milestones
+## Milestone roadmap
 
 1. M1: Tokenizer (UTF-8, newline/indentation, comments, literal forms), CPython token oracle, complete Python 3.12 PEG grammar/AST parity (incremental grammar coverage).
 2. M2: Bytecode or internal IR, values, arbitrary-precision int, float, bool/None, string and bytes, exceptions and source ranges; differential unit and CLI tests. Distinguish semantics from unsupported cases.

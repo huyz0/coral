@@ -97,3 +97,14 @@ per thread. On a shared host check free space first and avoid parallel timed
 runs. Record contention. If an interface changes, rerun dependent evidence
 on current main before integration. Follow the [workflow](../workflow.md)
 for publication and archival. Never count reference generation as runtime parity.
+
+## M2 execution wave
+
+Start from `bbdf135`. The implementation owner has the machine and
+`src/coral.blood`. The schema thread owns only `src/integer*.blood`
+as an additional implementation owner. Signed arithmetic needs an
+independent generated numeric matrix and can be verified in isolation
+while the machine consumes the shared handle interface. The coordinator
+owns that interface, value operations, exception rendering, public
+differentials, gates and docs. The reviewer owns private probes only.
+Use separate caches and checkouts, one timed workload at a time.

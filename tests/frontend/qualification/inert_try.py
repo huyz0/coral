@@ -1,4 +1,4 @@
-"""Run after a release build. Only generated pass-only controls execute on CPython."""
+"""Run after a release build. Execute only pass controls and the fixed else print on CPython."""
 from itertools import product
 import json
 from pathlib import Path
@@ -95,6 +95,9 @@ def main():
                     if accepted:
                         expected = launch(stage, (sys.executable, "-ISB"), args)
                         require(expected == (0, b"", b""), (text, expected))
+                    elif text == "try: pass\nexcept: pass\nelse: print(1)":
+                        expected = launch(stage, (sys.executable, "-ISB"), args)
+                        require(expected == (0, b"1\n", b""), (text, expected))
                     require(launch(stage, (ROOT/"build/coral",), args) == expected, (text, args))
                 items.append((raw, accepted))
         for i, text in enumerate(("try: pass", "try: pass\nexcept: pass\nexcept E: pass",
@@ -107,7 +110,7 @@ def main():
     tests = [vm_test(items[i:i+5], i) for i in range(0, len(items), 5)]
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as folder:
         engine.run_vm(Path(folder), "namespace coral\n" + "\n".join(tests), len(tests))
-    print(json.dumps(dict(directFiles=8, generatedLaunches=52, atomicRefusals=32, invalidLaunches=10, vm=50)))
+    print(json.dumps(dict(directFiles=8, generatedLaunches=52, atomicRefusals=30, elseLaunches=2, invalidLaunches=10, vm=50)))
 
 
 if __name__ == "__main__":

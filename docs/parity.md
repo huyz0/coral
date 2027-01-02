@@ -4,10 +4,17 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 
 | Surface | Current scope | Matched / inventory | Different | Unsupported | Skipped | Untested |
 | --- | --- | --- | --- | --- | --- | --- |
+| Native [M2 execution](findings/m2-execution.md) command | exact exit and both streams, including M0 | 287 / 287 | 0 | 0 | 0 | 0 |
+| Native M2 file | same sources and file-specific locations | 287 / 287 | 0 | 0 | 0 | 0 |
+| Native M2 transcripts | both modes, pause and counting combinations | 2296 / 2296 | 0 | 0 | 0 | 0 |
+| Native M2 source spans | mapped events across both modes | 3620 / 3620 | 0 | 0 | 0 | 0 |
+| Native M2 exception graphs | escaping runtime exceptions in both modes | 136 / 136 | 0 | 0 | 0 | 0 |
+| M2 bounded API controls | historical refusals, no Python parity credit | 54 / 54 | 0 | 0 | 0 | 0 |
+| Native M2 subclass probes | two user-defined reflected methods in both modes | 0 / 4 | 0 | 4 | 0 | 0 |
 | VM stdout | bounded positive arithmetic | 115 / 115 | 0 | 0 | 0 | 0 |
 | Native CLI `-c` | same inputs, stdout, stderr, exit | 115 / 115 | 0 | 0 | 0 | 0 |
 | Native file | two-print smoke program | 1 / 1 | 0 | 0 | 0 | 0 |
-| Native CLI [exploratory probes](findings/bootstrap.md) | including updated leading-zero refusal | 3 / 6 | 0 | 3 | 0 | 0 |
+| Native CLI [exploratory probes](findings/bootstrap.md) | including M2 promotion and power | 5 / 6 | 0 | 1 | 0 | 0 |
 | VM [source maps](findings/m1-02.md) | 34 maps and 14 rejection cases | 48 / 48 | 0 | 0 | 0 | 0 |
 | Native [source maps](findings/m1-02.md) | same inputs via Blood tests | 48 / 48 | 0 | 0 | 0 | 0 |
 | Native [AST model](findings/m1-07.md) | hand-built trees, target subtree and unary chains | 7 / 7 | 0 | 0 | 0 | 0 |
@@ -20,8 +27,8 @@ Target **100% of CPython 3.12.16**. No project-wide percentage is available. The
 | VM [f-string scanner](findings/m1-06.md) | 837 records and 20 rejects | 78 / 78 | 0 | 0 | 0 | 0 |
 | Native [f-string scanner](findings/m1-06.md) | same inventory via Blood tests | 78 / 78 | 0 | 0 | 0 | 0 |
 | Native [parsed AST](findings/m1-08.md) | print modules, eight rejected inputs skipped | 131 / 143 | 0 | 4 | 8 | 0 |
-| Native parser command | stdout, stderr and exit | 135 / 141 | 0 | 6 | 0 | 0 |
-| Native parser file | includes two byte-only cases | 137 / 143 | 0 | 6 | 0 | 0 |
+| Native parser command | stdout, stderr and exit | 140 / 141 | 0 | 1 | 0 | 0 |
+| Native parser file | includes two byte-only cases | 142 / 143 | 0 | 1 | 0 | 0 |
 | Native [DIAG](findings/m1-11.md) | structured errors, 3 valid controls excluded | 45 / 45 | 0 | 0 | 0 | 0 |
 | VM DIAG | serialized error records | 45 / 45 | 0 | 0 | 0 | 0 |
 | Native file DIAG | exact stderr, stdout and exit | 41 / 41 | 0 | 0 | 0 | 0 |
@@ -347,11 +354,11 @@ Oracle memory failures remain uncredited. The [valid-input replay](findings/m1-1
 restores three nested keys, with 57/57 valid trees and 357/357 invalid
 cases at each stack budget. General diagnostic parity remains unproven.
 
-The 115 cases are shared across two execution paths. Count them once per path. The original two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python with a statement AST, still unsupported by the evaluator. Integer bounds and depth limits also exclude valid programs. These examples lie outside the positive inventory.
+The 115 cases are shared across two execution paths. Count them once per path. The original two authored tests include local limit and unsupported-input checks. They do not prove error compatibility. For example, `x = 1` is valid Python with a statement AST, still unsupported by the evaluator. The legacy API retains its integer and depth limits. See [M2](findings/m2-execution.md) for CLI promotions and resource guards. These examples lie outside the positive inventory.
 
 The AST inventory lists 111 concrete classes. The seven hand-built samples and the production parser comparisons are separate native lanes. VM tests exercise the arena and parser without structured JSON comparison. Parser inventories overlap M0. The eight invalid print cases match both CLI lanes. The AST-only adapter still returns a generic refusal for those cases. F-string scanning does not establish AST or execution support.
 
-Compilation can now consume malformed UTF-8 confined to scanner-confirmed comments under direct UTF-8. All 48 source maps match. The byte-token inventories retain two original and one authored reference exceptions separately from successful streams. The restricted evaluator accepts pass-only modules and inert top-level try suites with empty output. Mixed pass and print modules remain unsupported in both orders. The diagnostic order inventory overlaps other suites.
+Compilation can now consume malformed UTF-8 confined to scanner-confirmed comments under direct UTF-8. All 48 source maps match. The byte-token inventories retain two original and one authored reference exceptions separately from successful streams. The restricted evaluator accepts pass-only modules and inert top-level try suites with empty output. The M2 CLI also accepts mixed pass and print modules. The diagnostic order inventory overlaps other suites.
 
 ## Planned Blood module coverage
 

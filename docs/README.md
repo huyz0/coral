@@ -4,7 +4,7 @@
 
 | Question | Start here |
 | --- | --- |
-| What comes next? | [Roadmap](plan.md) and [M1 work packages](plans/m1.md) |
+| What comes next? | [Roadmap](plan.md), [M2 execution results](findings/m2-execution.md) and [M3 recovery](plans/m3.md) |
 | What can I start today? | [Task queue](queue.json) and [AI development workflow](workflow.md) |
 | Which behaviors work? | [Compatibility ledger](parity.md) and [bootstrap findings](findings/bootstrap.md) |
 | Which upstream surfaces define the frontend? | [Frontend research](research/frontend.md) |

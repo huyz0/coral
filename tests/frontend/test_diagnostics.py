@@ -402,7 +402,7 @@ def competing_check(stage, adapter, rows):
 
 
 def deferred_check(stage, adapter):
-    # All four parse. The execution lanes must still refuse atomically.
+    # Keep both lanes for each input, including the two newly executable strings.
     from test_ast import compare as compare_ast, expand
     counts = Counter()
     for source in (r"'\N{SNOWMAN}'", r"f'\N{SNOWMAN}{x}'", r"print('\N{SNOWMAN}')", "-" * 129 + "x"):
@@ -425,9 +425,16 @@ def deferred_check(stage, adapter):
             if code or err or out.strip() != b"null":
                 raise ValueError((source, mode, out))
         for args in (("-c", source), (path,)):
-            if run(ROOT / "build/coral", *args) != FAILURE:
-                raise ValueError((source, args))
-            counts["refusals"] += 1
+            actual = run(ROOT / "build/coral", *args)
+            if source.startswith(("'", "print(")):
+                reference = run(sys.executable, "-I", *args)
+                if reference[0] or reference[2] or actual != reference:
+                    raise ValueError((source, args, actual, reference))
+                counts["executed"] += 1
+            else:
+                if actual != FAILURE:
+                    raise ValueError((source, args, actual))
+                counts["refusals"] += 1
     # Compare complete trees even on the normal compilation lane.
     for raw in (br"f'{q=:\N{LF}}'", br"f'{x:{y}\N{LF}{{{k=}}'", br"f'\N{LF}{{}}'",
                 br"f'{{}}\N{LF}'", br"f'\N{LF}' 'a'", br"'a' f'\N{LF}'",
