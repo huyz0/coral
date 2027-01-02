@@ -1,5 +1,8 @@
 # M1 follow-up on CLI startup and resident memory
 
+The [final comparison](#final-comparison) supersedes the first trial below.
+
+## First trial
 Compare merged M1 `4ffc7a6` with `08cb516` on the [exit audit](m1-exit.md)
 inputs. The candidate used about 3.5% less time across the eight CLI
 workloads and 420–560 KiB less median peak RSS. This comparison uses
@@ -144,3 +147,56 @@ repeat, p95 RSS exceeded the historical baseline in all three sessions
 by 8.3–13.0% across the three malformed workloads. Preserve that
 regression alongside the fresh-copy results. Keep these historical
 comparisons separate from the release-to-release results.
+
+## Final comparison
+
+Implementation `89b4ff7` includes `e118e3c`. After successful UTF-8
+validation, the source reader can bulk-copy decoded bytes if there was
+no BOM. For sources without a per-scalar offset map, ASCII runs advance
+all byte offsets equally. Each run stops at a newline, a non-ASCII byte
+or the next 64-column checkpoint. The old path handles those boundaries.
+Independent review compared 584,629 positions in 828 source maps, retained
+160 malformed refusals and found no change to the 642 CLI outcomes above.
+
+The final CLI was 3,586,456 bytes, down 28.6% against merged M1. GNU size
+reported 3,572,059 bytes of text and read-only data. Repeating the original
+15,600 measured launches with the same manifest and expected outputs gave
+a previous-release/candidate ratio of 1.025 [1.011, 1.041] and a
+CPython/candidate ratio of 11.165 [11.010, 11.326]. The latter covers
+only the eight startup-inclusive CLI cases. Median peak RSS savings were
+356–484 KiB against merged M1. No CLI timing, CPU or RSS regression
+exceeded 5% for all three sessions on the original cases.
+
+| Input | Base ms | Candidate ms | Oracle ms | Base ratio | Oracle ratio | Candidate CPU median ms | Median RSS KiB base / candidate / oracle |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| bad-128 | 1.305/2.742 | 1.221/2.870 | 14.585/25.437 | 1.058 [1.012, 1.113] | 11.365 [10.876, 11.869] | 1.15 | 2300 / 1822 / 8932 |
+| bad-16 | 1.092/2.578 | 1.068/2.697 | 12.490/24.066 | 1.018 [0.970, 1.070] | 11.306 [10.848, 11.774] | 0.979 | 2164 / 1684 / 7908 |
+| bad-32 | 1.151/2.544 | 1.100/1.891 | 12.928/21.574 | 1.058 [1.013, 1.103] | 11.508 [11.061, 11.971] | 1.024 | 2164 / 1686 / 8164 |
+| bad-64 | 1.178/2.862 | 1.117/2.442 | 13.177/22.870 | 1.048 [1.005, 1.093] | 11.495 [11.031, 11.990] | 1.026 | 2164 / 1680 / 8420 |
+| dense-128 | 1.259/2.670 | 1.254/2.941 | 13.560/22.600 | 0.977 [0.935, 1.019] | 10.287 [9.887, 10.708] | 1.173 | 2168 / 1800 / 8292 |
+| dense-16 | 1.070/2.342 | 1.036/2.351 | 12.022/20.343 | 1.017 [0.973, 1.059] | 11.314 [10.847, 11.803] | 0.947 | 2040 / 1684 / 7524 |
+| dense-32 | 1.081/2.317 | 1.054/2.268 | 12.234/21.204 | 1.021 [0.974, 1.071] | 11.232 [10.774, 11.689] | 0.969 | 2060 / 1652 / 7652 |
+| dense-64 | 1.133/2.094 | 1.091/2.449 | 12.276/21.671 | 1.009 [0.966, 1.050] | 10.865 [10.404, 11.320] | 1.021 | 2032 / 1652 / 7908 |
+
+The supplemental comparisons below use candidate/reference ratios.
+A three-way comparison with seeds 6601–6603 measured 13,500 launches
+across all 15 CLI workloads. Relative to the first trial, the median
+of session median times was 0.943 for the large LF file and 0.918 for
+CRLF. The Shift JIS ratio was 1.051 against that trial but 0.948 against
+merged M1. The two trials did not improve every case equally.
+
+Repeat the supplemental series with seeds 3301–3303, then 7701–7703
+on CPU 2 with fresh copies, 11,400 launches each. Against merged M1,
+the five encoded files had median time ratios of 0.808–0.961 in the
+first series and 0.820–0.935 pinned. The large CRLF median time ratio
+was 1.003 and its p95 ratios of 1.064, 1.130 and 1.254 still triggered
+investigation. The corresponding pinned median ratios were 0.982 for
+time and 0.865 for p95. The unpinned GBK, Big5-HKSCS and ISO-2022-JP
+p95 RSS increases also did not recur on fresh copies.
+
+Against the older `30ae4fb`, pooled median RSS stayed 8–64 KiB higher
+on dense files and fell 56–84 KiB on malformed files. The first series
+still triggered p95 RSS investigation on all eight historical cases.
+The pinned median session ratios were 1.013–1.015. Retain the
+dedicated-host requirement for p95 and RSS. The shared-host results do
+not establish that tail regressions have been eliminated.
