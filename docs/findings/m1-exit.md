@@ -159,11 +159,11 @@ log ratios within sessions. Each of the eight workloads has equal weight.
 | Input | Base ms | Candidate ms | Oracle ms | Base ratio | Oracle ratio | Candidate CPU median ms | Median RSS KiB base / candidate / oracle |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | bad-128 | 1.246/2.384 | 1.292/2.243 | 15.087/28.824 | 0.988 [0.953, 1.029] | 11.847 [11.438, 12.279] | 1.1995 | 1868 / 2356 / 8932 |
-| bad-16 | 1.078/2.591 | 1.127/2.454 | 12.391/27.062 | 0.966 [0.918, 1.012] | 10.807 [10.324, 11.282] | 1.0555 | 1732 / 2232 / 7908 |
+| bad-16 | 1.078/2.591 | 1.127/2.454 | 12.391/27.062 | 0.965 [0.918, 1.013] | 10.807 [10.324, 11.282] | 1.0555 | 1732 / 2232 / 7908 |
 | bad-32 | 1.119/1.909 | 1.161/3.030 | 12.940/28.009 | 0.919 [0.878, 0.961] | 10.815 [10.375, 11.280] | 1.084 | 1724 / 2236 / 8164 |
 | bad-64 | 1.154/2.302 | 1.189/2.370 | 13.739/23.925 | 0.966 [0.922, 1.013] | 11.283 [10.892, 11.692] | 1.0975 | 1724 / 2236 / 8420 |
 | dense-128 | 1.237/2.665 | 1.288/3.215 | 13.962/26.385 | 0.956 [0.915, 0.999] | 10.388 [9.990, 10.796] | 1.2025 | 1804 / 2284 / 8292 |
-| dense-16 | 1.090/2.807 | 1.067/2.472 | 12.378/24.652 | 1.010 [0.962, 1.058] | 11.287 [10.798, 11.822] | 0.9895 | 1676 / 2136 / 7524 |
+| dense-16 | 1.090/2.807 | 1.067/2.472 | 12.378/24.652 | 1.010 [0.962, 1.059] | 11.287 [10.798, 11.822] | 0.9895 | 1676 / 2136 / 7524 |
 | dense-32 | 1.110/2.628 | 1.155/2.558 | 12.660/23.873 | 0.974 [0.924, 1.025] | 11.094 [10.593, 11.587] | 1.0435 | 1676 / 2136 / 7652 |
 | dense-64 | 1.147/2.599 | 1.178/3.344 | 13.170/28.665 | 0.964 [0.919, 1.012] | 10.951 [10.477, 11.441] | 1.0905 | 1676 / 2100 / 7908 |
 
@@ -189,3 +189,14 @@ out of 35. The deliberate mutation produced one failure and invalidated
 the entire comparison. Execution beyond the restricted evaluator, runtime
 caller and warning state, arbitrary resource limits and general codec
 services remain outside this frontend result.
+
+## Exit decision
+
+Accept M1 for the pinned source fidelity inventory once the six gates,
+39 supplemental suites, reachability and upstream comparisons pass on
+the reviewed implementation. Publication requires an independent verdict
+on the combined tree. The gate reports and private review evidence travel
+with the recovery archives. Keep the original twelve tasks and this
+cross-cutting audit separate. The decision covers the measured frontend
+and the documented impossibility results. It gives no project-wide
+compatibility percentage or dedicated-host performance qualification.
