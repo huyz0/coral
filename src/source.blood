@@ -255,8 +255,13 @@ pub fn source_bytes(raw: [u8]) -> Source fails { SourceError } {
     let decoded = if encoding is .Variable(code) { decode_variable(raw, code, mut ends)? }
         else if encoding is .Special(code) { decode_special(raw, code, mut ends)? }
         else { decode_body(raw, start, encoding)? }
-    let original: Vec<u8> = Vec.with_capacity(raw.len())
-    for c in raw { original.push(c) }
+    let original = if encoding is .Utf8 && start == 0 {
+        std.bytes.of_str(decoded)
+    } else {
+        let bytes: Vec<u8> = Vec.with_capacity(raw.len())
+        for c in raw { bytes.push(c) }
+        move bytes
+    }
     index_lines(move original, move decoded, encoding, start, false, move ends)
 }
 
@@ -357,6 +362,26 @@ fn index_lines(move original: Vec<u8>, move decoded: str, encoding: SourceEncodi
         if p.column == 0 { lines.push(checkpoints.len()) }
         if p.column % 64 == 0 { checkpoints.push(p) }
         if p.decoded == decoded.len() { break }
+        // An ASCII run advances all physical offsets equally unless
+        // an explicit map is present. Stop at the next checkpoint.
+        if ends.is_empty() {
+            let stop = p.decoded
+            let limit = stop + (64 - p.column%64)
+            while stop < decoded.len() && stop < limit {
+                let c = decoded.byte(stop)
+                if c >= 128 || c == 10 || c == 13 { break }
+                stop += 1
+            }
+            if stop != p.decoded {
+                let count = stop-p.decoded
+                p.original += count
+                p.decoded = stop
+                p.normalized += count
+                p.column += count
+                p.utf8_column += count
+                continue
+            }
+        }
         advance(decoded, original, encoding, token_lines, ends, mut p)
     }
     Source { original: move original, encoding: encoding, decoded: move decoded,
