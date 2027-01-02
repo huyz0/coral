@@ -105,6 +105,9 @@ fn factor(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError } {
     }
     p.expect("NUMBER")?
     let digits = p.stream.source.normalized[start.offset..p.end].clone()
+    // Apply the same decimal limit as atom_literal before the print-only
+    // path can admit the module. The full grammar supplies the diagnostic.
+    if digits.len() > 4300 && digits.byte(0) != 48 { fail .Unsupported }
     // The scanner also emits NUMBER for forms outside M0.
     for i in 0..digits.len() {
         if !std.text.is_ascii_digit(digits.byte(i)) ||
