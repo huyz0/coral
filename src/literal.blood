@@ -302,8 +302,8 @@ fn literal_value(s: str, t: LiteralExtent, resolve_names: bool) -> LiteralData {
             }
             data.units.push(value)
         } else if !bytes && c == 78 {
-            // Resolve only complete ordinary scalar names. Keep the existing
-            // refusal for unknown names, sequences and deferred regions.
+            // The escape codec accepts only scalar names, including
+            // aliases. Named sequences fail even when lookup knows them.
             if i < t.limit && s.byte(i) == 123 {
                 i += 1
                 let first = i
@@ -314,7 +314,11 @@ fn literal_value(s: str, t: LiteralExtent, resolve_names: bool) -> LiteralData {
                         i += 1
                         continue
                     }
-                    data.deferred = true
+                    if resolve_names {
+                        data.message = lit_unicode_error(s, t.body, slash, i+1, "unknown Unicode character name")
+                    } else {
+                        data.deferred = true
+                    }
                     return data
                 }
             }
