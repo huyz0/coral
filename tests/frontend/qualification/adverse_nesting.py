@@ -40,11 +40,6 @@ def check(stage, exe):
                 require(row["syntax"] == row["diagnostic"] == "match", row)
                 require(row["parsed"] == row["compiled"], row)
                 expected = "match" if row["parsed"] else "rejected"
-                # Three valid keys hit the existing expression depth guard.
-                # A null diagnostic does not confer tree credit.
-                if i in (378, 381, 385):
-                    require(row["parsed"], row)
-                    expected = "refused"
                 require(row["ast"] == row["code"] == expected, row)
                 if row["compiled"]:
                     require(row["tokens"] == "match", row)
@@ -60,14 +55,39 @@ def check(stage, exe):
     return checks
 
 
+def check_operands(stage, exe):
+    # A short prefix can still contain a key whose inversion, grouping,
+    # or trailer pushes the ordinary recursive path over budget.
+    depths = (66, 96, 124, 125, 126, 127)
+    keys = ("not(not x)", "not (x and y)", "not (x,)", "notable(x)", "not (x if y else z)")
+    old = resource.getrlimit(resource.RLIMIT_STACK)
+    rows = []
+    try:
+        for budget in (4, 8):
+            resource.setrlimit(resource.RLIMIT_STACK, (budget << 20, old[1]))
+            for depth, key in product(depths, keys):
+                raw = ("("*depth + "{" + key + ": 1}" + ")"*depth).encode()
+                row, _, _ = observe(exe, stage/"input.py", "operand", f"{depth}-{key}", "exec", raw)
+                require(row["parsed"] and row["compiled"], row)
+                for lane in ("ast", "code", "tokens", "syntax", "diagnostic"):
+                    require(row[lane] == "match", row)
+                rows.append(row)
+    finally:
+        resource.setrlimit(resource.RLIMIT_STACK, old)
+    require(len(rows) == 60 and rows[:30] == rows[30:], "operand drift")
+    return 30
+
+
 def main():
     oracle.reference()
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as tmp:
         stage = Path(tmp)
-        checks = check(stage, build_adapter(stage))
+        exe = build_adapter(stage)
+        checks = check(stage, exe)
+        operands = check_operands(stage, exe)
     vm = sum(engine.vm(checks[i:i+64], 2) for i in range(0, len(checks), 64))
     require(vm == 828, vm)
-    print(json.dumps(dict(inputs=len(checks), stacks=[4, 8], vm=vm, trees=54, refused=3, files=357, commands=357)))
+    print(json.dumps(dict(inputs=len(checks), stacks=[4, 8], vm=vm, trees=57, refused=0, files=357, commands=357, operands=operands)))
 
 
 if __name__ == "__main__":

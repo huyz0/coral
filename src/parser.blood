@@ -188,13 +188,17 @@ fn print_body(mut p: Parser) -> Vec<coral.ast.StmtId> fails { EvalError } {
         p.arena.reserve_prints(estimate)
     }
     let body: Vec<coral.ast.StmtId> = []
-    // A module made entirely of pass statements has no effects. Require
-    // the complete input to be inert before accepting an empty workload.
-    if p.at_word("pass") {
+    // Parse the complete inert candidate with the normal suite grammar.
+    // Never execute a prefix or mix it with the print-only path below.
+    if p.at_word("pass") || p.at_word("try") {
         while !p.at("ENDMARKER") {
-            simple_line(mut p, mut body, .Ordinary)?
+            if p.at_word("try") {
+                body.push(compound_statement(mut p, Nesting { single: false })?)
+            } else {
+                simple_line(mut p, mut body, .Ordinary)?
+            }
         }
-        if !p.arena.only_pass(body) { fail .Unsupported }
+        if !p.arena.inert_module(body) { fail .Unsupported }
         return body
     }
     while !p.at("ENDMARKER") {
@@ -233,6 +237,46 @@ pub fn Arena.only_pass(a: Arena, body: Vec<StmtId>) -> bool {
         let .Some(stmt) = a.statement(id) else { return false }
         let .Simple(index) = stmt.node else { return false }
         if !(a.simple[index] is .Pass) { return false }
+    }
+    true
+}
+
+// A pass-only protected suite cannot raise. Handler names are never
+// looked up, even for except*. Else and finally do run, so require pass
+// throughout, including unreachable suites. No nested control flow,
+// handler bindings or general exception expressions are admitted.
+pub fn Arena.inert_module(a: Arena, body: Vec<StmtId>) -> bool {
+    for id in body {
+        let .Some(stmt) = a.statement(id) else { return false }
+        match stmt.node {
+            .Simple(i) => if !(a.simple[i] is .Pass) { return false },
+            .Compound(i) => match a.compounds[i] {
+                .Try { body: protected, handlers, orelse, finalbody } |
+                .TryStar { body: protected, handlers, orelse, finalbody } => {
+                    let star = a.compounds[i] is .TryStar { .. }
+                    if protected.is_empty() || (handlers.is_empty() && (star || finalbody.is_empty() || !orelse.is_empty())) {
+                        return false
+                    }
+                    if !a.only_pass(protected) || !a.only_pass(orelse) || !a.only_pass(finalbody) { return false }
+                    for j in 0..handlers.len() {
+                        let handler = handlers[j]
+                        if handler.name.is_some() || handler.body.is_empty() || !a.only_pass(handler.body) {
+                            return false
+                        }
+                        if handler.r#type is .Some(expr) {
+                            let .Some(t) = a.expression(expr) else { return false }
+                            if !(t.node is .Name { ctx: .Load, .. }) { return false }
+                        } else if star || j+1 != handlers.len() {
+                            // A bare except before another handler fails
+                            // compilation even when no exception is raised.
+                            return false
+                        }
+                    }
+                }
+                _ => return false
+            }
+            _ => return false
+        }
     }
     true
 }
