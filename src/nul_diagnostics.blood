@@ -18,7 +18,11 @@ fn nul_chunk_fault(rest: [u8], encoding: SourceEncoding) -> Option<DecoderFault>
     let width: u64 = 1
     if error is .InvalidSequence(index) {
         i = index
-        pending = i+1 == rest.len() && pending_lead(rest[i], encoding is .ShiftJis)
+        if encoding is .Variable(code) {
+            let count = cjk_pending(rest, i, code, false)
+            pending = count != 0
+            if pending { width = count }
+        } else { pending = i+1 == rest.len() && pending_lead(rest[i], encoding is .ShiftJis) }
     } else if error is .InvalidUtf8 {
         while i < rest.len() {
             let .Ok(ch) = try std.bytes.decode_utf8_at(rest, i) else { break }
@@ -68,6 +72,12 @@ fn nul_chunk_issue(raw: [u8], file: str, encoding: SourceEncoding, fault: Decode
     let position = if pending { 0 } else { fault.index }
     let byte = std.text.fmt_hex_u64(raw[i].to_u64(), 2)
     let reason = if encoding is .Utf8 { unicode_reason(raw[i], width, position, pending) }
+        else if encoding is .Variable(code) {
+            let label = variable_label(code)
+            let kind = if pending { "incomplete" } else { "illegal" }
+            let span = cjk_bad_span(byte, position, width)
+            "'$label' codec can't decode $span: $kind multibyte sequence"
+        }
         else if multibyte(encoding) {
             let label = if encoding is .ShiftJis { "shift_jis" } else { "big5" }
             let kind = if pending { "incomplete" } else { "illegal" }

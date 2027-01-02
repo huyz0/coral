@@ -7,6 +7,8 @@ struct ParsedModule { arena: coral.ast.Arena, root: coral.ast.Root, flags: Futur
 struct Mark { offset: u64, line: u64, column: u64 }
 
 struct Parser {
+    implied_newline: bool = true,
+    notices: Vec<coral.ast.Notice> = [],
     resolve_names: bool = true,
     in_replacement: bool = false,
     failure: Failure = .Other,

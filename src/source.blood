@@ -7,13 +7,14 @@ pub enum SourceError {
 }
 
 @derive(Copy)
-pub enum SourceEncoding { Text, Utf8, Latin1, Windows1252, Ascii, Windows1251, Latin9, ShiftJis, Big5, Single(u64) }
+pub enum SourceEncoding { Text, Utf8, Latin1, Windows1252, Ascii, Windows1251, Latin9, ShiftJis, Big5, Single(u64), Variable(u64) }
 
 // All offsets are zero-based. decoded counts UTF-8 bytes before universal
 // newline translation. original includes any skipped signature. Lines start
 // at 1. column counts Unicode scalars, including tabs as a single character.
 @derive(Copy)
 pub struct Position {
+    scalar: u64 = 0,
     pub original: u64,
     pub decoded: u64,
     pub normalized: u64,
@@ -36,6 +37,10 @@ pub struct Source {
     repairs: Vec<Repair> = [],
     // Public tokenize receives readline chunks. Only LF separates rows.
     token_lines: bool = false,
+    public_tokens: bool = false,
+    // An encoded span can yield two Unicode scalars. Keep cumulative
+    // raw end offsets only for codecs whose widths cannot be recovered.
+    ends: Vec<u64> = [],
 }
 
 fn horizontal(c: u8) -> bool { c == 32 || c == 9 || c == 12 }
@@ -183,6 +188,7 @@ fn encoding_of(cookie: str, bom: bool) -> SourceEncoding fails { SourceError } {
     if key == " big5 " || key == " big5_tw " || key == " big5.tw " ||
         key == " csbig5 " || key == " x_mac_trad_chinese " { return .Big5 }
     if single_name(key) is .Some(code) { return .Single(code) }
+    if variable_name(key) is .Some(code) { return .Variable(code) }
     if is_deferred_name(key) { fail .UnsupportedEncoding }
     fail .UnknownEncoding
 }
@@ -243,10 +249,12 @@ pub fn source_bytes(raw: [u8]) -> Source fails { SourceError } {
     let bom = raw.len() >= 3 && raw[0] == 239 && raw[1] == 187 && raw[2] == 191
     let start: u64 = if bom { 3 } else { 0 }
     let encoding = encoding_of(declaration(raw, start), bom)?
-    let decoded = decode_body(raw, start, encoding)?
+    let ends: Vec<u64> = []
+    let decoded = if encoding is .Variable(code) { decode_variable(raw, code, mut ends)? }
+        else { decode_body(raw, start, encoding)? }
     let original: Vec<u8> = Vec.with_capacity(raw.len())
     for c in raw { original.push(c) }
-    index_source(move original, move decoded, encoding, start)
+    index_lines(move original, move decoded, encoding, start, false, move ends)
 }
 
 // Decode a selected codec without constructing a source or exposing
@@ -254,6 +262,10 @@ pub fn source_bytes(raw: [u8]) -> Source fails { SourceError } {
 // decoder buffer when a physical line contains a null byte.
 fn decode_body(raw: [u8], start: u64, encoding: SourceEncoding) -> str fails { SourceError } {
     let decoded = ""
+    if encoding is .Variable(code) {
+        let ends: Vec<u64> = []
+        return decode_variable(raw, code, mut ends)?
+    }
     if multibyte(encoding) {
         decoded = decode_pairs(raw, encoding is .ShiftJis)?
     } else if encoding is .Single(code) {
@@ -282,12 +294,15 @@ pub fn source_text(text: str) -> Source fails { SourceError } {
     index_source(std.bytes.of_str(text), text.clone(), .Text, 0)
 }
 
-fn advance(text: str, original: [u8], encoding: SourceEncoding, token_lines: bool, mut p: Position) {
+fn advance(text: str, original: [u8], encoding: SourceEncoding, token_lines: bool, ends: [u64], mut p: Position) {
     let width = std.text.decode_char(text, p.decoded).len
     let c = text.byte(p.decoded)
     p.decoded += width
     // Walk the original bytes, never reverse-map a non-unique Big5 scalar.
-    if width == 1 || single_byte(encoding) {
+    if !ends.is_empty() {
+        p.original = ends[p.scalar]
+        p.scalar += 1
+    } else if width == 1 || single_byte(encoding) {
         p.original += 1
     } else if multibyte(encoding) {
         p.original += if encoding is .ShiftJis && halfwidth(original[p.original]) { 1 } else { 2 }
@@ -299,7 +314,10 @@ fn advance(text: str, original: [u8], encoding: SourceEncoding, token_lines: boo
     if c == 10 || (c == 13 && (!token_lines || p.decoded == text.len() || text.byte(p.decoded) == 10)) {
         if c == 13 && p.decoded < text.len() && text.byte(p.decoded) == 10 {
             p.decoded += 1
-            p.original += 1
+            if !ends.is_empty() {
+                p.original = ends[p.scalar]
+                p.scalar += 1
+            } else { p.original += 1 }
         }
         p.line += 1
         p.column = 0
@@ -312,11 +330,11 @@ fn advance(text: str, original: [u8], encoding: SourceEncoding, token_lines: boo
 
 fn index_source(move original: Vec<u8>, move decoded: str, encoding: SourceEncoding,
                 start: u64) -> Source {
-    index_lines(move original, move decoded, encoding, start, false)
+    index_lines(move original, move decoded, encoding, start, false, [])
 }
 
 fn index_lines(move original: Vec<u8>, move decoded: str, encoding: SourceEncoding,
-               start: u64, token_lines: bool) -> Source {
+               start: u64, token_lines: bool, move ends: Vec<u64>) -> Source {
     let normalized = decoded.replace("\r\n", "\n")
     if !token_lines { normalized = normalized.replace("\r", "\n") }
     else if normalized.ends_with("\r") { normalized = normalized[0..normalized.len()-1].clone(); normalized.push("\n") }
@@ -327,10 +345,10 @@ fn index_lines(move original: Vec<u8>, move decoded: str, encoding: SourceEncodi
         if p.column == 0 { lines.push(checkpoints.len()) }
         if p.column % 64 == 0 { checkpoints.push(p) }
         if p.decoded == decoded.len() { break }
-        advance(decoded, original, encoding, token_lines, mut p)
+        advance(decoded, original, encoding, token_lines, ends, mut p)
     }
     Source { original: move original, encoding: encoding, decoded: move decoded,
-        normalized: move normalized, checkpoints: move checkpoints, lines: move lines, token_lines }
+        normalized: move normalized, checkpoints: move checkpoints, lines: move lines, token_lines, ends: move ends }
 }
 
 @derive(Copy)
@@ -355,9 +373,16 @@ fn Source.lookup(s: Source, target: u64, unit: Coordinate) -> Position fails { S
     }
     let p = s.checkpoints[lo]
     while offset(p, unit) < target && p.decoded < s.decoded.len() {
-        advance(s.decoded, s.original, s.encoding, s.token_lines, mut p)
+        advance(s.decoded, s.original, s.encoding, s.token_lines, s.ends, mut p)
     }
     if offset(p, unit) != target { fail .InvalidPosition }
+    // The original boundary follows all scalars from the same mapping.
+    // A character boundary inside that mapping has no distinct raw byte.
+    if unit is .Original {
+        while p.scalar < s.ends.len() && s.ends[p.scalar] == target {
+            advance(s.decoded, s.original, s.encoding, s.token_lines, s.ends, mut p)
+        }
+    }
     p
 }
 
@@ -379,7 +404,7 @@ pub fn Source.at_column(s: Source, line: u64, column: u64) -> Position fails { S
     if i >= s.checkpoints.len() { fail .InvalidPosition }
     let p = s.checkpoints[i]
     while p.line == line && p.column < column && p.decoded < s.decoded.len() {
-        advance(s.decoded, s.original, s.encoding, s.token_lines, mut p)
+        advance(s.decoded, s.original, s.encoding, s.token_lines, s.ends, mut p)
     }
     if p.line != line || p.column != column { fail .InvalidPosition }
     p

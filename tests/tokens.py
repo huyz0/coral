@@ -4,6 +4,8 @@ Only numeric vectors and fixed test IDs enter Blood code. --mutate changes
 one oracle exact_type and requires both selected engines to detect it. All sources are compile-only.
 """
 import argparse
+import io
+import tokenize
 import json
 import os
 import subprocess
@@ -112,9 +114,14 @@ def generate(mutate):
         if key in REJECTED:
             if case["compile"]["status"] != "rejected" or case["tokens"]["status"] != "skipped":
                 raise ValueError(key)
-            continue
+            # Keep the compile-first contract intact. Exercise the
+            # independent public tokenizer even on these rejections.
+            records = [dict(type=token.tok_name[t.type], exact_type=token.tok_name[t.exact_type],
+                            text=t.string, start=t.start, end=t.end, line=t.line)
+                       for t in tokenize.tokenize(io.BytesIO(raw).readline)]
+        else:
+            records = case["tokens"]["records"]
         rows, data = [], bytearray()
-        records = case["tokens"]["records"]
         count += len(records)
         if key == "kelvin":
             name = case["ast"]["tree"]["fields"]["body"][0]["fields"]["targets"][0]
@@ -171,7 +178,7 @@ def main():
     suite, records = generate(opts.mutate)
     debt = len(GAPS) + len(DEBT)
     total = len(CASES) + debt + len(UNAVAILABLE)
-    checked = total - len(REJECTED)
+    checked = total
     path = ROOT / "src/tokens_generated_tests.blood"
     report = {}
     with path.open("x") as stream:
@@ -200,7 +207,7 @@ def main():
                 runner.blood_counts(json.loads(output), engine, expected=checked)
                 report[engine] = dict(total=total, matched=checked-debt-len(UNAVAILABLE), records=records,
                                       unavailable=len(UNAVAILABLE),
-                                      unsupported=debt, skipped=len(REJECTED), different=0, untested=0)
+                                      unsupported=debt, skipped=0, different=0, untested=0)
         finally:
             path.unlink()
     print(json.dumps(report))

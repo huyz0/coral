@@ -1,0 +1,508 @@
+namespace coral.ast
+
+// Keep the compiler's byte columns separate from the parser's character
+// offsets. Only promotion to SyntaxError exposes these additional fields.
+pub struct Notice {
+    category: str = "SyntaxWarning", msg: str, span: Span,
+    line: Option<str> = .None
+}
+
+fn literal_type(value: Literal) -> str {
+    match value {
+        .Null => "NoneType", .Ellipsis => "ellipsis", .Bool(_) => "bool",
+        .Int(_) | .RadixInt(_) => "int", .Float(_) => "float",
+        .Imaginary(_) => "complex", .Text(_) | .CodePoints(_) => "str",
+        .Bytes(_) => "bytes"
+    }
+}
+
+// Infer the result type of constant expressions without evaluating user
+// code or using the host stack. Stop at an unknown operand.
+@derive(Copy)
+struct FoldStep { id: ExprId, finish: bool = false }
+
+fn numeric_kind(kind: str) -> bool {
+    kind == "int" || kind == "bool" || kind == "float" || kind == "complex"
+}
+
+// Never convert an integer subtree to binary64 before evaluating its
+// operands. A small nonzero difference may disappear during conversion.
+fn Arena.fold_integer(a: Arena, id: ExprId) -> Option<std.bigint.BigInt> {
+    let work: Vec<FoldStep> = [FoldStep { id }]
+    let values: Vec<std.bigint.BigInt> = []
+    while !work.is_empty() {
+        let .Some(step) = work.try_pop() else { return .None }
+        match a.expressions[step.id.index].node {
+            .UnaryOp { op, operand } => {
+                if !step.finish {
+                    work.push(FoldStep { id: step.id, finish: true })
+                    work.push(FoldStep { id: operand })
+                    continue
+                }
+                let .Some(n) = values.try_pop() else { return .None }
+                if op == .USub { values.push(n.neg()) }
+                else if op == .UAdd { values.push(move n) }
+                else if op == .Not { values.push(std.bigint.BigInt.from_u64(if n.is_zero() { 1 } else { 0 })) }
+                else { values.push(n.bit_not()) }
+            }
+            .Constant { value, .. } => {
+                if value is .Bool(b) {
+                    values.push(std.bigint.BigInt.from_u64(if b { 1 } else { 0 }))
+                } else if value is .Int(text) {
+                    let n = std.bigint.BigInt.parse(text) catch { _ => return .None }
+                    values.push(move n)
+                } else if value is .RadixInt(text) {
+                    let c = text.byte(1)
+                    let radix: u32 = if c == 98 || c == 66 { 2 } else if c == 111 || c == 79 { 8 } else { 16 }
+                    let n = std.bigint.BigInt.parse_radix(text[2..].clone().replace("_", ""), radix) catch { _ => return .None }
+                    values.push(move n)
+                } else { return .None }
+            }
+            .BinOp { left, right, op } => {
+                if !step.finish {
+                    work.push(FoldStep { id: step.id, finish: true })
+                    work.push(FoldStep { id: right })
+                    work.push(FoldStep { id: left })
+                    continue
+                }
+                let .Some(y) = values.try_pop() else { return .None }
+                let .Some(x) = values.try_pop() else { return .None }
+                if op == .Add { values.push(x.add(y)) }
+                else if op == .Sub { values.push(x.sub(y)) }
+                else if op == .Mult {
+                    if !x.is_zero() && !y.is_zero() && x.bit_len()+y.bit_len() > 128 { return .None }
+                    values.push(x.mul(y))
+                } else if op == .BitAnd { values.push(x.bit_and(y)) }
+                else if op == .BitOr { values.push(x.bit_or(y)) }
+                else if op == .BitXor { values.push(x.bit_xor(y)) }
+                else if op == .FloorDiv || op == .Mod {
+                    let (q, r) = x.div_rem(y) catch { _ => return .None }
+                    let adjust = x.is_neg() != y.is_neg() && !r.is_zero()
+                    if op == .Mod { values.push(if adjust { r.add(y) } else { move r }) }
+                    else { values.push(if adjust { q.sub(std.bigint.BigInt.one()) } else { move q }) }
+                } else if op == .Pow || op == .LShift || op == .RShift {
+                    let n = y.to_u64_checked() catch { _ => return .None }
+                    if op == .Pow {
+                        if n > 0 && x.bit_len() > 128/n { return .None }
+                        if x.is_zero() && n > 0 { values.push(move x) }
+                        else { values.push(x.pow(n.to_u32())) }
+                    } else if op == .RShift { values.push(x.shr(n)) }
+                    else if x.is_zero() || n == 0 { values.push(move x) }
+                    else if n <= 128 && x.bit_len() <= 128-n { values.push(x.shl(n)) }
+                    else { return .None }
+                } else { return .None }
+            }
+            _ => return .None
+        }
+    }
+    values.try_pop()
+}
+
+fn Arena.small_integer(a: Arena, id: ExprId) -> Option<i64> {
+    let .Some(n) = a.fold_integer(id) else { return .None }
+    let value = n.to_i64_checked() catch { _ => return .None }
+    .Some(value)
+}
+
+fn Arena.nonzero_literal(a: Arena, id: ExprId) -> bool {
+    let current = id
+    loop {
+        if a.expressions[current.index].node is .UnaryOp { op, operand } {
+            if op == .USub || op == .UAdd { current = operand; continue }
+        }
+        break
+    }
+    if a.expressions[current.index].node is .Constant { value, .. } {
+        if value is .Float(text) {
+            let n = std.num.parse_f64(text) catch { _ => return false }
+            return n != 0.0
+        }
+        if value is .Imaginary(text) {
+            let n = std.num.parse_f64(text) catch { _ => return false }
+            return n != 0.0
+        }
+    }
+    if a.fold_integer(id) is .Some(n) { return !n.is_zero() }
+    let .Some(n) = a.real_operand(id) else { return false }
+    n != 0.0
+}
+// Keep the base of a floating power through nested arithmetic. The
+// constant folder leaves overflow to the runtime, but folds underflow.
+fn Arena.real_operand(a: Arena, root: ExprId) -> Option<f64> {
+    let pending: Vec<FoldStep> = [FoldStep { id: root }]
+    let values: Vec<f64> = []
+    while !pending.is_empty() {
+        let .Some(step) = pending.try_pop() else { return .None }
+        match a.expressions[step.id.index].node {
+            .Constant { value, .. } => {
+                if value is .Float(text) {
+                    let n = std.num.parse_f64(text) catch { _ => return .None }
+                    values.push(n)
+                } else {
+                    let .Some(n) = a.small_integer(step.id) else { return .None }
+                    values.push(n.to_f64())
+                }
+            }
+            .UnaryOp { op, operand } => {
+                if step.finish {
+                    let .Some(n) = values.try_pop() else { return .None }
+                    if op == .USub { values.push(-n) }
+                    else if op == .UAdd { values.push(n) }
+                    else { return .None }
+                } else {
+                    pending.push(FoldStep { id: step.id, finish: true })
+                    pending.push(FoldStep { id: operand })
+                }
+            }
+            .BinOp { left, op, right } => {
+                if !step.finish {
+                    pending.push(FoldStep { id: step.id, finish: true })
+                    pending.push(FoldStep { id: right })
+                    pending.push(FoldStep { id: left })
+                    continue
+                }
+                let .Some(y) = values.try_pop() else { return .None }
+                let .Some(x) = values.try_pop() else { return .None }
+                if op == .Add { values.push(x+y) }
+                else if op == .Sub { values.push(x-y) }
+                else if op == .Mult { values.push(x*y) }
+                else if op == .Div && y != 0.0 { values.push(x/y) }
+                else if op == .Pow {
+                    if x == 0.0 && y < 0.0 { return .None }
+                    let z = std.f64.pow(x, y)
+                    if std.f64.is_finite(x) && !std.f64.is_finite(z) { return .None }
+                    values.push(z)
+                } else { return .None }
+            }
+            _ => return .None
+        }
+    }
+    values.try_pop()
+}
+
+fn Arena.sequence_size(a: Arena, id: ExprId) -> Option<u64> {
+    let node = a.expressions[id.index].node
+    if node is .Tuple { elts, .. } { return .Some(elts.len()) }
+    let .Constant { value, .. } = node else { return .None }
+    if value is .Bytes(bytes) { return .Some(bytes.len()) }
+    if value is .CodePoints(units) { return .Some(units.len()) }
+    if value is .Text(text) {
+        let n: u64 = 0
+        for i in 0..text.len() {
+            if text.byte(i) < 128 || text.byte(i) >= 192 { n += 1 }
+        }
+        return .Some(n)
+    }
+    .None
+}
+
+// Respect the optimizer's size guards. A runtime operation that could
+// raise must not acquire a compile-time warning from its result type.
+fn Arena.repeated_kind(a: Arena, id: ExprId, kind: str, multiplier: ExprId) -> str {
+    let .Some(size) = a.sequence_size(id) else { return "" }
+    if size == 0 { return kind.clone() }
+    let .Some(n) = a.small_integer(multiplier) else { return "" }
+    let maximum: u64 = if kind == "tuple" { 256 } else { 4096 }
+    if n < 0 || n.to_u64() > maximum/size { return "" }
+    if kind == "tuple" && n > 0 {
+        let pending: Vec<ExprId> = [id]
+        let available = 1024/n.to_u64()
+        while !pending.is_empty() {
+            let .Some(next) = pending.try_pop() else { return "" }
+            if a.expressions[next.index].node is .Tuple { elts, .. } {
+                if elts.len() > available { return "" }
+                available -= elts.len()
+                for child in elts { pending.push(child) }
+            }
+        }
+    }
+    kind.clone()
+}
+
+fn Arena.folded_binary(a: Arena, op: Binary, x: ExprId, y: ExprId, left: str, right: str) -> str {
+    if op == .Add && left == right && (left == "str" || left == "bytes" || left == "tuple") {
+        return left.clone()
+    }
+    if op == .Mult {
+        if !numeric_kind(left) { return a.repeated_kind(x, left, y) }
+        if !numeric_kind(right) { return a.repeated_kind(y, right, x) }
+    }
+    if !numeric_kind(left) || !numeric_kind(right) { return "" }
+    let complex = left == "complex" || right == "complex"
+    let floating = left == "float" || right == "float"
+    if op == .Div || op == .FloorDiv || op == .Mod {
+        if !a.nonzero_literal(y) { return "" }
+        if complex { return if op == .Div { "complex" } else { "" } }
+        if op == .Div || floating { return "float" }
+        return "int"
+    }
+    if op == .Add || op == .Sub || op == .Mult {
+        if complex { return "complex" }
+        if floating { return "float" }
+        if op == .Mult {
+            let .Some(lhs) = a.fold_integer(x) else { return "" }
+            let .Some(rhs) = a.fold_integer(y) else { return "" }
+            if !lhs.is_zero() && !rhs.is_zero() && lhs.bit_len()+rhs.bit_len() > 128 { return "" }
+        }
+        return "int"
+    }
+    if op == .Pow && left == "float" {
+        let .Some(exponent) = a.small_integer(y) else { return "" }
+        let .Some(base) = a.real_operand(x) else { return "" }
+        if exponent < 0 && base == 0.0 { return "" }
+        // Overflow defers the operation to runtime. Underflow to zero
+        // still gives a constant, as does an already infinite literal.
+        if std.f64.is_finite(base) && !std.f64.is_finite(std.f64.pow(base, exponent.to_f64())) {
+            return ""
+        }
+        return "float"
+    }
+    if complex || floating { return "" }
+    if op == .BitOr || op == .BitAnd || op == .BitXor {
+        return if left == "bool" && right == "bool" { "bool" } else { "int" }
+    }
+    let .Some(n) = a.small_integer(y) else { return "" }
+    let .Some(base) = a.fold_integer(x) else { return "" }
+    if op == .Pow {
+        if n < 0 { return if base.is_zero() { "" } else { "float" } }
+        if n > 0 && base.bit_len() > 128/n.to_u64() { return "" }
+        return "int"
+    }
+    if n < 0 { return "" }
+    if op == .RShift { return "int" }
+    if op == .LShift && (base.is_zero() || n == 0 || (n.to_u64() <= 128 && base.bit_len() <= 128-n.to_u64())) { return "int" }
+    ""
+}
+
+fn Arena.folded_kind(a: Arena, root: ExprId) -> str {
+    let work: Vec<FoldStep> = [FoldStep { id: root }]
+    let values: Vec<str> = []
+    while !work.is_empty() {
+        let .Some(step) = work.try_pop() else { return "" }
+        match a.expressions[step.id.index].node {
+            .Constant { value, .. } => values.push(literal_type(value)),
+            .Tuple { elts, .. } => {
+                if step.finish {
+                    for _ in elts { if values.try_pop().is_none() { return "" } }
+                    values.push("tuple")
+                } else {
+                    work.push(FoldStep { id: step.id, finish: true })
+                    for id in elts { work.push(FoldStep { id }) }
+                }
+            }
+            .UnaryOp { op, operand } => {
+                if step.finish {
+                    let .Some(kind) = values.try_pop() else { return "" }
+                    if op == .Not { values.push("bool") }
+                    else if !numeric_kind(kind) { return "" }
+                    else if op == .Invert && kind != "int" && kind != "bool" { return "" }
+                    else if kind == "bool" { values.push("int") }
+                    else { values.push(move kind) }
+                } else {
+                    work.push(FoldStep { id: step.id, finish: true })
+                    work.push(FoldStep { id: operand })
+                }
+            }
+            .Subscript { value, slice, .. } => {
+                if step.finish {
+                    let .Some(kind) = values.try_pop() else { return "" }
+                    let .Some(size) = a.sequence_size(value) else { return "" }
+                    let .Some(index) = a.small_integer(slice) else { return "" }
+                    let pos = if index < 0 { size.to_i64()+index } else { index }
+                    if pos < 0 || pos >= size.to_i64() { return "" }
+                    if kind == "bytes" { values.push("int") }
+                    else if kind == "str" { values.push("str") }
+                    else if a.expressions[value.index].node is .Tuple { elts, .. } {
+                        work.push(FoldStep { id: elts[pos.to_u64()] })
+                    } else { return "" }
+                } else {
+                    work.push(FoldStep { id: step.id, finish: true })
+                    work.push(FoldStep { id: value })
+                }
+            }
+            .BinOp { left, op, right } => {
+                if step.finish {
+                    let .Some(y) = values.try_pop() else { return "" }
+                    let .Some(x) = values.try_pop() else { return "" }
+                    let kind = a.folded_binary(op, left, right, x, y)
+                    if kind == "" { return "" }
+                    values.push(move kind)
+                } else {
+                    work.push(FoldStep { id: step.id, finish: true })
+                    work.push(FoldStep { id: right })
+                    work.push(FoldStep { id: left })
+                }
+            }
+            _ => return ""
+        }
+    }
+    values.try_pop() ?? ""
+}
+
+fn Arena.inferred(a: Arena, id: ExprId, constant: bool) -> str {
+    match a.expressions[id.index].node {
+        .Constant { value, .. } => literal_type(value),
+        .Tuple { .. } => if constant { a.folded_kind(id) } else { "tuple" },
+        .UnaryOp { .. } | .BinOp { .. } | .Subscript { .. } => a.folded_kind(id),
+        .List { .. } | .ListComp { .. } => if constant { "" } else { "list" },
+        .Dict { .. } | .DictComp { .. } => if constant { "" } else { "dict" },
+        .Set { .. } | .SetComp { .. } => if constant { "" } else { "set" },
+        .GeneratorExp { .. } => if constant { "" } else { "generator" },
+        .Lambda { .. } => if constant { "" } else { "function" },
+        .JoinedStr(_) | .FormattedValue { .. } => if constant { "" } else { "str" },
+        _ => ""
+    }
+}
+
+fn Arena.identity_literal(a: Arena, id: ExprId) -> str {
+    let kind = a.inferred(id, true)
+    if kind == "NoneType" || kind == "bool" || kind == "ellipsis" { return "" }
+    kind
+}
+
+pub fn Arena.compiler_notices(a: Arena, mut out: Vec<Notice>) {
+    let start = out.len()
+    for e in a.expressions {
+        match e.node {
+            .Compare { left, ops, comparators } => {
+                let prev = left
+                for i in 0..ops.len() {
+                    let next = comparators[i]
+                    if ops[i] == .Is || ops[i] == .IsNot {
+                        let kind = a.identity_literal(prev)
+                        if kind == "" { kind = a.identity_literal(next) }
+                        if kind != "" {
+                            let op = if ops[i] == .Is { "is" } else { "is not" }
+                            let alt = if ops[i] == .Is { "==" } else { "!=" }
+                            out.push(Notice { span: e.span,
+                                msg: "\"$op\" with '$kind' literal. Did you mean \"$alt\"?" })
+                            break
+                        }
+                    }
+                    prev = next
+                }
+            }
+            .Call { func, .. } => {
+                let kind = a.inferred(func, false)
+                if kind != "" && kind != "function" {
+                    out.push(Notice { span: a.expressions[func.index].span,
+                        msg: "'$kind' object is not callable; perhaps you missed a comma?" })
+                }
+            }
+            .Subscript { value, slice, .. } => {
+                let kind = a.inferred(value, false)
+                let span = a.expressions[value.index].span
+                if kind == "list" || kind == "tuple" || kind == "str" || kind == "bytes" {
+                    let index = a.inferred(slice, false)
+                    if index != "" && index != "int" && index != "bool" {
+                        out.push(Notice { span,
+                            msg: "$kind indices must be integers or slices, not $index; perhaps you missed a comma?" })
+                    }
+                } else if kind != "" && kind != "dict" {
+                    out.push(Notice { span,
+                        msg: "'$kind' object is not subscriptable; perhaps you missed a comma?" })
+                }
+            }
+            _ => {}
+        }
+    }
+    // Even optimized assertions are checked before removal.
+    for stmt in a.statements {
+        if stmt.node is .Simple(index) {
+            if a.simple[index] is .Assert { r#test: condition, .. } {
+                if a.expressions[condition.index].node is .Tuple { elts, .. } && !elts.is_empty() {
+                    out.push(Notice { span: stmt.span,
+                        msg: "assertion is always true, perhaps remove parentheses?" })
+                }
+            }
+        }
+    }
+    // Parser warnings always precede code generation, even on later lines.
+    for i in start..out.len() {
+        let j = i
+        while j > start {
+            let x = out[j-1].span
+            let y = out[j].span
+            if x.lineno < y.lineno || (x.lineno == y.lineno && x.col_offset <= y.col_offset) { break }
+            out.swap(j-1, j)
+            j -= 1
+        }
+    }
+}
+
+namespace coral
+
+struct PendingEscape { body: u64, at: u64, msg: str }
+
+fn Parser.scanner_notice(mut p: Parser, at: u64, msg: str) {
+    let pos = p.stream.source.at_normalized(at) catch { _ => return }
+    p.notices.push(coral.ast.Notice { msg: msg.clone(),
+        line: .Some(error_line(p.stream.source.normalized, pos, false)),
+        span: coral.ast.Span { lineno: pos.line, col_offset: pos.column,
+            end_lineno: .Some(pos.line), end_col_offset: .Some(pos.column) } })
+}
+
+fn Parser.escape_notice(mut p: Parser, piece: PendingEscape, anchor: u64, quotes: u64) {
+    let s = p.stream.source
+    let text = s.normalized
+    let first = s.at_normalized(anchor) catch { _ => return }
+    let line = first.line
+    let begin = piece.body
+    for i in piece.body..piece.at {
+        if text.byte(i) == 10 { line += 1; begin = i+1 }
+    }
+    let pos = s.at_column(line, 0) catch { _ => return }
+    let newline = p.implied_newline || line < s.lines.len()
+    let excerpt = error_line(text, pos, newline)
+    let base = if line == first.line { first.utf8_column+quotes } else { 0 }
+    let at = base + lit_codec_offset(text, begin, piece.at)
+    let col = display_column(excerpt, 0, std.num.min(at, excerpt.len())).to_u64()
+    let end = display_column(excerpt, 0, std.num.min(at+2, excerpt.len())).to_u64()
+    let category = if p.minor < 12 { "DeprecationWarning" } else { "SyntaxWarning" }
+    p.notices.push(coral.ast.Notice { category, msg: piece.msg.clone(), line: .Some(move excerpt),
+        span: coral.ast.Span { lineno: line, col_offset: col,
+            end_lineno: .Some(line), end_col_offset: .Some(end) } })
+}
+
+fn Parser.literal_notice(mut p: Parser, extent: LiteralExtent, data: LiteralData) {
+    if data.warning == "" { return }
+    if extent.kind == "NUMBER" {
+        p.scanner_notice(extent.end-1, data.warning)
+        return
+    }
+    let quotes = if lit_quote(p.stream.source.normalized.byte(extent.start)) {
+        extent.body-extent.start
+    } else { 0 }
+    p.escape_notice(PendingEscape { body: extent.body, at: data.warning_at,
+        msg: data.warning.clone() }, extent.start, quotes)
+}
+
+// A compile request uses explicit warnings without a persistent module
+// registry. Default filtering can therefore emit equal messages twice.
+@derive(std.Json)
+struct WarningEvent { category: str, message: str, filename: str, lineno: u64 }
+
+fn filter_notices(notices: Vec<coral.ast.Notice>, filename: str, action: str,
+    mut events: Vec<WarningEvent>) -> Option<Diagnostic> fails { EvalError } {
+    if action == "ignore" { return .None }
+    if action != "always" && action != "default" && action != "error" &&
+        action != "module" && action != "once" { fail .Unsupported }
+    let seen = Set.new<str>()
+    for n in notices {
+        let span = n.span
+        if action == "error" {
+            return .Some(Diagnostic { stage: if n.line.is_none() { "compile" } else { "parse" },
+                msg: n.msg.clone(), filename: filename.clone(), lineno: span.lineno,
+                offset: span.col_offset.to_i64()+1, text: n.line.clone(),
+                end_lineno: span.end_lineno, end_offset: .Some((span.end_col_offset ?? span.col_offset).to_i64()+1) })
+        }
+        if action == "once" {
+            let key = "${n.category}:${n.msg}"
+            if seen.contains(key) { continue }
+            seen.insert(move key)
+        }
+        events.push(WarningEvent { category: n.category.clone(), message: n.msg.clone(),
+            filename: filename.clone(), lineno: span.lineno })
+    }
+    .None
+}

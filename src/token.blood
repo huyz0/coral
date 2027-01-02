@@ -155,6 +155,7 @@ fn emit(mut tokens: Vec<Token>, kind: str, start: u64, end: u64) {
 // refill a reusable token window. A layout run and the token it precedes
 // stay together, so the window size is a target, not a hard limit.
 struct Scanner {
+    public_tokens: bool = false,
     layout: Layout, offset: u64 = 0,
     modes: FStack = FStack { frames: [], strings: 0 }
 }
@@ -224,7 +225,7 @@ fn Scanner.fill(mut scanner: Scanner, text: str, mut tokens: Vec<Token>, target:
             }
             continue
         }
-        let lit = literal_extent(text, i)
+        let lit = token_extent(text, i, scanner.public_tokens)
         if lit.kind == "NUMBER" || lit.kind == "STRING" {
             i = lit.end
             emit(mut tokens, lit.kind, start, i)
@@ -233,9 +234,11 @@ fn Scanner.fill(mut scanner: Scanner, text: str, mut tokens: Vec<Token>, target:
         } else if lit.kind != "" {
             scanner.offset = i
             fail .Literal
-        } else if name_width(text, i, true) != 0 {
+        } else if (scanner.public_tokens && c >= 128) || name_width(text, i, true) != 0 {
             while i < text.len() {
-                let width = name_width(text, i, false)
+                let width = if scanner.public_tokens && text.byte(i) >= 128 {
+                    std.text.decode_char(text, i).len
+                } else { name_width(text, i, false) }
                 if width == 0 { break }
                 i += width
             }
@@ -248,6 +251,7 @@ fn Scanner.fill(mut scanner: Scanner, text: str, mut tokens: Vec<Token>, target:
                 i -= 1
                 exact = operator_kind(text[start..i])
             }
+            if exact == "" && scanner.public_tokens && c >= 32 && c < 127 { exact = "OP" }
             if exact == "" { scanner.offset = start; fail .InvalidCharacter }
             tokens.push(Token { kind: "OP", exact: move exact, start: start, end: i })
         }
@@ -258,7 +262,7 @@ fn Scanner.fill(mut scanner: Scanner, text: str, mut tokens: Vec<Token>, target:
 
 pub fn scan(move source: Source) -> TokenStream fails { ScanError } {
     let stream = start_stream(move source)?
-    let scanner = Scanner { layout: new_layout() }
+    let scanner = Scanner { layout: new_layout(), public_tokens: stream.source.public_tokens }
     scanner.fill(stream.source.normalized, mut stream.tokens, std.u64.MAX)?
     if stream.source.token_lines {
         // A comment-only readline stays blank even when an internal CR
@@ -296,6 +300,9 @@ pub fn token_source(raw: [u8]) -> Source fails { SourceError } {
         }
         if s.repairs[0].raw < stop { fail .InvalidUtf8 }
     }
-    if s.decoded.count("\r") == s.decoded.count("\r\n") { return s }
-    index_lines(s.original, s.decoded, s.encoding, start, true)
+    if s.decoded.count("\r") != s.decoded.count("\r\n") {
+        s = index_lines(s.original, s.decoded, s.encoding, start, true, move s.ends)
+    }
+    s.public_tokens = true
+    s
 }
