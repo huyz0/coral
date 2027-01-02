@@ -184,6 +184,12 @@ fn open_prefix(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     if rejected_raise(p) || rejected_element_tail(p) { return syntax_token(p, source, file, "invalid syntax", mode)? }
     if p.delete_item is .Some(first) && p.at("COMMA") { return deletion_issue(p, first, file, mode)? }
     let before = if i > 0 { p.stream.tokens[i-1].exact.clone() } else { "" }
+    // A real comma cannot begin the first item of a group, call,
+    // subscript or display. Keep NL and comments in the lookbehind.
+    // The caller still checks precedence against the unclosed line.
+    if p.at("COMMA") && (before == "LPAR" || before == "LSQB" || before == "LBRACE") {
+        return syntax_token(p, source, file, "invalid syntax", mode)?
+    }
     if p.failed_key is .Some(first) {
         let issue = unfinished_key(p, first, file, mode)?
         if issue.is_some() { return issue }
