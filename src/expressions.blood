@@ -63,12 +63,16 @@ fn atom_literal(mut p: Parser, start: Mark) -> coral.ast.ExprId fails { EvalErro
         let extent = literal_extent(text, start.offset)
         if p.minor < 6 && text[start.offset..extent.end].contains("_") { fail .Unsupported }
         let data = decode_literal(text, extent)
+        p.literal_notice(extent, data)
         if data.deferred || data.message != "" { p.failure = .Deferred; fail .Unsupported }
         if data.form == "int" {
             if data.radix == 10 {
                 // lit_number rejects decimal leading zeros unless every
                 // digit is zero. CPython accepts that form at any length.
-                if data.digits.len() > 4300 && data.digits.byte(0) != 48 { fail .Unsupported }
+                if data.digits.len() > 4300 && data.digits.byte(0) != 48 {
+                    p.failure = .DecimalLimit(data.digits.len())
+                    fail .Unsupported
+                }
                 value = .Int(move data.digits)
             } else {
                 // Keep the radix prefix in one string so the literal union stays compact.
@@ -108,7 +112,17 @@ fn starred(mut p: Parser, depth: u64, display: bool) -> coral.ast.ExprId fails {
     }
     // Displays use star_expression (bitwise_or). Calls and subscripts
     // use starred_expression, which admits a full expression.
-    let value = if display { eval_binary(mut p, depth, 1)? } else { eval_expression(mut p, depth)? }
+    let value = if display { eval_binary(mut p, depth, 1)? } else {
+        eval_expression(mut p, depth) catch {
+            EvalError.Unsupported => {
+                // The fallback '*' in starred_expression reports at
+                // the farthest token visited while parsing its operand.
+                if p.failure is .Other && !p.at("ENDMARKER") { p.failure = .Display(.MissingStar) }
+                fail .Unsupported
+            }
+            _ => ?
+        }
+    }
     if !display && p.at("EQUAL") {
         p.failure = .Display(.UnpackAssignment { at: start.offset, mapping: false })
         fail .Unsupported
@@ -474,10 +488,26 @@ fn slice_item(mut p: Parser, depth: u64) -> coral.ast.ExprId fails { EvalError }
 
 fn subscription(mut p: Parser, depth: u64, start: Mark, value: coral.ast.ExprId)
     -> coral.ast.ExprId fails { EvalError } {
+    let opening = p.cursor
+    let end = p.end
+    let line = p.line
+    let line_start = p.line_start
     p.advance()?
     let first = p.start()
     let star = p.at("STAR")
-    let slice = slice_item(mut p, depth)?
+    let empty = p.retry_list && p.at("RSQB")
+    let slice = if empty { value } else { slice_item(mut p, depth)? }
+    // [] and [item for ...] cannot extend a primary. In diagnostic
+    // replay leave the list opener available to invalid_expression and
+    // preserve the ordinary slice failure token as the fallback.
+    if empty || (p.retry_list && p.for_clause()) {
+        p.slice_error = p.cursor.index
+        p.cursor = opening
+        p.line = line
+        p.line_start = line_start
+        p.end = end
+        return value
+    }
     if star || p.at("COMMA") {
         let elts: Vec<coral.ast.ExprId> = [slice]
         while p.at("COMMA") {
@@ -519,7 +549,9 @@ fn primary(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { E
         } else if p.at("LPAR") {
             value = trailer_call(mut p, depth+1, start, value)?
         } else if p.at("LSQB") {
+            let opening = p.cursor.index
             value = subscription(mut p, depth+1, start, value)?
+            if p.cursor.index == opening { break }
         } else { break }
     }
     value

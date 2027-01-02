@@ -56,7 +56,7 @@ fn lit_keyword(s: str, i: u64) -> bool {
     false
 }
 
-fn lit_number(s: str, mut t: LiteralExtent) {
+fn lit_number(s: str, mut t: LiteralExtent, public_tokens: bool) {
     t.kind = "NUMBER"
     t.form = "int"
     t.radix = 10
@@ -88,6 +88,11 @@ fn lit_number(s: str, mut t: LiteralExtent) {
         }
         let e = lit_byte(s, t.end)
         if (e == 101 || e == 69) && !lit_keyword(s, t.end) {
+            let following = lit_byte(s, t.end+1)
+            if public_tokens && following != 43 && following != 45 && !std.text.is_ascii_digit(following) {
+                t.limit = t.end
+                return
+            }
             t.form = "float"
             t.end += 1
             let sign = lit_byte(s, t.end)
@@ -105,7 +110,7 @@ fn lit_number(s: str, mut t: LiteralExtent) {
             label = "imaginary"
             t.end += 1
         }
-        if first == 48 && t.form == "int" {
+        if !public_tokens && first == 48 && t.form == "int" {
             for i in t.start+1..t.end {
                 if s.byte(i) != 48 && s.byte(i) != 95 {
                     lit_error(mut t, t.start, "leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers")
@@ -117,6 +122,9 @@ fn lit_number(s: str, mut t: LiteralExtent) {
     if t.kind == "ERROR" { return }
     t.limit = t.end
     let next = lit_byte(s, t.end)
+    // The public tokenizer separates a following identifier. Compilation
+    // additionally validates juxtaposed keywords and leading zeros.
+    if public_tokens && std.text.is_ascii_alpha(next) { return }
     if std.text.is_ascii_digit(next) && t.radix != 10 {
         lit_error(mut t, t.end, "invalid digit '${s[t.end..t.end+1]}' in $label literal")
     } else if next == 95 || std.text.is_ascii_alpha(next) || std.text.is_ascii_digit(next) {
@@ -128,11 +136,15 @@ fn lit_number(s: str, mut t: LiteralExtent) {
 fn lit_quote(c: u8) -> bool { c == 34 || c == 39 }
 
 pub fn literal_extent(s: str, start: u64) -> LiteralExtent {
+    token_extent(s, start, false)
+}
+
+fn token_extent(s: str, start: u64, public_tokens: bool) -> LiteralExtent {
     let t = LiteralExtent { kind: "", start: start, end: start, form: "", radix: 0,
         raw: false, body: start, limit: start, message: "", at: start, warning: "" }
     let c = lit_byte(s, start)
     if std.text.is_ascii_digit(c) || (c == 46 && std.text.is_ascii_digit(lit_byte(s, start+1))) {
-        lit_number(s, mut t)
+        lit_number(s, mut t, public_tokens)
         return t
     }
     let q = start
@@ -180,7 +192,7 @@ pub fn literal_extent(s: str, start: u64) -> LiteralExtent {
 // digits omit separators and radix prefixes, with no machine-integer bound.
 pub struct LiteralData {
     pub form: str, pub radix: u64, pub digits: str, pub units: Vec<u64>,
-    pub warning: str, pub message: str, pub deferred: bool,
+    pub warning: str, pub warning_at: u64 = 0, pub message: str, pub deferred: bool,
 }
 
 fn lit_simple(c: u8) -> u64 {
@@ -263,6 +275,7 @@ fn literal_value(s: str, t: LiteralExtent, resolve_names: bool) -> LiteralData {
                 i += 1
             }
             if value > 255 && data.warning == "" {
+                data.warning_at = slash
                 data.warning = "invalid octal escape sequence '${s[slash..i]}'"
             }
             data.units.push(if bytes { value%256 } else { value })
@@ -289,8 +302,8 @@ fn literal_value(s: str, t: LiteralExtent, resolve_names: bool) -> LiteralData {
             }
             data.units.push(value)
         } else if !bytes && c == 78 {
-            // Resolve only complete ordinary scalar names. Keep the existing
-            // refusal for unknown names, sequences and deferred regions.
+            // The escape codec accepts only scalar names, including
+            // aliases. Named sequences fail even when lookup knows them.
             if i < t.limit && s.byte(i) == 123 {
                 i += 1
                 let first = i
@@ -301,7 +314,11 @@ fn literal_value(s: str, t: LiteralExtent, resolve_names: bool) -> LiteralData {
                         i += 1
                         continue
                     }
-                    data.deferred = true
+                    if resolve_names {
+                        data.message = lit_unicode_error(s, t.body, slash, i+1, "unknown Unicode character name")
+                    } else {
+                        data.deferred = true
+                    }
                     return data
                 }
             }
@@ -309,6 +326,7 @@ fn literal_value(s: str, t: LiteralExtent, resolve_names: bool) -> LiteralData {
             return data
         } else {
             if data.warning == "" {
+                data.warning_at = slash
                 data.warning = "invalid escape sequence '${s[slash..i]}'"
             }
             data.units.push(92)

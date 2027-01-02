@@ -7,11 +7,18 @@ struct ParsedModule { arena: coral.ast.Arena, root: coral.ast.Root, flags: Futur
 struct Mark { offset: u64, line: u64, column: u64 }
 
 struct Parser {
+    entry: InputMode = .Exec,
+    implied_newline: bool = true,
+    notices: Vec<coral.ast.Notice> = [],
     resolve_names: bool = true,
     in_replacement: bool = false,
     failure: Failure = .Other,
     failed_key: Option<u64> = .None,
     delete_item: Option<u64> = .None,
+    // Only the complete diagnostic replay may leave a list for a second
+    // expression. The ordinary parser still requires a slice.
+    retry_list: bool = false,
+    slice_error: u64 = 0,
     disjunction: Option<CompletedDisjunction> = .None,
     scanner: Scanner,
     scan_error: Option<ScanError> = .None,
@@ -168,6 +175,11 @@ fn parse_print_module(move source: Source, filename: str, mut issue: Option<Diag
                 // A closed print argument ending in arithmetic cannot be
                 // repaired by a later statement. Keep the completed windows.
                 issue = syntax_token(p, p.stream.source, filename, "invalid syntax", .Exec) ?? .None
+            } else if reason is .Limit {
+                // M0's arithmetic recursion guard is independent. A
+                // long prefix may already overflow the Python parser.
+                let d = module_issue(p.stream.source, filename)
+                if d is .Some(error) && error.category == "MemoryError" { issue = move d }
             } else if reason is .Unsupported {
                 issue = module_issue(p.stream.source, filename)
             }

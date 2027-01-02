@@ -1,7 +1,7 @@
 # M1-12 independent qualification
 
 The [work package](../plans/m1.md) measures the frontend and records its limits.
-**Full M1 parity remains open.** The [ledger](../parity.md) retains missing
+See the later [M1 exit audit](m1-exit.md) for follow-up evidence. The [ledger](../parity.md) retains missing
 source witnesses, unsupported valid programs and separate runtime and resource
 limits. The [original audit](m1-12.md) records the earlier baseline.
 

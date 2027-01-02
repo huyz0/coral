@@ -30,6 +30,8 @@ Freeze the original 115 bounded arithmetic positives, authored rejections and fi
 
 Execute [the twelve frontend work packages](plans/m1.md). Prioritize independent fixtures, byte positions and complete-module parsing. Keep lexical, tree, contextual validation and CLI diagnostics separate. Close only when grammar alternatives and modes, flags, encodings, warnings and error locations are accounted for. Hold out unseen valid modules and invalid mutations for review.
 
+See the [M1 exit audit](findings/m1-exit.md) for the scoped source fidelity decision, retained denominators and downstream limits.
+
 ### M2 • Execution core
 
 Follow the [instruction, frame and adaptive data contracts](plans/m2.md).

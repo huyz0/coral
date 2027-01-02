@@ -64,15 +64,15 @@ VALID["sjis"] = b"# coding: shift_jis\nx=1"
 DEBT = {}
 
 # compile() accepts some bytes in comments that strict UTF-8 rejects.
-# These are gaps, never successful rejections, regardless of tokenize().
-COMMENT_DEBT = {"comment-first": b"#\xff\n", "comment-inline": b"x=1 #\xff\n",
+# Require both strict decoder refusal and a scanner-verified comment map.
+COMMENTS = {"comment-first": b"#\xff\n", "comment-inline": b"x=1 #\xff\n",
                 "comment-declared": b"# coding: utf-8\n#\xff\n"}
 
 HELPER = """
 namespace coral
 
 fn check_map(raw: [u8], expected: [u8], rows: [u64]) fails { SourceError, std.Malformed } {
-    let s = source_bytes(raw)?
+    let s = mapped_source(raw)?
     assert s.normalized == std.text.from_utf8_slice(expected)?
     let i: u64 = 0
     while i < rows.len() {
@@ -93,10 +93,30 @@ def compile_case(raw):
     return compile(raw, "source.py", "exec", dont_inherit=True, optimize=0)
 
 
-def reference(raw):
+def reference(raw, comments=False):
     compile_case(raw)
-    codec, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
-    decoded = raw.decode(codec)
+    if comments:
+        # UTF-8 error boundaries from the pinned strict decoder. Preserve
+        # physical byte widths when one replacement covers several bytes.
+        codec = "utf-8"
+        decoded = raw.decode(codec, errors="replace")
+        offsets = [0]
+        while offsets[-1] < len(raw):
+            start = offsets[-1]
+            try:
+                part = raw[start:].decode(codec)
+            except UnicodeDecodeError as error:
+                part = raw[start:start+error.start].decode(codec)
+                for char in part:
+                    offsets.append(offsets[-1] + len(char.encode()))
+                offsets.append(start + error.end)
+            else:
+                for char in part:
+                    offsets.append(offsets[-1] + len(char.encode()))
+        assert len(offsets) == len(decoded)+1
+    else:
+        codec, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
+        decoded = raw.decode(codec)
     normalized = io.StringIO(decoded, newline=None).read()
     rows = []
     for i in range(len(normalized) + 1):
@@ -106,7 +126,7 @@ def reference(raw):
         # Expand translated newlines through the physical delimiters.
         physical = i + sum(x == "\r\n" for x in re.findall(r"\r\n?|\n", decoded)[:line-1])
         before = decoded[:physical]
-        rows += [len(prefix.encode()), len(before.encode(codec)), len(before.encode()),
+        rows += [len(prefix.encode()), offsets[physical] if comments else len(before.encode(codec)), len(before.encode()),
                  line, len(last), len(last.encode())]
     return list(normalized.encode()), rows
 
@@ -125,9 +145,10 @@ def generate():
         else:
             raise ValueError(f"unexpected reference acceptance: {name}")
         yield f'test "map-v1 {name}" {{ assert (try source_bytes({list(raw)})) is .Err(.{error}) }}'
-    for name, raw in COMMENT_DEBT.items():
-        compile_case(raw)
-        yield f'test "map-v1 {name}" {{ assert (try source_bytes({list(raw)})) is .Err(.InvalidUtf8) }}'
+    for name, raw in COMMENTS.items():
+        expected, rows = reference(raw, comments=True)
+        yield (f'test "map-v1 {name}" {{ assert (try source_bytes({list(raw)})) is .Err(.InvalidUtf8); '
+               f'check_map({list(raw)}, {expected}, {rows})? }}')
     for name, raw in DEBT.items():
         compile_case(raw)
         yield f'test "map-v1 {name}" {{ assert (try source_bytes({list(raw)})) is .Err(.UnsupportedEncoding) }}'
@@ -150,8 +171,8 @@ def main():
         raise SystemExit("usage: python3 -I tests/source.py [--vm]")
     runner.tools(native="native" in engines)
     suite = "\n".join(generate()) + "\n"
-    debt = len(DEBT) + len(COMMENT_DEBT)
-    count = len(VALID) + len(NEGATIVE) + debt
+    debt = len(DEBT)
+    count = len(VALID) + len(NEGATIVE) + len(COMMENTS) + debt
     report = {}
     path = ROOT / "src/source_generated_tests.blood"
     with path.open("x") as stream:
@@ -162,7 +183,7 @@ def main():
                 output = runner.output(runner.BLOOD, "test", "--engine", engine,
                                        "-k", "map-v1", "--json")
                 runner.blood_counts(json.loads(output), engine, expected=count)
-                report[engine] = dict(total=count, maps=len(VALID), rejections=len(NEGATIVE),
+                report[engine] = dict(total=count, maps=len(VALID)+len(COMMENTS), rejections=len(NEGATIVE),
                                       matched=count-debt, unsupported=debt, different=0, skipped=0)
         finally:
             path.unlink()

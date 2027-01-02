@@ -67,7 +67,7 @@ fn committed_store(p: Parser, value: coral.ast.ExprId) -> bool fails { SourceErr
 
 fn excluded_hint(node: coral.ast.Expr, kind: str) -> bool {
     kind == "True" || kind == "False" || kind == "None" || kind == "comparison" ||
-        kind == "lambda" || node is .BoolOp { .. } || node is .IfExp { .. } || node is .UnaryOp { op: .Not, .. }
+        kind == "lambda" || node is .GeneratorExp { .. } || node is .BoolOp { .. } || node is .IfExp { .. } || node is .UnaryOp { op: .Not, .. }
 }
 
 fn assignment_issue(p: Parser, value: coral.ast.ExprId, first: bool, previous: Option<coral.ast.ExprId>,

@@ -1,0 +1,136 @@
+namespace coral
+
+fn special_escape(raw: [u8], verbatim: bool, mut b: SpecialBuffer) -> bool {
+    b.label = if verbatim { "rawunicodeescape" } else { "unicodeescape" }
+    let i: u64 = 0
+    while i < raw.len() {
+        let start = i
+        let byte = raw[i]
+        i += 1
+        if byte != 92 { b.put(byte.to_u64(), i); continue }
+        if i == raw.len() {
+            if !verbatim { return b.issue(start, i, "\\ at end of string") }
+            b.put(92, i)
+            break
+        }
+        let kind = raw[i]
+        i += 1
+        if kind == 117 || kind == 85 || (!verbatim && kind == 120) {
+            let size: u64 = if kind == 85 { 8 } else if kind == 117 { 4 } else { 2 }
+            let point: u64 = 0
+            for _ in 0..size {
+                if i == raw.len() || lit_digit(raw[i]) >= 16 {
+                    let code = if size == 8 { "\\UXXXXXXXX" } else if size == 4 { "\\uXXXX" } else { "\\xXX" }
+                    return b.issue(start, i, "truncated $code escape")
+                }
+                point = point*16+lit_digit(raw[i])
+                i += 1
+            }
+            if point > 1114111 {
+                let why = if verbatim { "\\Uxxxxxxxx out of range" } else { "illegal Unicode character" }
+                return b.issue(start, i, why)
+            }
+            if point >= 55296 && point < 57344 { b.unpaired(point, start, i) }
+            else { b.put(point, i) }
+        } else if verbatim {
+            b.put(92, i-1)
+            b.put(kind.to_u64(), i)
+        } else if kind == 10 {
+            continue
+        } else if kind == 78 {
+            if i < raw.len() && raw[i] == 123 {
+                i += 1
+                let name = ""
+                while i < raw.len() && raw[i] != 125 {
+                    name.push_char(std.text.Char(raw[i].to_u32()))
+                    i += 1
+                }
+                if i < raw.len() && !name.is_empty() {
+                    i += 1
+                    let .Some(point) = unicode_name(name) else { return b.issue(start, i, "unknown Unicode character name") }
+                    b.put(point, i)
+                    continue
+                }
+            }
+            return b.issue(start, i, "malformed \\N character escape")
+        } else if kind >= 48 && kind <= 55 {
+            let point = kind.to_u64()-48
+            while i < raw.len() && i < start+4 && raw[i] >= 48 && raw[i] <= 55 {
+                point = point*8+raw[i].to_u64()-48
+                i += 1
+            }
+            b.put(point, i)
+        } else {
+            let simple = lit_simple(kind)
+            if simple < 256 { b.put(simple, i) }
+            else { b.put(92, i-1); b.put(kind.to_u64(), i) }
+        }
+    }
+    true
+}
+
+fn shift_digit(byte: u8) -> u64 {
+    if byte >= 65 && byte <= 90 { return byte.to_u64()-65 }
+    if byte >= 97 && byte <= 122 { return byte.to_u64()-71 }
+    if byte >= 48 && byte <= 57 { return byte.to_u64()+4 }
+    if byte == 43 { return 62 }
+    if byte == 47 { return 63 }
+    64
+}
+
+// RFC 2152. The multiplier tracks 2^pending_bits. At most 21 bits
+// are live after adding a sextet and before emitting a UTF-16 unit.
+fn special_seven(raw: [u8], mut b: SpecialBuffer) -> bool {
+    b.label = "utf7"
+    let i: u64 = 0
+    while i < raw.len() {
+        let start = i
+        let byte = raw[i]
+        i += 1
+        if byte >= 128 { return b.issue(start, i, "unexpected special character") }
+        if byte != 43 { b.put(byte.to_u64(), i); continue }
+        if i == raw.len() { break }
+        if raw[i] == 45 { i += 1; b.put(43, i); continue }
+        let scale: u64 = 1
+        let bits: u64 = 0
+        let high: u64 = 0
+        while i < raw.len() {
+            let digit = shift_digit(raw[i])
+            if digit == 64 { break }
+            i += 1
+            scale *= 64
+            bits = bits*64+digit
+            if scale < 65536 { continue }
+            scale /= 65536
+            let point = bits/scale
+            bits %= scale
+            if high != 0 {
+                if point < 56320 || point >= 57344 { b.unpaired(high, start, i) }
+                else { point = 65536+(high-55296)*1024+(point-56320) }
+                high = 0
+            }
+            if point >= 55296 && point < 56320 {
+                high = point
+                continue
+            } else if point >= 56320 && point < 57344 {
+                b.unpaired(point, start, i)
+                continue
+            }
+            b.put(point, i)
+        }
+        if i == raw.len() {
+            if high != 0 || scale >= 64 || bits != 0 { return b.issue(start, i, "unterminated shift sequence") }
+            break
+        }
+        if i == start+1 { return b.issue(start, i+1, "ill-formed sequence") }
+        if scale >= 64 { return b.issue(start, i+1, "partial character in shift sequence") }
+        if bits != 0 { return b.issue(start, i+1, "non-zero padding bits in shift sequence") }
+        if high != 0 { b.unpaired(high, start, i) }
+        if raw[i] == 45 {
+            i += 1
+            let last = b.ends.len()-1
+            b.ends[last] = i
+        }
+    }
+    true
+}

@@ -33,6 +33,16 @@ fn packed_prefix(mut p: Parser, first: u64) -> Option<coral.ast.ExprId> {
     .Some(value)
 }
 
+// A failed optional type list puts the error on the opening bracket.
+// The tokenizer can have moved past its line by the time parsing stops.
+fn function_list_issue(p: Parser, opening: u64, file: str, mode: InputMode)
+    -> Option<Diagnostic> fails { SourceError } {
+    if p.at("ENDMARKER") { return .None }
+    let bracket = p.stream.tokens[opening]
+    let d = syntax_span(p.stream.source, file, bracket.start, bracket.end, "expected '('", mode)?
+    adjacency_line(p.stream, p.cursor, .Some(move d))?
+}
+
 // A type parameter can commit its invalid bound before an unmatched
 // outer bracket reaches EOF. Require the root parser to reach that
 // header and a real lookahead after the bound, never synthetic EOF.
@@ -45,6 +55,9 @@ fn packed_header_issue(source: Source, move tokens: Vec<Token>, file: str, mode:
     let p = Parser { stream: move stream, cursor, scanner: Scanner { layout: new_layout() },
         arena: coral.ast.new_arena() }
     let result = try grammar_root(mut p, mode, [])
+    if result is .Err(.Unsupported) && p.failure is .FunctionList(opening) {
+        return function_list_issue(p, opening, file, mode)?
+    }
     if result is .Err(.Unsupported) && p.failure is .PackedBound { spec, opening } {
         return packed_bound(mut p, spec, opening, file, mode, true)?
     }

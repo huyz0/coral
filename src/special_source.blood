@@ -1,0 +1,199 @@
+namespace coral
+
+fn special_selection(raw: [u8]) -> Option<u64> {
+    let cookie = declaration(raw, 0)
+    if cookie.is_empty() { return .None }
+    let encoding = encoding_of(cookie, false) ?? return .None
+    if encoding is .Special(code) { return .Some(code) }
+    .None
+}
+
+fn nontext_cookie(cookie: str) -> bool {
+    let name = std.text.ascii_lower_str(cookie).replace("-", "_")
+    let key = " $name "
+    " base64_codec bz2_codec hex_codec quopri_codec rot_13 uu_codec zlib_codec ".contains(key) ||
+        " base64 base_64 bz2 hex quopri quoted_printable quotedprintable rot13 uu zip zlib ".contains(key.replace(".", "_"))
+}
+
+// compile(bytes) translates physical newlines before codec decoding,
+// including an implicit final LF in file_input mode only. Keep strict
+// byte maps separate: no synthetic terminator in source_bytes.
+fn special_input(raw: [u8], exec: bool) -> Vec<u8> {
+    let bytes: Vec<u8> = Vec.with_capacity(raw.len()+1)
+    let i: u64 = 0
+    while i < raw.len() {
+        let byte = raw[i]
+        i += 1
+        if byte == 13 {
+            if i < raw.len() && raw[i] == 10 { i += 1 }
+            bytes.push(10)
+        } else { bytes.push(byte) }
+    }
+    if exec && !bytes.is_empty() && bytes[bytes.len()-1] != 10 { bytes.push(10) }
+    bytes
+}
+
+fn buffer_source(raw: [u8], exec: bool) -> Source fails { SourceError } {
+    let cookie = declaration(raw, 0)
+    if cookie.is_empty() { return source_bytes(raw)? }
+    let encoding = encoding_of(cookie, false) ?? return source_bytes(raw)?
+    if !(encoding is .Special(_)) && !(encoding is .Variable(code) && code >= 14) {
+        return source_bytes(raw)?
+    }
+    if std.bytes.find_byte(raw, 0, raw.len(), 0) < raw.len() { fail .NullByte }
+    let bytes = special_input(raw, exec)
+    let s = source_bytes(bytes)?
+    // A raw NUL was rejected above. A scalar NUL produced by the
+    // decoder instead terminates the compiler's UTF-8 input buffer.
+    if s.decoded.contains("\0") {
+        let stop = std.bytes.find_byte(std.bytes.of_str(s.decoded), 0, s.decoded.len(), 0)
+        return source_text(s.decoded[0..stop])?
+    }
+    s
+}
+
+// The native file reader consumes its declaration in ASCII. It opens
+// an incremental decoder at the last byte of that line and discards
+// its first decoded readline, which matters for non-ASCII-compatible
+// encodings (in EBCDIC, LF is byte 0x25).
+fn file_source(raw: [u8]) -> Source fails { SourceError } {
+    let .Some(code) = special_selection(raw) else { return source_bytes(raw)? }
+    let i: u64 = 0
+    let header = ""
+    for _ in 0..2 {
+        while i < raw.len() && raw[i] != 10 && raw[i] != 13 && raw[i] != 0 { i += 1 }
+        if i < raw.len() && raw[i] == 0 { fail .NullByte }
+        if i < raw.len() && raw[i] == 13 { i += 1 }
+        if i < raw.len() && raw[i] == 10 { i += 1 }
+        header.push("\n")
+        if !declaration(raw[0..i], 0).is_empty() { break }
+    }
+    if code == 6 || code == 10 { fail .InvalidSequence(0) }
+    let ends: Vec<u64> = []
+    let text = decode_special(raw[i-1..raw.len()], code, mut ends)?
+    let content = text.replace("\r\n", "\n").replace("\r", "\n")
+    let start: u64 = 0
+    while start < content.len() && content.byte(start) != 10 { start += 1 }
+    if start < content.len() { header.push(content[start+1..]) }
+    if header.contains("\0") && std.bytes.find_byte(raw, 0, raw.len(), 0) == raw.len() {
+        // No NUL in the physical file. Report its decoded line through
+        // the selected codec instead of using the raw byte scanner.
+        fail .InvalidSequence(0)
+    }
+    source_text(header)?
+}
+
+// Public tokenize decodes each readline independently with errors=replace.
+// A physical chunk lacking a decoded LF gets a virtual newline; retain
+// that distinction for record.line and record.text.
+fn special_tokens(raw: [u8], code: u64, shift: bool) -> Source fails { SourceError } {
+    if !shift && (code == 3 || code == 11) { fail .InvalidSequence(0) }
+    let start: u64 = 0
+    let checking = true
+    let text = ""
+    let ends: Vec<u64> = []
+    let virtual: Vec<bool> = []
+    while start < raw.len() {
+        let end = std.bytes.find_byte(raw, start, raw.len(), 10)
+        if end < raw.len() { end += 1 }
+        if checking {
+            let header = std.text.from_utf8_slice(raw[start..end]) ?? fail .InvalidUtf8
+            checking = declaration(raw[start..end], 0).is_empty()
+        }
+        let before = text.len()
+        while start < end {
+            let part = SpecialBuffer {}
+            let ok = true
+            if shift {
+                let fault = ShiftFault { width: 1, pending: false, replace: true }
+                part.text = decode_shift(raw[start..end], code, mut part.ends, mut fault)?
+            } else { ok = special_run(raw[start..end], code, mut part) }
+            if part.surrogate != 0 { fail .InvalidSequence(start+part.at) }
+            text.push(part.text)
+            for offset in part.ends { ends.push(start+offset) }
+            if ok || code == 7 { start = end; break }
+            if part.stop == 0 { fail .InvalidSequence(start) }
+            start += part.stop
+            text.push("�")
+            ends.push(start)
+        }
+        if text.len() == before { break }
+        let implicit = !text.ends_with("\n") && !text.ends_with("\r")
+        for i in before..text.len() {
+            if text.byte(i) == 10 { virtual.push(false) }
+        }
+        if implicit {
+            virtual.push(true)
+            text.push("\n")
+            ends.push(end)
+        }
+    }
+    if text.contains("\0") { fail .NullByte }
+    let original: Vec<u8> = Vec.with_capacity(raw.len())
+    for byte in raw { original.push(byte) }
+    let encoding: SourceEncoding = if shift { .Variable(code) } else { .Special(code) }
+    let s = index_lines(move original, move text, encoding, 0, true, move ends)
+    s.public_tokens = true
+    s.virtual_lines = move virtual
+    s
+}
+
+// The initial incremental read may leave a shift or an incomplete
+// escape buffered until EOF. A flush error carries positions relative
+// to that tail, plus the last complete physical line.
+fn special_file_issue(raw: [u8], code: u64, file: str) -> Option<Diagnostic> {
+    if code > 2 { return .None }
+    let start: u64 = 0
+    let last: u64 = 0
+    let line: u64 = 0
+    for _ in 0..2 {
+        last = start
+        while start < raw.len() && raw[start] != 10 && raw[start] != 13 { start += 1 }
+        if start == raw.len() { return .None }
+        if raw[start] == 13 { start += 1 }
+        if start < raw.len() && raw[start] == 10 { start += 1 }
+        line += 1
+        if !declaration(raw[0..start], 0).is_empty() { break }
+    }
+    let part = SpecialBuffer {}
+    let body = raw[start..raw.len()]
+    let complete = special_run(body, code, mut part)
+    let text = std.text.from_utf8_slice(raw[last..start]) ?? return .None
+    let reason = ""
+    let stop = part.text.len()
+    if complete {
+        let nul = std.bytes.find_byte(std.bytes.of_str(part.text), 0, stop, 0)
+        if nul == stop { return .None }
+        stop = nul
+    } else if part.surrogate != 0 && part.label.is_empty() {
+        let cursor: u64 = 0
+        for _ in 0..part.first { cursor += std.text.decode_char(part.text, cursor).len }
+        stop = cursor
+    } else {
+        if part.stop != body.len() || !(part.detail == "unterminated shift sequence" ||
+            part.detail.starts_with("truncated ") || part.detail == "malformed \\N character escape" ||
+            part.detail == "\\ at end of string") { return .None }
+        reason = special_reason(body[part.at..body.len()], code, 0)
+    }
+    let decoded = part.text[0..stop].clone().replace("\r\n", "\n").replace("\r", "\n")
+    let first: u64 = 0
+    for i in 0..decoded.len() {
+        if decoded.byte(i) == 10 {
+            text = decoded[first..i+1].clone()
+            first = i+1
+            line += 1
+        }
+    }
+    if complete {
+        return .Some(Diagnostic { stage: "decode", filename: file.clone(), lineno: line+1,
+            text: .Some(decoded[first..].clone()), offset: -1, msg: "source code cannot contain null bytes" })
+    }
+    if part.surrogate != 0 && part.label.is_empty() {
+        let column: u64 = 0
+        for _ in std.text.chars(decoded[first..]) { column += 1 }
+        reason = surrogate_reason(part.surrogate, column, column+part.after-part.first)
+    }
+    .Some(Diagnostic { stage: "decode", filename: file.clone(), lineno: line,
+        text: .Some(text.replace("\r\n", "\n").replace("\r", "\n")), offset: -1,
+        msg: "(unicode error) $reason" })
+}

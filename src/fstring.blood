@@ -17,6 +17,7 @@ struct FStack {
     // On a diagnostic retry only, preserve unexpected suffix tokens so
     // the parser can prove the preceding expression and field boundaries.
     diagnostic: bool = false,
+    public_fields: bool = false,
     // Only the literal-region scanner can distinguish a lone close
     // from a doubled brace or the end of a replacement field.
     nested_limit: Option<u64> = .None,
@@ -103,7 +104,14 @@ fn FStack.region(mut f: FStack, text: str, start: u64, mut layout: Layout,
                 // Preserve the name for later decoding. Its braces are text.
                 i += 3
                 while i < text.len() && text.byte(i) != 125 {
-                    if text.byte(i) == frame.quote || text.byte(i) == 10 { fail .Literal }
+                    // A closing quote ends even a malformed name. Let
+                    // the literal decoder diagnose the incomplete escape.
+                    if text.byte(i) == frame.quote && (frame.width == 1 ||
+                        (lit_byte(text, i+1) == frame.quote && lit_byte(text, i+2) == frame.quote)) {
+                        emit(mut tokens, "FSTRING_MIDDLE", start, i)
+                        return i
+                    }
+                    if text.byte(i) == 10 && frame.width == 1 { fail .Literal }
                     i += 1
                 }
                 if i == text.len() { fail .Literal }
@@ -137,17 +145,20 @@ fn FStack.field(mut f: FStack, text: str, start: u64, depth: u64,
     let c = text.byte(start)
     let next = lit_byte(text, start+1)
     if c == 125 {
-        if !frame.seen { fail .Literal }
+        if !frame.seen && !f.public_fields { fail .Literal }
         f_operator(mut tokens, "RBRACE", start)
         f.frames.truncate(top)
         return start+1
     }
-    if frame.mode is .SpecEnd {
+    // Public tokenize exposes conversion punctuation, names and debug
+    // markers even if the replacement field cannot be parsed.
+    if f.public_fields && c != 58 { return start }
+    if frame.mode is .SpecEnd && !f.public_fields {
         if f.diagnostic { return start }
         fail .Literal
     }
     if c == 58 {
-        if !frame.seen { fail .Literal }
+        if !frame.seen && !f.public_fields { fail .Literal }
         f_operator(mut tokens, "COLON", start)
         f.frames[top].mode = .Spec
         return start+1

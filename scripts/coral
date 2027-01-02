@@ -175,8 +175,8 @@ def frontend_reference():
 def source_maps(native):
     args = [] if native else ["--vm"]
     report = json.loads(output(sys.executable, "-I", "tests/source.py", *args, timeout=300))
-    expected = dict(total=48, maps=31, rejections=14, matched=45,
-                    unsupported=3, different=0, skipped=0)
+    expected = dict(total=48, maps=34, rejections=14, matched=48,
+                    unsupported=0, different=0, skipped=0)
     engines = ("vm", "native") if native else ("vm",)
     if report != {engine: expected for engine in engines}:
         raise ValueError(f"unexpected source map inventory: {report}")
@@ -274,7 +274,7 @@ def qualification(full):
     group, rows, vm, spans, fingerprint = (
         ("stdlib", 1372, 96, 0, "2b14acd237f062eeeb3913b35e7fbd9d3526620550434f5ba2c2368b520a5f2c")
         if full else
-        ("authored", 371, 802, 5, "c043c622875aad68d5655cdc66d67270ade63b1ad97df927b0d4ba6217ccb015"))
+        ("authored", 371, 802, 5, "4a18bb680e4c906f199851bfe050b9da445434392a6f60310f7bcf5dd8c647c1"))
     args = ["--stdlib"] if full else []
     report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"run.py",
                                *args, timeout=600))
@@ -314,13 +314,41 @@ def qualification(full):
     return report
 
 
+# Each module checks its full denominators and compares the two engines
+# before emitting a report. Additional upstream source probes require a
+# separate, pinned CPython source tree and run in the release audit.
+SOURCE_SUITES = (
+    "public_lines", "public_invalid", "codec_registry", "single_tables",
+    "cjk_sources", "shift_sources", "special_codecs", "special_sources",
+    "special_edges", "special_files", "token_exceptions", "mode_diagnostics",
+    "name_diagnostics", "upstream_neighbors", "foundations", "prefix_depth",
+    "type_defaults", "display_depth", "prefix_context", "list_adjacency", "handler_eof",
+)
+
+
+def source_qualification(name):
+    report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/f"{name}.py",
+                               timeout=1200 if name in ("foundations", "mode_diagnostics") else 600))
+    if not isinstance(report, dict) or not report:
+        raise ValueError(f"empty source qualification report for {name}")
+    return report
+
+
+def warning_qualification():
+    report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"warning_events.py",
+                               timeout=420))
+    if report != dict(examples=118, native=1416, vm=1416, frozen=36, controls=5):
+        raise ValueError(f"incomplete warning comparison: {report}")
+    return report
+
+
 def nested_qualification():
     report = json.loads(output(sys.executable, "-ISB", "-X", "utf8", QUALIFICATION/"nesting.py",
                                timeout=300))
-    if report != dict(inputs=33, stacks=[4, 8], trees=27, requests=65,
+    if report != dict(inputs=33, stacks=[4, 8], trees=28, requests=65,
                       keys=dict(inputs=40, trees=30, requests=80,
                                 digest="0d0a80d66e3ff791c79db65ef6aac6f64f164e6b022cd0c482debd4067d18412"),
-                      fingerprint="a170d891d15a795f5122cee852916ca1844ccd382140dbbc0179a79f157d6f5c"):
+                      fingerprint="5489ee9417c049138ecf85168f00921b92639e49c405dfe288d519a52200a0fb"):
         raise ValueError(f"review nested input inventory: {report}")
     return report
 
@@ -382,7 +410,7 @@ def literal_inventory(native, mutate=False):
         args.append("--mutate")
     report = json.loads(output(sys.executable, "-I", "tests/literals.py", *args, timeout=540))
     expected = ({"caught": "bytes units[2]"} if mutate else
-                dict(total=118, matched=117, valid=93, rejected=24, unsupported=1,
+                dict(total=118, matched=118, valid=94, rejected=24, unsupported=0,
                      skipped=0, different=0, untested=0, literals=97, warnings=6,
                      public_records=376))
     if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
@@ -409,7 +437,7 @@ def fstrings_inventory(native, mutate=False):
         args.append("--mutate")
     report = json.loads(output(sys.executable, "-I", "tests/fstrings.py", *args, timeout=420))
     expected = ({"caught": "nested escaped brace end column"} if mutate else
-                dict(total=78, matched=77, records=828, rejected=20, unsupported=1,
+                dict(total=78, matched=78, records=837, rejected=20, unsupported=0,
                      skipped=0, different=0, untested=0))
     if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
         raise ValueError(f"incomplete fstrings verification: {report}")
@@ -422,8 +450,8 @@ def token_inventory(native, mutate=False):
         args.append("--mutate")
     report = json.loads(output(sys.executable, "-I", "tests/tokens.py", *args, timeout=420))
     expected = ({"caught": "shift records[2].exact_type"} if mutate else
-                dict(total=108, matched=101, records=724, unsupported=4,
-                     skipped=3, different=0, untested=0))
+                dict(total=108, matched=106, records=753, unsupported=0, unavailable=2,
+                     skipped=0, different=0, untested=0))
     if report != {engine: expected for engine in (("vm", "native") if native else ("vm",))}:
         raise ValueError(f"incomplete tokenizer verification: {report}")
     return report
@@ -468,9 +496,12 @@ def steps(command):
         yield "qualification-ordinary", ordinary_qualification
         yield "qualification-western", western_qualification
         yield "qualification-nesting", nested_qualification
+        yield "qualification-warnings", warning_qualification
     if command == "qualify":
         yield "qualification-stdlib", lambda: qualification(True)
         yield "stack-limits", stack_limits
+        for name in SOURCE_SUITES:
+            yield "qualification-" + name.replace("_", "-"), lambda name=name: source_qualification(name)
     if command == "bench":
         yield "bench", bench
 

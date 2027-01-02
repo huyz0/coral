@@ -76,8 +76,7 @@ INVALID = {
     "deep": (b'f"{x:{y:{z:{w}}}}"', "TooDeep"),
     "strings": (b'f"{'*150 + b'x' + b'}"'*150, "TooDeep"),
 }
-# A source-reader limit, kept separate from valid record matches.
-GAPS = {"bare-cr": b'f"{x}"\ry'}
+VALID["bare-cr"] = b'f"{x}"\ry'
 
 
 def generate(mutate):
@@ -86,6 +85,8 @@ def generate(mutate):
     for key, raw in VALID.items():
         case = oracle.case(key, raw)
         records = case["tokens"]["records"]
+        if key == "bare-cr":
+            suite.append(f'test "fstrings-v1 strict cr" {{ assert (try scan(source_bytes({list(raw)})?)) is .Err(.BareCR) }}')
         count += len(records)
         if mutate and key == "nested":
             if records[2]["text"] != "{" or records[2]["type"] != "FSTRING_MIDDLE":
@@ -108,10 +109,6 @@ def generate(mutate):
                 or case["tokens"]["status"] != "skipped"):
             raise ValueError(key)
         suite.append(f'test "fstrings-v1 {key}" {{ assert (try scan(source_bytes({list(raw)})?)) is .Err(.{error}) }}')
-    for key, raw in GAPS.items():
-        if oracle.case(key, raw)["compile"]["status"] != "accepted":
-            raise ValueError(key)
-        suite.append(f'test "fstrings-v1 {key}" {{ assert (try scan(source_bytes({list(raw)})?)) is .Err(.BareCR) }}')
     return "\n".join(suite) + "\n", count
 
 
@@ -125,7 +122,7 @@ def main():
     os.environ.update(runner.environment())
     runner.tools(native=not opts.vm)
     suite, records = generate(opts.mutate)
-    total = len(VALID) + len(INVALID) + len(GAPS)
+    total = len(VALID) + len(INVALID)
     path = ROOT / "src/fstrings_generated_tests.blood"
     report = {}
     with path.open("x") as stream:
@@ -154,9 +151,9 @@ def main():
                             if choice["observation"]["stop"] == "Failed":
                                 print(choice, file=sys.stderr)
                         raise ValueError(f"{engine} fstrings tests failed")
-                    runner.blood_counts(result, engine, expected=total)
-                    report[engine] = dict(total=total, matched=total-len(GAPS), records=records,
-                                          rejected=len(INVALID), unsupported=len(GAPS),
+                    runner.blood_counts(result, engine, expected=total+1)
+                    report[engine] = dict(total=total, matched=total, records=records,
+                                          rejected=len(INVALID), unsupported=0,
                                           skipped=0, different=0, untested=0)
         finally:
             path.unlink()

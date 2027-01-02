@@ -1,0 +1,156 @@
+namespace coral
+
+// RFC 3491 uses Unicode 3.2, unlike the parser's identifier normalizer.
+fn prep_flag(cp: u64) -> u64 {
+    let table = prep_flags()
+    field_at(table, row_at(table, cp)+6)
+}
+
+fn prep_order(mut out: Vec<u64>, cp: u64) {
+    let rank = prep_flag(cp)/4
+    let pos = out.len()
+    out.push(cp)
+    if rank == 0 { return }
+    while pos != 0 && prep_flag(out[pos-1])/4 > rank {
+        out[pos] = out[pos-1]
+        pos -= 1
+    }
+    out[pos] = cp
+}
+
+fn prep_join(a: u64, b: u64) -> u64 {
+    // Hangul syllables compose algorithmically, unchanged since 3.2.
+    if (a >= 4352 && a < 4371 && b >= 4449 && b < 4470) ||
+        (a >= 44032 && a < 55204 && b > 4519 && b < 4547) { return composite(a, b) }
+    let table = prep_pairs()
+    let lo: u64 = 0
+    let hi = table.len()/18
+    while lo < hi {
+        let mid = lo+(hi-lo)/2
+        let x = field_at(table, mid*18)
+        let y = field_at(table, mid*18+6)
+        if x == a && y == b { return field_at(table, mid*18+12) }
+        if x < a || (x == a && y < b) { lo = mid+1 } else { hi = mid }
+    }
+    0
+}
+
+fn prep_normal(points: [u64]) -> Vec<u64> {
+    let index = prep_index()
+    let data = prep_data()
+    let units: Vec<u64> = []
+    for cp in points {
+        let row = row_at(index, cp)
+        if field_at(index, row) == cp {
+            for i in field_at(index, row+6)..field_at(index, row+18) {
+                prep_order(mut units, field_at(data, i*6))
+            }
+        } else { prep_order(mut units, cp) }
+    }
+    let out: Vec<u64> = []
+    let starter: u64 = 0
+    let last: u64 = 0
+    for cp in units {
+        let rank = prep_flag(cp)/4
+        if !out.is_empty() && (last == 0 || last < rank) {
+            let joined = prep_join(out[starter], cp)
+            if joined != 0 { out[starter] = joined; continue }
+        }
+        if rank == 0 { starter = out.len() }
+        out.push(cp)
+        last = rank
+    }
+    out
+}
+
+// RFC 3454 C.1.2, C.2.2, C.3 through C.9.
+fn prep_prohibited(cp: u64) -> bool {
+    (cp >= 128 && cp <= 160) || cp == 1757 || cp == 1807 || cp == 5760 || cp == 6158 ||
+    (cp >= 8192 && cp <= 8207) || (cp >= 8232 && cp <= 8239) ||
+    (cp >= 8287 && cp <= 8291) || (cp >= 8298 && cp <= 8303) ||
+    (cp >= 12272 && cp <= 12283) || cp == 12288 ||
+    (cp >= 55296 && cp <= 63743) || (cp >= 64976 && cp <= 65007) ||
+    cp == 65279 || (cp >= 65529 && cp <= 65533) || cp%65536 >= 65534 ||
+    (cp >= 119155 && cp <= 119162) || cp == 917505 || (cp >= 917536 && cp <= 917631) || cp >= 983040
+}
+
+fn prep_validate(points: [u64]) -> str {
+    if points.is_empty() { return "label empty or too long" }
+    let left = false
+    let right = false
+    for cp in points {
+        if prep_prohibited(cp) {
+            let spelling = if cp < 256 { "\\x${std.text.fmt_hex_u64(cp, 2)}" }
+                else if cp < 65536 { "\\u${std.text.fmt_hex_u64(cp, 4)}" }
+                else { "\\U${std.text.fmt_hex_u64(cp, 8)}" }
+            return "Invalid character '$spelling'"
+        }
+        let direction = prep_flag(cp)%4
+        if direction == 1 { left = true }
+        if direction == 2 { right = true }
+    }
+    if left && right { return "Violation of BIDI requirement 2" }
+    if right && (prep_flag(points[0])%4 != 2 || prep_flag(points[points.len()-1])%4 != 2) {
+        return "Violation of BIDI requirement 3"
+    }
+    ""
+}
+
+// RFC 3492 section 6.3, only on a bounded ACE label after Nameprep.
+fn puny_write(mut output: str, digit: u64) {
+    let cp = if digit < 26 { digit+97 } else { digit+22 }
+    output.push_char(std.text.Char(cp.to_u32()))
+}
+
+fn prep_ascii(points: [u64]) -> str {
+    let basic = ""
+    for cp in points {
+        if cp < 128 { basic.push_char(std.text.Char(cp.to_u32())) }
+    }
+    if basic.len() == points.len() { return basic }
+    let output = "xn--$basic"
+    if !basic.is_empty() { output.push("-") }
+    let handled = basic.len()
+    let n: u64 = 128
+    let delta: u64 = 0
+    let bias: u64 = 72
+    while handled < points.len() {
+        let next: u64 = 1114112
+        for cp in points { if cp >= n && cp < next { next = cp } }
+        delta += (next-n)*(handled+1)
+        n = next
+        for cp in points {
+            if cp < n { delta += 1 }
+            if cp != n { continue }
+            let q = delta
+            let k: u64 = 36
+            loop {
+                let t: u64 = if k <= bias { 1 } else if k >= bias+26 { 26 } else { k-bias }
+                if q < t { break }
+                puny_write(mut output, t+(q-t)%(36-t))
+                q = (q-t)/(36-t)
+                k += 36
+            }
+            puny_write(mut output, q)
+            bias = puny_adapt(delta, handled+1, handled == basic.len())
+            handled += 1
+            delta = 0
+        }
+        n += 1
+        delta += 1
+    }
+    output
+}
+
+fn prep_roundtrip(raw: [u8], points: [u64]) -> str {
+    let normal = prep_normal(points)
+    let issue = prep_validate(normal)
+    if !issue.is_empty() { return issue }
+    let encoded = prep_ascii(normal)
+    if encoded.len() > 63 { return "label empty or too long" }
+    let label = std.text.from_utf8_slice(raw) ?? return "Invalid label"
+    if std.text.ascii_lower_str(label) != encoded {
+        return "('IDNA does not round-trip', b'$label', b'$encoded')"
+    }
+    ""
+}

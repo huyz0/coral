@@ -1,0 +1,361 @@
+namespace coral
+
+// ast.parse accepts a major/minor pair. compile accepts a signed C int.
+// Preserve the argument shape until the wrapper checks have run.
+@derive(Copy)
+enum FeatureSelector { Default, Minor(i64), Pair { major: i64, minor: i64 }, String }
+
+fn argument_issue(category: str, message: str) -> Diagnostic {
+    Diagnostic { stage: "argument", category: category.clone(), msg: message.clone(),
+        unlocated: true, filename: "", lineno: 0, offset: 0 }
+}
+
+// The embedding caller supplies the current frame's code flags. Only
+// inheritable future bits participate. No code object is executed here.
+@derive(Copy)
+struct CompileSettings { optimize: i64 = -1, dont_inherit: bool = true, caller_code_flags: u64 = 0 }
+
+fn mode_issue(text: str, file: str, mode: InputMode, selector: FeatureSelector, flags: i64,
+    settings: CompileSettings, mut code_flags: u64)
+    -> Option<Diagnostic> fails { EvalError } {
+    let version: i64 = -1
+    match selector {
+        .Default => {}
+        .Minor(n) => { version = n }
+        .Pair { major, minor } => {
+            if major != 3 { return .Some(argument_issue("ValueError", "Unsupported major version: $major")) }
+            version = minor
+        }
+        .String => return .Some(argument_issue("TypeError", "'str' object cannot be interpreted as an integer"))
+    }
+    if flags < -2147483648 || flags > 2147483647 || version < -2147483648 || version > 2147483647 ||
+        settings.optimize < -2147483648 || settings.optimize > 2147483647 {
+        return .Some(argument_issue("OverflowError", "Python int too large to convert to C int"))
+    }
+    if flags < 0 || flags.to_u64() & ~(33423360 | 16 | 512 | 1024 | 4096 | 8192 | 16384) != 0 {
+        return .Some(argument_issue("ValueError", "compile(): unrecognised flags"))
+    }
+    if settings.optimize < -1 || settings.optimize > 2 {
+        return .Some(argument_issue("ValueError", "compile(): invalid optimize value"))
+    }
+    let inherited: u64 = if settings.dont_inherit { 0 } else { settings.caller_code_flags & 33423360 }
+    let mask = flags.to_u64() | inherited
+    let objects = mask & 1024 != 0
+    if mode == .FuncType && !objects {
+        return .Some(argument_issue("ValueError", "compile() mode 'func_type' requires flag PyCF_ONLY_AST"))
+    }
+    let minor: u64 = if version < 0 || !objects { 12 } else { version.to_u64() }
+    let source = source_text(text) catch {
+        SourceError.NullByte => return .Some(nul_input_issue())
+        _ => fail .Unsupported
+    }
+    let result = try frontend(source.clone(), mode, minor, mask)
+    if result is .Ok(sample) {
+        if sample.valid { code_flags = sample.code_flags; return .None }
+        let .Some(d) = context_issue(sample.tree.arena, sample.tree.root, sample.tree.flags.annotations, file)
+            else { fail .Unsupported }
+        return .Some(move d)
+    }
+    if result is .Err(.ParserDepth) { return .Some(parser_depth_issue()) }
+    if result is .Err(.ObjectDepth) { return .Some(recursion_issue(true)) }
+    if result is .Err(.CompilerDepth) { return .Some(recursion_issue(false)) }
+    if !(result is .Err(.Unsupported)) { fail .Unsupported }
+    let options = ParseOptions { minor, comments: mask & 4096 != 0, explicit_dedent: mask & 512 != 0,
+        flags: FutureFlags { barry: mask & 4194304 != 0, annotations: mask & 16777216 != 0 } }
+    // Keep a current-grammar syntax error as fallback. A failure on
+    // an otherwise valid input belongs to the requested grammar or
+    // flags and needs the cursor from that configured parser.
+    let prior = grammar_issue(source, file, mode, false)
+    let detail = mode_failure(source, file, mode, options, mask & 16384 != 0, prior) catch { _ => fail .Unsupported }
+    if detail is .Some(_) { return detail }
+    if prior is .Some(_) { return prior }
+    fail .Unsupported
+}
+
+fn mode_end(s: Source, file: str, mode: InputMode, msg: str) -> Diagnostic fails { SourceError } {
+    let at = s.normalized.len()
+    let physical = at > 0 && s.normalized.byte(at-1) == 10
+    if physical { at -= 1 }
+    let d = syntax_span(s, file, at, at, msg, mode)?
+    if !physical && mode != .Exec { d.offset -= 1 }
+    if s.normalized.is_empty() { d.lineno = 0; d.end_lineno = .Some(0) }
+    d.end_offset = .Some(-1)
+    d
+}
+
+// CHECK_VERSION reports the lookahead at reduction time. For parameter
+// lists and comprehensions this is the enclosing separator. Skip nested
+// displays, calls and strings when finding that token.
+fn feature_end(p: Parser, start: u64, closing: str) -> u64 {
+    let tokens = p.stream.tokens
+    let depth: u64 = 0
+    for i in start..tokens.len() {
+        let k = tokens[i].exact
+        if depth == 0 {
+            if k == closing || k == "ENDMARKER" { return i }
+            if closing == "NEWLINE" && k == "SEMI" { return i }
+        }
+        if k == "LPAR" || k == "LSQB" || k == "LBRACE" { depth += 1 }
+        if k == "RPAR" || k == "RSQB" || k == "RBRACE" {
+            if depth == 0 { return i }
+            depth -= 1
+        }
+    }
+    tokens.len()-1
+}
+
+// Use the current grammar on the right operand only. In particular,
+// matrix multiplication consumes a factor, while await consumes a
+// primary. Looking for the next comma would overrun both operands.
+@derive(Copy)
+enum FeatureOperand { Primary, Factor, Expression }
+
+fn operand_lookahead(p: Parser, start: u64, operand: FeatureOperand) -> u64 fails { EvalError } {
+    if start >= p.stream.tokens.len() { fail .Unsupported }
+    let sub = Parser { stream: p.stream.clone(), cursor: TokenCursor { index: start },
+        scanner: Scanner { layout: new_layout() }, arena: coral.ast.new_arena() }
+    match operand {
+        .Primary => { let mark = sub.start(); let _ = primary(mut sub, 0, mark)? }
+        .Factor => { let _ = eval_binary(mut sub, 0, 7)? }
+        .Expression => { let _ = eval_expression(mut sub, 0)? }
+    }
+    sub.cursor.index
+}
+
+// Return the DEDENT closing a multiline suite, or the lookahead
+// following the terminating newline of a simple suite.
+fn suite_lookahead(p: Parser, first: u64) -> u64 {
+    let tokens = p.stream.tokens
+    let depth: u64 = 0
+    let next = false
+    for j in first..tokens.len() {
+        let k = tokens[j].kind
+        if k == "COMMENT" || k == "NL" { continue }
+        if k == "INDENT" { depth += 1; continue }
+        if k == "DEDENT" {
+            if depth <= 1 { return j }
+            depth -= 1
+        }
+        if depth == 0 && next { return j }
+        if k == "NEWLINE" { next = true }
+    }
+    tokens.len()-1
+}
+
+fn feature_issue(p: Parser, file: str, mode: InputMode) -> Option<Diagnostic> fails { SourceError } {
+    let i = p.cursor.index
+    let tokens = p.stream.tokens
+    let s = p.stream.source
+    let at = i
+    let subject = ""
+    let required: u64 = 12
+    let compound = false
+    if p.minor < 6 && p.at("NUMBER") && p.word().contains("_") {
+        subject = "Underscores in numeric literals are"; required = 6
+    } else if p.minor < 5 && (p.at("AT") || p.at("ATEQUAL")) {
+        subject = "The '@' operator is"; required = 5
+        if p.at("AT") { at = operand_lookahead(p, i+1, .Factor) ?? return .None }
+    } else if p.minor < 6 && mode != .Eval && mode != .FuncType && p.at("COLON") {
+        let simple = i > 0 && tokens[i-1].kind == "NAME" && (i < 2 || tokens[i-2].exact != "DOT")
+        subject = if simple { "Variable annotation syntax is" } else { "Variable annotations syntax is" }
+        required = 6
+        at = feature_end(p, i+1, "NEWLINE")
+    } else if p.minor < 8 && p.at("SLASH") {
+        subject = "Positional-only parameters are"; required = 8
+        let head = i
+        while head > 0 {
+            head -= 1
+            if tokens[head].kind == "NAME" {
+                let word = p.stream.spelling(head)?
+                if word == "def" || word == "lambda" { break }
+            }
+        }
+        at = feature_end(p, i+1, if p.stream.spelling(head)? == "lambda" { "COLON" } else { "RPAR" })
+    } else if p.minor < 8 && i+1 < tokens.len() && tokens[i+1].exact == "COLONEQUAL" {
+        subject = "Assignment expressions are"; required = 8
+        at = operand_lookahead(p, i+2, .Expression) ?? return .None
+    } else if p.minor < 8 && mode != .Eval && p.at("COLONEQUAL") && i > 0 && tokens[i-1].kind == "NAME" {
+        subject = "Assignment expressions are"; required = 8
+        at = operand_lookahead(p, i+1, .Expression) ?? return .None
+    } else if p.minor < 10 && p.at_word("match") {
+        subject = "Pattern matching is"; required = 10; compound = true
+    } else if p.minor < 11 && p.at("STAR") && i > 0 && p.stream.spelling(i-1)? == "except" {
+        subject = "Exception groups are"; required = 11; compound = true
+    } else if p.minor < 12 && (p.at("LSQB") || p.at_word("type")) {
+        if p.at("LSQB") || (i+2 < tokens.len() && tokens[i+2].exact == "LSQB") {
+            subject = "Type parameter lists are"
+            at = feature_end(p, if p.at("LSQB") { i+1 } else { i+3 }, "RSQB")
+        } else {
+            subject = "Type statement is"
+            at = feature_end(p, i+1, "NEWLINE")
+        }
+    } else if p.minor < 6 && p.at_word("async") && i+1 < tokens.len() {
+        let head = p.stream.spelling(i+1)?
+        if head == "for" && p.async_body {
+            subject = "Async comprehensions are"; required = 6
+            at = feature_end(p, i+2, "NEWLINE")
+        } else if head == "def" && p.minor < 5 {
+            subject = "Async functions are"; required = 5
+            at = feature_end(p, i+2, "NEWLINE")
+            // A following statement may legally bind await at this
+            // feature version. Stop the search at the suite boundary.
+            let stop = at
+            if at+1 < tokens.len() && tokens[at+1].kind == "INDENT" {
+                compound = true
+                stop = suite_lookahead(p, i)
+            }
+            for j in i+2..stop {
+                if tokens[j].exact == "NAME" && p.stream.spelling(j)? == "await" {
+                    subject = "Await expressions are"
+                    at = operand_lookahead(p, j+1, .Primary) ?? return .None
+                    compound = false
+                    break
+                }
+            }
+        }
+    }
+    if subject.is_empty() { return .None }
+    let msg = "$subject only supported in Python 3.$required and greater"
+    if compound {
+        at = suite_lookahead(p, i)
+        let dedent = tokens[at].kind == "DEDENT"
+        if dedent && subject == "Exception groups are" && at+1 < tokens.len() { at += 1 }
+        if dedent && tokens[at].kind == "DEDENT" && tokens[at].start < s.normalized.len() {
+            let d = syntax_span(s, file, tokens[at].start, tokens[at].start, msg, mode)?
+            d.offset -= 1
+            d.end_offset = .Some(-1)
+            return .Some(move d)
+        }
+    }
+    let t = tokens[at]
+    if t.kind == "DEDENT" || t.kind == "ENDMARKER" ||
+        (mode != .Exec && t.kind == "NEWLINE" && t.start == t.end) {
+        return .Some(mode_end(s, file, mode, msg)?)
+    }
+    if t.kind == "NEWLINE" { return .Some(newline_issue(s, file, t.start, t.start, msg, mode)?) }
+    .Some(syntax_span(s, file, t.start, t.end, msg, mode)?)
+}
+
+// A single-input margin without a terminator participates in the
+// indent comparison. Public tokenization already drained the stack at
+// EOF. Probe layout with a non-whitespace sentinel, never passed to the
+// parser or used in the displayed diagnostic text.
+fn single_margin_issue(source: Source, file: str, required: u64) -> Option<Diagnostic> fails { SourceError } {
+    let end = source.normalized.len()
+    let text = source.normalized.clone()
+    text.push("x")
+    let scanner = Scanner { layout: new_layout() }
+    let tokens: Vec<Token> = []
+    let result = try scanner.fill(text, mut tokens, std.u64.MAX)
+    if result is .Err(error) {
+        if (error is .Unindent || error is .Tabs) && scanner.layout.error_at == end {
+            return lexical_issue(source, tokens, scanner, error, file, .Single)?
+        }
+        return .None
+    }
+    let actual: u64 = 0
+    for t in tokens {
+        if t.kind == "DEDENT" && t.end == end { actual += 1 }
+        if required > 0 && t.kind == "INDENT" && t.end == end {
+            let d = syntax_span(source, file, end, end, "unexpected indent", .Single)?
+            d.category = "IndentationError"
+            d.offset -= 1
+            d.end_offset = .Some(-1)
+            return .Some(move d)
+        }
+    }
+    if actual < required {
+        let d = syntax_span(source, file, end, end, "invalid syntax", .Single)?
+        d.offset = 0; d.end_offset = .Some(0)
+        return .Some(move d)
+    }
+    .None
+}
+
+fn mode_failure(source: Source, file: str, mode: InputMode, options: ParseOptions, incomplete: bool,
+    prior: Option<Diagnostic>) -> Option<Diagnostic> fails { SourceError } {
+    let p = input_parser(source.clone(), options) catch { _ => return .None }
+    let filled = try p.scanner.fill(source.normalized, mut p.stream.tokens, std.u64.MAX)
+    if filled is .Err(_) {
+        if incomplete && prior is .Some(d) && d.requires_eof {
+            return .Some(mode_end(source, file, mode, "incomplete input")?)
+        }
+        return .None
+    }
+    if options.comments { let _ = type_tokens(mut p.stream) catch { _ => return .None } }
+    p.cursor = p.stream.cursor()
+    let result = try grammar_root(mut p, mode, [])
+    if !(result is .Err(.Unsupported)) { return .None }
+    let i = p.cursor.index
+    let tokens = p.stream.tokens
+    let t = tokens[i]
+    if incomplete && mode != .Exec && t.end == source.normalized.len() && t.kind != "NEWLINE" &&
+        t.kind != "ENDMARKER" && (t.kind == "NAME" || t.kind == "NUMBER" || t.exact == "EXCLAMATION" || t.exact == "EQUAL") {
+        return syntax_token(p, source, file, "incomplete input", mode)?
+    }
+    if incomplete && (p.at("ENDMARKER") || (mode != .Exec && p.at("NEWLINE") && t.start == t.end)) {
+        return .Some(mode_end(source, file, mode, "incomplete input")?)
+    }
+    // Once the configured parser has finished the protected suite,
+    // invalid_try_stmt owns EOF. A real unfinished margin can still
+    // prevent that dedent, so use the replay's failure, not the prior.
+    if mode == .Single && p.at("ENDMARKER") && p.failure is .Handler {
+        return handler_issue(p, source, file, mode)?
+    }
+    if p.at("ENDMARKER") && mode == .Single && i > 0 && tokens[i-1].kind == "DEDENT" {
+        if p.scanner.layout.unfinished_margin {
+            let issue = single_margin_issue(source, file, 1)?
+            if issue.is_some() { return issue }
+        }
+        let d = syntax_span(source, file, t.start, t.end, "invalid syntax", mode)?
+        d.offset = 0; d.end_offset = .Some(0)
+        return .Some(move d)
+    }
+    if p.at("INDENT") || (p.at("ENDMARKER") && p.scanner.layout.unfinished_margin) {
+        let d = syntax_span(source, file, t.end, t.end, "unexpected indent", mode)?
+        d.category = "IndentationError"
+        d.offset -= 1
+        d.end_offset = .Some(-1)
+        return .Some(move d)
+    }
+    if options.minor < 12 {
+        let feature = feature_issue(p, file, mode)?
+        if feature is .Some(_) { return feature }
+    }
+    if p.at("GREATER") && i > 0 && tokens[i-1].exact == "LESS" && tokens[i-1].end == t.start {
+        return .Some(syntax_span(source, file, tokens[i-1].start, t.end, "invalid syntax", mode)?)
+    }
+    if options.flags.barry && p.at("NOTEQUAL") {
+        return syntax_token(p, source, file, "with Barry as BDFL, use '<>' instead of '!='", mode)?
+    }
+    if options.comments {
+        if p.at("TYPE_COMMENT") && i > 0 && tokens[i-1].kind == "NEWLINE" {
+            let start = i-1
+            while start > 0 && tokens[start-1].kind != "NEWLINE" { start -= 1 }
+            while start < i && tokens[start].kind != "NAME" { start += 1 }
+            if start < i && p.stream.spelling(start)? == "async" { start += 1 }
+            let owner = if start < i { suite_name(p.stream.spelling(start)?) } else { "" }
+            if !owner.is_empty() && i >= 2 && tokens[i-2].exact == "COLON" {
+                let line = source.at_normalized(tokens[start].start)?.line
+                let d = syntax_span(source, file, t.start, t.end,
+                    "expected an indented block after $owner on line $line", mode)?
+                d.category = "IndentationError"
+                return .Some(move d)
+            }
+        }
+        // A parenthesized with-list can fail while the ordinary
+        // expression alternative is still looking at an inner "as".
+        if p.at_word("as") {
+            let end = feature_end(p, i+1, "RPAR")
+            if end+2 < tokens.len() && tokens[end].exact == "RPAR" &&
+                tokens[end+1].exact == "COLON" && tokens[end+2].kind == "TYPE_COMMENT" {
+                let comment = tokens[end+2]
+                return .Some(syntax_span(source, file, comment.start, comment.end, "invalid syntax", mode)?)
+            }
+        }
+        let typed = parse_issue(source, p.stream.tokens.clone(), file, mode, .None, .Objects, true, false)?
+        if typed is .Some(_) { return typed }
+    }
+    if prior is .Some(_) { return .None }
+    syntax_token(p, source, file, "invalid syntax", mode)?
+}

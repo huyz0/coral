@@ -1,0 +1,25 @@
+namespace coral
+
+// A zero slot marks an undefined high byte. All low bytes have a
+// one-to-one mapping, except CP864 maps percent to U+066A.
+fn single_scalar(code: u64, table: str, byte: u8) -> u32 fails { SourceError } {
+    if byte < 128 { return single_ascii(code, byte) }
+    let at = (byte.to_u64()-128)*4
+    if at+4 > table.len() { fail .UnsupportedEncoding }
+    let point: u32 = 0
+    for i in at..at+4 {
+        let digit = table.byte(i)
+        point = point*16 + (if digit <= 57 { digit-48 } else { digit-87 }).to_u32()
+    }
+    if point == 0 { fail .UndefinedByte }
+    point
+}
+
+fn decode_single(raw: [u8], code: u64) -> str fails { SourceError } {
+    let table = single_table(code)
+    let text = ""
+    for byte in raw {
+        text.push_char(std.text.Char(single_scalar(code, table, byte)?))
+    }
+    text
+}

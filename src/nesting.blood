@@ -115,6 +115,7 @@ fn singleton_forms(p: Parser, end: u64) -> Vec<Enclosure> {
 fn enclosed_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fails { EvalError } {
     let forms = enclosure_run(mut p)
     if forms.is_empty() { return primary_atom(mut p, depth, start)? }
+    let retry = display_retry_level(p, depth, forms)
     let pending: Vec<PendingEnclosure> = []
     for form in forms {
         let at = p.start()
@@ -133,7 +134,18 @@ fn enclosed_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
         pending.push(PendingEnclosure { form, start: at, head })
     }
     let inner = p.start()
-    let value = primary(mut p, depth+1, inner)?
+    let last: u64 = if p.at("LSQB") { 31 } else if p.at("LBRACE") { 30 } else { 0 }
+    let value = primary(mut p, depth+1, inner) catch {
+        EvalError.Unsupported => {
+            // Only a failed grammar pass enters the invalid rules.
+            // Scanner errors and literal decoding never spend this budget.
+            if retry+last >= 6000 && last != 0 && p.scan_error.is_none() && p.failure is .Other {
+                fail .ParserDepth
+            }
+            fail .Unsupported
+        }
+        _ => ?
+    }
     while !pending.is_empty() {
         let .Some(frame) = pending.try_pop() else { fail .Unsupported }
         let comma = p.at("COMMA")
@@ -163,15 +175,16 @@ fn enclosed_atom(mut p: Parser, depth: u64, start: Mark) -> coral.ast.ExprId fai
     value
 }
 
-// Trade one recursive prefix frame for a bounded run of pending signs.
-// Re-enter at the next recursive depth exactly once. Beyond the first
-// prefix, at most another 128 operations are held on the explicit stack.
+// Consume a whole prefix run on the explicit stack. Each iteration
+// advances past one sign. Only the operand needs a recursive descent,
+// and the AST and compiler walks enforce their own independent limits.
 @derive(Copy)
 struct Prefix { start: Mark, op: coral.ast.Unary }
 
 fn prefix_run(mut p: Parser, depth: u64, negate: bool) -> coral.ast.ExprId fails { EvalError } {
+    let outer = prefix_frames(p)
     let pending: Vec<Prefix> = []
-    while pending.len() <= 128 {
+    loop {
         let op: coral.ast.Unary = .Not
         if negate {
             if !p.at_word("not") { break }
@@ -179,9 +192,14 @@ fn prefix_run(mut p: Parser, depth: u64, negate: bool) -> coral.ast.ExprId fails
         else if p.at("MINUS") { op = .USub }
         else if p.at("TILDE") { op = .Invert }
         else { break }
+        if outer+pending.len() >= 6000 { fail .ParserDepth }
         pending.push(Prefix { start: p.start(), op })
         p.advance()?
     }
+    // NUMBER uses one additional helper. Strings descend through
+    // strings, loop, alternative and fstring before accepting STRING.
+    let extra: u64 = if p.at("NUMBER") { 1 } else if p.at("STRING") { 4 } else { 0 }
+    if outer+pending.len()+extra > 6000 { fail .ParserDepth }
     // not encloses comparisons. Arithmetic prefixes enclose power but
     // must stop before multiplication and every lower precedence tier.
     let value = if negate { inversion(mut p, depth+1)? } else { eval_binary(mut p, depth+1, 7)? }

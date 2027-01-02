@@ -1,7 +1,10 @@
 namespace coral
 
 @derive(Copy)
-enum FieldError { Escape, Lambda, Missing, Delimiter, Operand { index: u64 }, Operator { index: u64 }, Debug, MissingDebugText, Conversion, Format }
+enum FieldError {
+    Escape, Lambda, LambdaSpec { at: u64 }, Missing, Delimiter, Operand { index: u64 },
+    Operator { index: u64 }, Debug, MissingDebugText, Conversion, Format
+}
 
 fn field_operand(mut p: Parser, first: u64) {
     if p.cursor.index == first {
@@ -10,9 +13,11 @@ fn field_operand(mut p: Parser, first: u64) {
     }
     let last = p.cursor.index
     while last > first && (p.stream.tokens[last-1].kind == "COMMENT" || p.stream.tokens[last-1].kind == "NL") { last -= 1 }
-    if last == first+1 && p.at("RBRACE") {
+    // A unary prefix or opening display cannot form a field when
+    // its first operand fails immediately at a real lookahead.
+    if last == first+1 && !p.at("ENDMARKER") {
         let op = p.stream.tokens[first].exact
-        if op == "PLUS" || op == "MINUS" || op == "TILDE" {
+        if op == "PLUS" || op == "MINUS" || op == "TILDE" || op == "LBRACE" {
             p.failure = .Field(.Operand(first))
             return
         }
@@ -51,6 +56,8 @@ fn field_diagnostic(mut p: Parser, source: Source, reason: FieldError, file: str
             }
             return .None
         }
+        .LambdaSpec(at) => return .Some(syntax_span(source, file, at, p.end,
+            "f-string: lambda expressions are not allowed without parentheses", mode)?),
         .Lambda => {
             // The lookahead is FSTRING_MIDDLE, not an arbitrary colon.
             let start = p.start()

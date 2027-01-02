@@ -46,6 +46,7 @@ fn string_group(mut p: Parser, start: Mark, depth: u64) -> coral.ast.ExprId fail
     let joined = false
     let bytes: Vec<u8> = []
     let byte_string = false
+    let mixed = false
     let first = true
     while p.at("STRING") || p.at("FSTRING_START") {
         let token = p.start()
@@ -53,12 +54,13 @@ fn string_group(mut p: Parser, start: Mark, depth: u64) -> coral.ast.ExprId fail
             let text = p.stream.source.normalized
             let extent = literal_extent(text, token.offset)
             let data = literal_value(text, extent, p.resolve_names)
+            p.literal_notice(extent, data)
             if data.deferred || data.message != "" { p.failure = .Deferred; fail .Unsupported }
             if first { byte_string = data.form == "bytes" }
-            if byte_string != (data.form == "bytes") { fail .Unsupported }
+            if byte_string != (data.form == "bytes") { mixed = true }
             let unicode_prefix = text.byte(token.offset) == 117
             p.advance()?
-            if byte_string {
+            if data.form == "bytes" {
                 for unit in data.units { bytes.push(unit.to_u8()) }
             } else {
                 let span = p.location(token)
@@ -66,7 +68,7 @@ fn string_group(mut p: Parser, start: Mark, depth: u64) -> coral.ast.ExprId fail
                 for unit in data.units { parts.units.push(unit) }
             }
         } else {
-            if byte_string { fail .Unsupported }
+            if byte_string { mixed = true }
             joined = true
             let raw = !lit_quote(p.stream.source.normalized.byte(token.offset+1))
             p.advance()?
@@ -76,6 +78,8 @@ fn string_group(mut p: Parser, start: Mark, depth: u64) -> coral.ast.ExprId fail
         }
         first = false
     }
+    // Report mixed groups at the lookahead after the complete sequence.
+    if mixed { p.failure = .MixedStrings; fail .Unsupported }
     let span = p.location(start)
     if joined {
         parts.flush(mut p)
@@ -98,6 +102,7 @@ struct DebugCapture {
 fn string_region(mut p: Parser, mut parts: StringParts, raw: bool,
     mut capture: DebugCapture, level: u64, depth: u64) fails { EvalError } {
     let in_spec = level != 0
+    let pending: Vec<PendingEscape> = []
     let after_text = false
     while p.at("FSTRING_MIDDLE") || p.at("LBRACE") {
         if p.at("LBRACE") {
@@ -123,6 +128,17 @@ fn string_region(mut p: Parser, mut parts: StringParts, raw: bool,
             if !raw && !in_spec && data.message.starts_with("(unicode error)") {
                 p.failure = .Field(.Escape)
                 fail .Unsupported
+            }
+            if !raw && !in_spec {
+                if data.warning != "" {
+                    pending.push(PendingEscape { body: start.offset, at: data.warning_at, msg: data.warning.clone() })
+                }
+                if limit > start.offset && limit < p.stream.source.normalized.len() &&
+                    p.stream.source.normalized.byte(limit) == 123 {
+                    let slash = limit
+                    while slash > start.offset && p.stream.source.normalized.byte(slash-1) == 92 { slash -= 1 }
+                    if (limit-slash)%2 == 1 { p.scanner_notice(limit, "invalid escape sequence '\\{'") }
+                }
             }
             if data.deferred || data.message != "" { p.failure = .Deferred; fail .Unsupported }
             p.advance()?
@@ -154,6 +170,14 @@ fn string_region(mut p: Parser, mut parts: StringParts, raw: bool,
                 parts.extend(span, false)
                 for unit in data.units { parts.units.push(unit) }
             }
+        }
+    }
+    // The pinned parser decodes the text parts at the closing quote,
+    // after parsing all replacement expressions.
+    if !pending.is_empty() && p.at("FSTRING_END") {
+        let end = p.stream.tokens[p.cursor.index]
+        for piece in pending {
+            p.escape_notice(piece, end.start, end.end-end.start)
         }
     }
 }
@@ -253,7 +277,7 @@ fn replacement(mut p: Parser, mut parts: StringParts, mut capture: DebugCapture,
         if format_spec.is_some() { p.failure = .Field(.Format) }
         else if explicit { p.failure = .Field(.Conversion) }
         else if debug { p.failure = .Field(.Debug) }
-        else if !p.at("NAME") && !p.at("NUMBER") && !p.at("STRING") && !p.at("ELLIPSIS") {
+        else if p.at_word("for") || (!p.at("NAME") && !p.at("NUMBER") && !p.at("STRING") && !p.at("ELLIPSIS")) {
             p.failure = .Field(.Delimiter)
         }
         fail .Unsupported

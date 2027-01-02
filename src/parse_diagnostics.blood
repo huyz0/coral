@@ -4,7 +4,7 @@ namespace coral
 // successful paths. AST coordinates count bytes, syntax columns count scalars.
 @derive(Copy)
 enum Failure {
-    Other, Deferred, Colon, TokenColon, Parameters, ExceptionTypes, Handler, Multiple,
+    FunctionList(u64), DecimalLimit(u64), ComplexPart { first: u64, real: bool }, Other, Deferred, MixedStrings, Colon, TokenColon, Parameters, ExceptionTypes, Handler, Multiple,
     Typed { reason: TypeFailure, index: u64 },
     Field(FieldError), Statement(StatementError), Display(DisplayError), GuardToken, GuardBang, StarredGroup { item: coral.ast.ExprId },
     GroupOperand { at: u64 },
@@ -185,7 +185,8 @@ fn field_issue(s: Source, file: str, scanner: Scanner, mode: InputMode) -> Optio
         let msg = "f-string: conversion type must come right after the exclamanation mark"
         return .Some(syntax_span(s, file, at, end, msg, mode)?)
     }
-    let msg = "f-string: invalid conversion character '${text[start..end]}': expected 's', 'r', or 'a'"
+    let name = identifier_nfkc(text[start..end].clone()) catch { _ => return .None }
+    let msg = "f-string: invalid conversion character '$name': expected 's', 'r', or 'a'"
     .Some(syntax_span(s, file, start, end, msg, mode)?)
 }
 
@@ -465,6 +466,7 @@ fn adjacent_issue(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnosti
         }
     }
     let right_start = p.cursor.index
+    let slice_error = p.slice_error
     let right = eval_expression(mut p, 0) catch { error => {
         if error is .Unsupported && dangling_boolean(p, right_start) {
             let .Some(item) = p.arena.expression(left.id) else { return .None }
@@ -478,6 +480,15 @@ fn adjacent_issue(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnosti
         if error is .Unsupported && p.failure is .MissingElse { body, .. } {
             let d = comma_span(p, left.id, body, file, mode)?
             return adjacency_line(p.stream, p.cursor, move d)?
+        }
+        if error is .Unsupported && p.stream.tokens[right_start].exact == "LSQB" &&
+            slice_error > right_start && p.stream.tokens[slice_error].exact == "RSQB" {
+            // A dangling operator still leaves the empty list complete.
+            let .Some(item) = p.arena.expression(left.id) else { return .None }
+            let at = p.stream.source.at_utf8_column(item.span.lineno, item.span.col_offset)?.normalized
+            let end = p.stream.tokens[slice_error].end
+            let d = syntax_span(p.stream.source, file, at, end, "invalid syntax. Perhaps you forgot a comma?", mode)?
+            return adjacency_line(p.stream, p.cursor, .Some(move d))?
         }
         return .None
     } }
@@ -569,6 +580,18 @@ fn handler_issue(p: Parser, s: Source, file: str, mode: InputMode)
     let at = p.stream.tokens[p.cursor.index].start
     let eof = at == s.normalized.len()
     let terminated = at > 0 && s.normalized.byte(at-1) == 10
+    if mode == .Single && eof && !terminated && p.at("DEDENT") {
+        // An inner try can end before all the implicit EOF dedents.
+        // Count only the levels already consumed by its suite and
+        // require the unfinished margin to close that many levels.
+        let index = p.cursor.index
+        while index > 0 && p.stream.tokens[index-1].kind == "DEDENT" { index -= 1 }
+        if index > 0 && p.stream.tokens[index-1].kind == "NL" &&
+            p.stream.tokens[index-1].start == at {
+            let issue = single_margin_issue(s, file, p.cursor.index-index)?
+            if issue.is_some() { return issue }
+        }
+    }
     if eof && terminated { at -= 1 }
     let suffix: u64 = if eof && (mode == .Exec || terminated) { 1 } else { 0 }
     let d = scan_point(s, file, at, msg, suffix == 1 || mode == .Exec || s.at_normalized(at)?.line < s.lines.len())?
@@ -763,6 +786,18 @@ fn unfinished_key(p: Parser, first: u64, file: str, mode: InputMode)
     adjacency_line(p.stream, p.cursor, move d)?
 }
 
+fn list_adjacency(mut p: Parser, file: str, mode: InputMode) -> Option<Diagnostic> fails { SourceError } {
+    let fallback = p.slice_error
+    if p.disjunction is .Some(left) && left.end == p.end {
+        let issue = legacy_expression(mut p, left.first, file, mode)?
+        if issue.is_some() { return issue }
+        let comma = adjacent_issue(mut p, file, mode)?
+        if comma.is_some() { return comma }
+    }
+    p.cursor.index = fallback
+    syntax_token(p, p.stream.source, file, "invalid syntax", mode)?
+}
+
 fn call_order_issue(mut p: Parser, mapping: bool, depth: u64, file: str, mode: InputMode)
     -> Option<Diagnostic> fails { SourceError } {
     let source = p.stream.source
@@ -778,6 +813,9 @@ fn call_order_issue(mut p: Parser, mapping: bool, depth: u64, file: str, mode: I
     // After a keyword, the retry may finish an argument before a
     // colon or reach a more specific error in its expression.
     if suffix is .Err(.Unsupported) {
+        if p.at("LSQB") && p.slice_error > p.cursor.index {
+            return list_adjacency(mut p, file, mode)?
+        }
         if !p.at("ENDMARKER") && p.failure is .MissingElse { body, condition } {
             if !p.resolve_names && continued_condition(p) { return .None }
             let d = expression_span(p, body, condition, file, mode, "expected 'else' after 'if' expression")?
@@ -872,17 +910,25 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     let cursor = stream.cursor()
     // A partial decoder or scanner window is only checking for an
     // already established error. Preserve the literal boundary here.
-    let p = Parser { resolve_names: complete, stream: move stream, cursor,
+    let p = Parser { resolve_names: complete, retry_list: complete, stream: move stream, cursor,
         scanner: Scanner { layout: new_layout() },
         arena: coral.ast.new_arena() }
     let parsed = try grammar_root(mut p, mode, [])
     if parsed is .Ok(root) {
+        // The token-only replay has no scanner margin state. Refill
+        // from the original text for an unterminated interactive margin.
+        if complete && mode == .Single && !source.normalized.is_empty() &&
+            horizontal(source.normalized.byte(source.normalized.len()-1)) {
+            let margin = mode_failure(source, file, mode, ParseOptions {}, false, .None)?
+            if margin.is_some() { return margin }
+        }
         if complete && p.arena.chain_limit(walk, root) {
             return .Some(recursion_issue(walk == .Objects))
         }
         if walk != .Objects { return context_issue(p.arena, root, p.flags.annotations, file) }
         return .None
     }
+    if parsed is .Err(.ParserDepth) { return .Some(parser_depth_issue()) }
     if !(parsed is .Err(.Unsupported)) { return .None }
     let i = p.cursor.index
     let t = p.stream.tokens[i]
@@ -896,9 +942,9 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     if prior is .Some(d) && !(inline_error && d.msg.starts_with("expected an indented block") &&
         d.lineno == pos.line && d.offset > pos.column.to_i64()+1) && (d.lineno < pos.line || (d.lineno == pos.line &&
         (!misplaced || d.offset <= pos.column.to_i64()+1) &&
-        !(p.failure is .Handler) && !(p.failure is .Parameters))) {
+        !(p.failure is .Handler) && !(p.failure is .Parameters) && !(p.failure is .FunctionList(_)))) {
         if mode == .Exec { return prior }
-        if mode == .Single && d.category == "IndentationError" {
+        if (mode == .Single || p.at("INDENT")) && d.category == "IndentationError" {
             let indent = d.clone()
             if d.lineno == source.lines.len() {
                 let end = source.at_normalized(source.normalized.len())?
@@ -910,11 +956,38 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
             return .Some(move indent)
         }
     }
+    if p.at("LSQB") && p.slice_error > i && !(p.failure is .MissingElse { .. }) {
+        return list_adjacency(mut p, file, mode)?
+    }
+    if complete && p.at("GREATER") && i > 0 && p.stream.tokens[i-1].exact == "LESS" &&
+        p.stream.tokens[i-1].end == t.start {
+        return .Some(syntax_span(source, file, p.stream.tokens[i-1].start, t.end, "invalid syntax", mode)?)
+    }
+    if complete && p.barry && p.at("NOTEQUAL") {
+        return syntax_token(p, source, file, "with Barry as BDFL, use '<>' instead of '!='", mode)?
+    }
+    if complete && mode == .Single && p.at("ENDMARKER") && i > 0 &&
+        (p.stream.tokens[i-1].kind == "DEDENT" || p.stream.tokens[i-1].kind == "NL") && p.end > 0 {
+        return mode_failure(source, file, mode, ParseOptions {}, false, .None)?
+    }
     match p.failure {
+        .DecimalLimit(count) => {
+            let msg = "Exceeds the limit (4300 digits) for integer string conversion: value has $count digits; use sys.set_int_max_str_digits() to increase the limit - Consider hexadecimal for huge integer literals to avoid decimal conversion limits."
+            let d = syntax_span(source, file, t.start, t.end, msg, mode)?
+            d.offset = 0
+            d.end_offset = .Some(0)
+            return .Some(move d)
+        }
+        .ComplexPart { first, real } => {
+            let part = p.stream.tokens[first]
+            let name = if real { "real" } else { "imaginary" }
+            return .Some(syntax_span(source, file, part.start, part.end, "$name number required in complex literal", mode)?)
+        }
         .Handler => {
             if pending_clause && p.at("ENDMARKER") { return .None }
             return handler_issue(p, source, file, mode)?
         }
+        .FunctionList(opening) => return function_list_issue(p, opening, file, mode)?,
         .Parameters => return syntax_token(p, source, file, "expected '('", mode)?,
         .ExceptionTypes => return syntax_token(p, source, file, "expected one or more exception types", mode)?,
         .Colon | .TokenColon => return syntax_token(p, source, file, "expected ':'", mode)?,
@@ -1037,8 +1110,32 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
                 return adjacency_line(p.stream, p.cursor, move d)?
             }
         }
-        .Deferred => return .None,
-        .Other | .ParameterList { .. } => {}
+        .MixedStrings => {
+            let msg = "cannot mix bytes and nonbytes literals"
+            if mode != .Exec && t.kind == "NEWLINE" && t.start == t.end {
+                return .Some(mode_end(source, file, mode, msg)?)
+            }
+            return syntax_token(p, source, file, msg, mode)?
+        }
+        .Deferred => {
+            // Decoding an ordinary literal can fail after tokenization.
+            // Keep unresolved identifiers and unsupported values deferred.
+            if complete && p.at("STRING") {
+                let extent = literal_extent(source.normalized, t.start)
+                let data = literal_value(source.normalized, extent, p.resolve_names)
+                if !data.deferred && data.message != "" {
+                    return .Some(syntax_span(source, file, t.start, t.end, data.message, mode)?)
+                }
+            }
+            return .None
+        }
+        .ParameterList { first, subscription } => {
+            if complete && p.at("EQUAL") && subscription &&
+                (parameter_operands(mut p, first, subscription) ?? false) && p.disjunction is .Some(left) {
+                return condition_issue(mut p, p.stream.tokens[left.first].start, left.id, file, mode)?
+            }
+        }
+        .Other => {}
     }
     if complete && p.failure is .Other && p.at_word("if") && i >= 2 &&
         source.normalized[p.stream.tokens[i-2].start..p.stream.tokens[i-2].end] == "type" &&
@@ -1113,6 +1210,7 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
         // invalid_kvpair before the level-zero comma check runs.
         if (mode == .Exec || mode == .Single) && p.at("LBRACE") && simple_reference(p.stream, i) &&
             p.disjunction is .Some(left) && left.end == p.end {
+            let invalid = syntax_token(p, source, file, "invalid syntax", mode)?
             let right = try eval_expression(mut p, 0)
             if right is .Err(.Unsupported) && p.failure is .Display(.DictionaryValue) && p.at("STAR") {
                 return display_issue(mut p, .DictionaryValue, file, mode)?
@@ -1120,7 +1218,7 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
             if right is .Err(.Unsupported) && p.failure is .DictKey { item } {
                 return key_issue(p, item, file, mode)?
             }
-            return .None
+            return invalid
         }
         if p.delete_item is .Some(first) {
             let deletion = deletion_issue(p, first, file, mode)?
@@ -1160,13 +1258,14 @@ fn parse_issue(source: Source, move tokens: Vec<Token>, file: str, mode: InputMo
     if complete && (current.exact == "ELLIPSIS" || p.at("FSTRING_START")) && !generic {
         let fallback = syntax_token(p, source, file, "invalid syntax", mode)?
         let d = adjacent_issue(mut p, file, mode)?
+        if d.is_none() && p.stream.tokens[i].exact == "ELLIPSIS" { return fallback }
         if d.is_none() && p.stream.tokens[i].kind == "FSTRING_START" && (before == "NAME" || before == "NUMBER") { return fallback }
         return d
     }
     if !generic && complete && p.failure is .Other && missing_item(mut p, i) {
         return syntax_token(p, source, file, "invalid syntax", mode)?
     }
-    if !generic || p.at("ENDMARKER") || p.at("DEDENT") || p.at("INDENT") { return .None }
+    if (!generic && !complete) || p.at("ENDMARKER") || p.at("DEDENT") || p.at("INDENT") { return .None }
     let fallback = syntax_token(p, source, file, "invalid syntax", mode)?
     if complete && (adjacent || p.at("ELLIPSIS") || p.at("FSTRING_START")) {
         let comma = adjacent_issue(mut p, file, mode)?

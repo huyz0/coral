@@ -356,6 +356,10 @@ fn grouped_managers(mut p: Parser) -> bool fails { EvalError } {
             // missing colon let the same with_item parser validate
             // the managers before suite_colon diagnoses the newline.
             if alias && token.exact == "NEWLINE" { return true }
+            if alias && token.exact == "COMMA" {
+                p.cursor.index = cursor.index
+                fail .Unsupported
+            }
             if token.exact != "COLON" || empty { return false }
             // Only the ungrouped with production permits a type comment.
             // With (a,b) then parses a single tuple manager.
